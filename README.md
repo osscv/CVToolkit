@@ -7,7 +7,7 @@
   [![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF.svg?logo=kotlin&logoColor=white)](https://kotlinlang.org)
   [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4.svg)](https://developer.android.com/jetpack/compose)
 
-  **[Download the APK](https://github.com/osscv/CVToolkit/raw/refs/heads/main/app/release/files/CVToolkit-V11-release.apk)** · [Build it yourself](#build-it-yourself) · [中文](README_CN.md)
+  **[Download the APK](https://github.com/osscv/CVToolkit/raw/refs/heads/main/app/release/files/CVToolkit-V12-release.apk)** · [Build it yourself](#build-it-yourself) · [中文](README_CN.md)
 
   Copyright © 2024-2026 [Khoo Lay Yang](https://www.dkly.net). All rights reserved.<br>
   If you use this repository, you **must** keep all author attribution. See [License and attribution](#license-and-attribution).

@@ -91,8 +91,8 @@ jobs:
           NAME: ${{ steps.version.outputs.name }}
           APK: ${{ steps.version.outputs.apk }}
         run: |
-          notes="app/release/update-v$CODE.json"
-          if [ -f "$notes" ]; then
+          notes=app/release/update.json
+          if jq -e --argjson code "$CODE" '.version_code == $code' "$notes" > /dev/null; then
             jq -r '.description, "", (.changelog[] | "- " + .)' "$notes" > notes.md
           else
             echo "Version $NAME" > notes.md
