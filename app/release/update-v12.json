@@ -14,7 +14,7 @@
     "Privacy policy, terms of use, disclaimer and data sources under Settings",
     "Many fixes, and support for Android 17"
   ],
-  "download_url": "https://github.com/osscv/CVToolkit/releases/download/v12.0/CVToolkit-V12-release.apk",
+  "download_url": "https://raw.githubusercontent.com/osscv/CVToolkit/refs/heads/main/app/release/files/CVToolkit-V12-release.apk",
   "mandatory": false,
   "release_date": "",
   "file_size": ""
