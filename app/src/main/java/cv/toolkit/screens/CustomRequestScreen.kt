@@ -1,1029 +1,195 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.navigation.NavController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import cv.toolkit.R
+import cv.toolkit.data.BAD_URL
+import cv.toolkit.data.CodecException
+import cv.toolkit.data.HttpAnswer
+import cv.toolkit.data.HttpDraft
+import cv.toolkit.data.NamedValue
+import cv.toolkit.data.allowsBody
+import cv.toolkit.data.buildCurl
+import cv.toolkit.data.describeWebError
+import cv.toolkit.data.guessContentType
+import cv.toolkit.data.headerProblem
+import cv.toolkit.data.named
+import cv.toolkit.data.parseCurl
+import cv.toolkit.data.parseHeaderLines
+import cv.toolkit.data.parseWebUrl
+import cv.toolkit.data.rememberLocalNetworkGate
+import cv.toolkit.data.sendHttp
+import cv.toolkit.data.withDefault
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectField
+import cv.toolkit.ui.components.SwitchRow
+import cv.toolkit.ui.components.copyText
+import java.io.IOException
 
-enum class HttpMethod(val displayName: String) {
-    GET("GET"),
-    POST("POST"),
-    PUT("PUT"),
-    PATCH("PATCH"),
-    DELETE("DELETE"),
-    HEAD("HEAD"),
-    OPTIONS("OPTIONS"),
-    COPY("COPY"),
-    LINK("LINK")
-}
+private val methods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "COPY", "LINK")
 
-// Common HTTP header keys for suggestions
-val commonHeaderKeys = listOf(
-    "Content-Type",
-    "Authorization",
-    "Accept",
-    "Accept-Language",
-    "Accept-Encoding",
-    "Cache-Control",
-    "Cookie",
-    "User-Agent",
-    "Referer",
-    "Origin",
-    "X-API-Key",
-    "X-Auth-Token",
-    "X-Requested-With",
-    "If-None-Match",
-    "If-Modified-Since"
-)
+private enum class RequestImport { CURL, HEADERS }
 
-// Common Content-Type values
-val commonContentTypes = listOf(
-    "application/json",
-    "application/x-www-form-urlencoded",
-    "multipart/form-data",
-    "text/plain",
-    "text/html",
-    "text/xml",
-    "application/xml"
-)
-
-data class HeaderEntry(
-    val key: String,
-    val value: String
-)
-
-data class CustomRequestResult(
-    val url: String,
-    val method: String,
-    val statusCode: Int,
-    val statusMessage: String,
-    val responseHeaders: Map<String, List<String>>,
-    val responseBody: String,
-    val responseTime: Long,
-    val requestHeaders: List<HeaderEntry>,
-    val requestBody: String?
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomRequestScreen(navController: NavController) {
-    var urlInput by remember { mutableStateOf("") }
-    var selectedMethod by remember { mutableStateOf(HttpMethod.GET) }
-    var isLoading by remember { mutableStateOf(false) }
-    var requestResult by remember { mutableStateOf<CustomRequestResult?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var followRedirects by remember { mutableStateOf(true) }
-    var requestBody by remember { mutableStateOf("") }
-    var showMethodDropdown by remember { mutableStateOf(false) }
-    var curlInput by remember { mutableStateOf("") }
-    var showCurlDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val gate = rememberLocalNetworkGate()
+    val run = rememberToolRun()
+    var method by rememberSaveable { mutableStateOf("GET") }
+    var address by rememberTextInput()
+    var headers by rememberSaveable(stateSaver = namedValuesSaver) { mutableStateOf(emptyList<NamedValue>()) }
+    var body by rememberTextInput()
+    var follow by rememberSaveable { mutableStateOf(true) }
+    var importing by remember { mutableStateOf<RequestImport?>(null) }
+    var addressError by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var answer by remember { mutableStateOf<HttpAnswer?>(null) }
+    var sentMethod by remember { mutableStateOf("") }
 
-    // Headers management
-    var headers by remember { mutableStateOf(listOf(HeaderEntry("", ""))) }
-    var newHeaderKey by remember { mutableStateOf("") }
-    var newHeaderValue by remember { mutableStateOf("") }
-    var showHeaderKeyDropdown by remember { mutableStateOf(false) }
-    var showHeaderValueDropdown by remember { mutableStateOf(false) }
-    var showPasteHeadersDialog by remember { mutableStateOf(false) }
-    var pasteHeadersInput by remember { mutableStateOf("") }
-
-    // Tab state
-    var selectedTab by remember { mutableIntStateOf(0) }
-
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-
-    fun parseAndApplyCurl(curl: String) {
-        try {
-            // Basic CURL parser
-            var url = ""
-            var method = HttpMethod.GET
-            val parsedHeaders = mutableListOf<HeaderEntry>()
-            var body = ""
-
-            val parts = curl.trim().split(Regex("\\s+(?=(?:[^\"]*\"[^\"]*\")*[^\"]*\$)"))
-            var i = 0
-            while (i < parts.size) {
-                val part = parts[i].trim('"', '\'')
-                when {
-                    part == "curl" -> { /* skip */ }
-                    part == "-X" || part == "--request" -> {
-                        if (i + 1 < parts.size) {
-                            val methodStr = parts[i + 1].trim('"', '\'').uppercase()
-                            method = HttpMethod.entries.find { it.name == methodStr } ?: HttpMethod.GET
-                            i++
-                        }
-                    }
-                    part == "-H" || part == "--header" -> {
-                        if (i + 1 < parts.size) {
-                            val header = parts[i + 1].trim('"', '\'')
-                            val colonIndex = header.indexOf(':')
-                            if (colonIndex > 0) {
-                                val key = header.substring(0, colonIndex).trim()
-                                val value = header.substring(colonIndex + 1).trim()
-                                parsedHeaders.add(HeaderEntry(key, value))
-                            }
-                            i++
-                        }
-                    }
-                    part == "-d" || part == "--data" || part == "--data-raw" -> {
-                        if (i + 1 < parts.size) {
-                            body = parts[i + 1].trim('"', '\'')
-                            if (method == HttpMethod.GET) method = HttpMethod.POST
-                            i++
-                        }
-                    }
-                    part == "-L" || part == "--location" -> {
-                        followRedirects = true
-                    }
-                    part.startsWith("http://") || part.startsWith("https://") -> {
-                        url = part
-                    }
-                    !part.startsWith("-") && url.isEmpty() && part != "curl" -> {
-                        url = part
-                    }
-                }
-                i++
-            }
-
-            if (url.isNotEmpty()) {
-                urlInput = url
-                selectedMethod = method
-                requestBody = body
-                if (parsedHeaders.isNotEmpty()) {
-                    headers = parsedHeaders
-                }
-                showCurlDialog = false
-            } else {
-                errorMessage = "Could not parse URL from CURL command"
-            }
-        } catch (e: Exception) {
-            errorMessage = "Failed to parse CURL: ${e.message}"
-        }
+    fun draft(): HttpDraft? {
+        val url = parseWebUrl(address)
+        addressError = if (url != null) null else if (address.isBlank()) "Enter the address to send it to." else BAD_URL
+        if (url == null) return null
+        val sentBody = if (allowsBody(method)) body else ""
+        return HttpDraft(
+            method = method,
+            url = url.toString(),
+            headers = if (sentBody.isEmpty()) headers else headers.withDefault("Content-Type", guessContentType(sentBody)),
+            body = sentBody,
+            followRedirects = follow,
+        )
     }
 
-    fun generateCurl(): String {
-        val sb = StringBuilder("curl")
-
-        if (selectedMethod != HttpMethod.GET) {
-            sb.append(" -X ${selectedMethod.name}")
-        }
-
-        if (followRedirects) {
-            sb.append(" -L")
-        }
-
-        headers.filter { it.key.isNotBlank() && it.value.isNotBlank() }.forEach { header ->
-            sb.append(" -H \"${header.key}: ${header.value}\"")
-        }
-
-        if (requestBody.isNotBlank() && selectedMethod in listOf(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH)) {
-            sb.append(" -d '${requestBody.replace("'", "\\'")}'")
-        }
-
-        var url = urlInput.trim()
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            url = "https://$url"
-        }
-        sb.append(" \"$url\"")
-
-        return sb.toString()
-    }
-
-    fun sendRequest() {
-        if (urlInput.isBlank()) return
-
-        var url = urlInput.trim()
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            url = "https://$url"
-        }
-
-        isLoading = true
-        errorMessage = null
-        requestResult = null
-
-        val validHeaders = headers.filter { it.key.isNotBlank() && it.value.isNotBlank() }
-
-        scope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    executeRequest(
-                        url = url,
-                        method = selectedMethod,
-                        headers = validHeaders,
-                        body = if (selectedMethod in listOf(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH)) requestBody else null,
-                        followRedirects = followRedirects
-                    )
+    fun send() {
+        val draft = draft() ?: return
+        val url = parseWebUrl(draft.url) ?: return
+        gate(url.host) { granted ->
+            answer = null
+            problem = if (granted) null else LOCAL_NETWORK_DENIED
+            if (granted) run.start {
+                try {
+                    val received = sendHttp(url, draft)
+                    sentMethod = draft.method
+                    answer = received
+                } catch (e: IOException) {
+                    problem = describeWebError(e)
+                } catch (e: IllegalArgumentException) {
+                    problem = describeWebError(e)
                 }
-                requestResult = result
-            } catch (e: Exception) {
-                errorMessage = "Request failed: ${e.message}"
-            } finally {
-                isLoading = false
             }
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Custom Request") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showCurlDialog = true }) {
-                        Icon(Icons.Filled.Terminal, "Import CURL")
-                    }
-                    IconButton(
-                        onClick = {
-                            val curl = generateCurl()
-                            scope.launch {
-                                clipboard.setClipEntry(
-                                    androidx.compose.ui.platform.ClipEntry(
-                                        android.content.ClipData.newPlainText("curl", curl)
-                                    )
-                                )
-                            }
-                        }
-                    ) {
-                        Icon(Icons.Filled.ContentCopy, "Copy as CURL")
-                    }
-                }
+    fun useCurl(command: String): String? = try {
+        val draft = parseCurl(command)
+        method = draft.method
+        address = draft.url
+        headers = draft.headers
+        body = draft.body
+        follow = draft.followRedirects
+        addressError = null
+        answer = null
+        problem = if (draft.checkCertificate) null else "The command skips the certificate check (-k). This tool always checks it; use API Tester to turn it off."
+        null
+    } catch (e: CodecException) {
+        e.message
+    }
+
+    ToolPage(
+        title = stringResource(R.string.custom_request_title),
+        onBack = { navController.popBackStack() },
+        actions = {
+            ShareResultAction(answer != null) { answer?.let { answerReport(sentMethod, it) }.orEmpty() }
+            MoreMenu(
+                listOf(
+                    MenuAction("Import cURL") { importing = RequestImport.CURL },
+                    MenuAction("Copy as cURL") { draft()?.let { context.copyText(buildCurl(it)) } },
+                ),
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Method and URL row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Method dropdown
-                ExposedDropdownMenuBox(
-                    expanded = showMethodDropdown,
-                    onExpandedChange = { showMethodDropdown = it },
-                    modifier = Modifier.width(120.dp)
-                ) {
-                    AppTextField(
-                        value = selectedMethod.displayName,
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = showMethodDropdown) },
-                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true),
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                    ExposedDropdownMenu(
-                        expanded = showMethodDropdown,
-                        onDismissRequest = { showMethodDropdown = false }
-                    ) {
-                        HttpMethod.entries.forEach { method ->
-                            DropdownMenuItem(
-                                text = { Text(method.displayName) },
-                                onClick = {
-                                    selectedMethod = method
-                                    showMethodDropdown = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // URL input
-                AppTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    label = { Text("URL") },
-                    placeholder = { Text("https://api.example.com") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    trailingIcon = {
-                        if (urlInput.isNotEmpty()) {
-                            IconButton(onClick = { urlInput = "" }) {
-                                Icon(Icons.Filled.Clear, "Clear")
-                            }
-                        }
-                    }
-                )
-            }
-
-            // Options row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = followRedirects, onCheckedChange = { followRedirects = it })
-                    Text("Follow Redirects", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            // Tabs for Headers and Body
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PrimaryTabRow(
-                    selectedTabIndex = selectedTab,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("Headers (${headers.count { it.key.isNotBlank() }})") }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text("Body") },
-                        enabled = selectedMethod in listOf(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH)
-                    )
-                }
-                if (selectedTab == 0) {
-                    IconButton(onClick = { showPasteHeadersDialog = true }) {
-                        Icon(Icons.Filled.ContentPaste, "Paste Headers")
-                    }
-                }
-            }
-
-            // Tab content
-            when (selectedTab) {
-                0 -> {
-                    // Headers section
-                    AppCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            // Add header row with dropdowns
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Header key with dropdown
-                                ExposedDropdownMenuBox(
-                                    expanded = showHeaderKeyDropdown,
-                                    onExpandedChange = { showHeaderKeyDropdown = it },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    AppTextField(
-                                        value = newHeaderKey,
-                                        onValueChange = {
-                                            newHeaderKey = it
-                                            showHeaderKeyDropdown = true
-                                        },
-                                        placeholder = { Text("Key") },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
-                                        singleLine = true,
-                                        textStyle = MaterialTheme.typography.bodySmall,
-                                        trailingIcon = {
-                                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = showHeaderKeyDropdown)
-                                        }
-                                    )
-                                    val filteredKeys = commonHeaderKeys.filter {
-                                        it.contains(newHeaderKey, ignoreCase = true)
-                                    }
-                                    if (filteredKeys.isNotEmpty()) {
-                                        ExposedDropdownMenu(
-                                            expanded = showHeaderKeyDropdown,
-                                            onDismissRequest = { showHeaderKeyDropdown = false }
-                                        ) {
-                                            filteredKeys.forEach { key ->
-                                                DropdownMenuItem(
-                                                    text = { Text(key, style = MaterialTheme.typography.bodySmall) },
-                                                    onClick = {
-                                                        newHeaderKey = key
-                                                        showHeaderKeyDropdown = false
-                                                        // Show value suggestions for Content-Type
-                                                        if (key == "Content-Type") {
-                                                            showHeaderValueDropdown = true
-                                                        }
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Header value with dropdown (for Content-Type)
-                                ExposedDropdownMenuBox(
-                                    expanded = showHeaderValueDropdown && newHeaderKey.equals("Content-Type", ignoreCase = true),
-                                    onExpandedChange = {
-                                        if (newHeaderKey.equals("Content-Type", ignoreCase = true)) {
-                                            showHeaderValueDropdown = it
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    AppTextField(
-                                        value = newHeaderValue,
-                                        onValueChange = {
-                                            newHeaderValue = it
-                                            if (newHeaderKey.equals("Content-Type", ignoreCase = true)) {
-                                                showHeaderValueDropdown = true
-                                            }
-                                        },
-                                        placeholder = { Text("Value") },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
-                                        singleLine = true,
-                                        textStyle = MaterialTheme.typography.bodySmall,
-                                        trailingIcon = {
-                                            if (newHeaderKey.equals("Content-Type", ignoreCase = true)) {
-                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = showHeaderValueDropdown)
-                                            }
-                                        }
-                                    )
-                                    if (newHeaderKey.equals("Content-Type", ignoreCase = true)) {
-                                        val filteredValues = commonContentTypes.filter {
-                                            it.contains(newHeaderValue, ignoreCase = true)
-                                        }
-                                        if (filteredValues.isNotEmpty()) {
-                                            ExposedDropdownMenu(
-                                                expanded = showHeaderValueDropdown,
-                                                onDismissRequest = { showHeaderValueDropdown = false }
-                                            ) {
-                                                filteredValues.forEach { value ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(value, style = MaterialTheme.typography.bodySmall) },
-                                                        onClick = {
-                                                            newHeaderValue = value
-                                                            showHeaderValueDropdown = false
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        if (newHeaderKey.isNotBlank()) {
-                                            headers = headers + HeaderEntry(newHeaderKey, newHeaderValue)
-                                            newHeaderKey = ""
-                                            newHeaderValue = ""
-                                        }
-                                    }
-                                ) {
-                                    Icon(Icons.Filled.Add, "Add Header")
-                                }
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-
-                            // Headers list
-                            LazyColumn(
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                items(headers.filter { it.key.isNotBlank() }) { header ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "${header.key}: ${header.value}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        IconButton(
-                                            onClick = { headers = headers.filter { it != header } },
-                                            modifier = Modifier.size(24.dp)
-                                        ) {
-                                            Icon(Icons.Filled.Close, "Remove", modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                1 -> {
-                    // Body section
-                    AppTextField(
-                        value = requestBody,
-                        onValueChange = { requestBody = it },
-                        label = { Text("Request Body") },
-                        placeholder = { Text("{\"key\": \"value\"}") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(150.dp),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                    )
-                }
-            }
-
-            // Send button
-            AppButton(
-                onClick = { sendRequest() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = urlInput.isNotBlank() && !isLoading
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Icon(Icons.AutoMirrored.Filled.Send, null, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text("Send Request")
-            }
-
-            // Error message
-            errorMessage?.let {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Error,
-                            null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            it,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
-
-            // Results
-            requestResult?.let { result ->
-                // Status card
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = when {
-                            result.statusCode in 200..299 -> MaterialTheme.colorScheme.primaryContainer
-                            result.statusCode in 300..399 -> MaterialTheme.colorScheme.tertiaryContainer
-                            else -> MaterialTheme.colorScheme.errorContainer
-                        }
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                "${result.method} ${result.statusCode}",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                result.statusMessage,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                "${result.responseTime}ms",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                "Response Time",
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
-                }
-
-                // Response tabs
-                var responseTab by remember { mutableIntStateOf(0) }
-                PrimaryTabRow(selectedTabIndex = responseTab) {
-                    Tab(
-                        selected = responseTab == 0,
-                        onClick = { responseTab = 0 },
-                        text = { Text("Body") }
-                    )
-                    Tab(
-                        selected = responseTab == 1,
-                        onClick = { responseTab = 1 },
-                        text = { Text("Headers (${result.responseHeaders.size})") }
-                    )
-                }
-
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    when (responseTab) {
-                        0 -> {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "Response Body",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                clipboard.setClipEntry(
-                                                    androidx.compose.ui.platform.ClipEntry(
-                                                        android.content.ClipData.newPlainText("response", result.responseBody)
-                                                    )
-                                                )
-                                            }
-                                        }
-                                    ) {
-                                        Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                HorizontalDivider()
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    result.responseBody.ifEmpty { "(empty response)" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .verticalScroll(rememberScrollState())
-                                        .horizontalScroll(rememberScrollState())
-                                )
-                            }
-                        }
-                        1 -> {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "Response Headers",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            val headersText = result.responseHeaders.entries.joinToString("\n") { (key, values) ->
-                                                "$key: ${values.joinToString(", ")}"
-                                            }
-                                            scope.launch {
-                                                clipboard.setClipEntry(
-                                                    androidx.compose.ui.platform.ClipEntry(
-                                                        android.content.ClipData.newPlainText("headers", headersText)
-                                                    )
-                                                )
-                                            }
-                                        }
-                                    ) {
-                                        Icon(Icons.Filled.ContentCopy, "Copy All", modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                HorizontalDivider()
-                                Spacer(Modifier.height(8.dp))
-                                LazyColumn(
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    items(result.responseHeaders.entries.toList()) { (key, values) ->
-                                        ResponseHeaderItem(
-                                            headerName = key,
-                                            headerValues = values
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Empty state
-            if (requestResult == null && errorMessage == null && !isLoading) {
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            Icons.Filled.Api,
-                            null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            "Custom HTTP Request",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Send GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, COPY, or LINK requests with custom headers and body",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                    }
-                }
-            }
-
-            // Loading state
-            if (isLoading) {
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(16.dp))
-                        Text("Sending request...", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-
-        }
-    }
-
-    // CURL Import Dialog
-    if (showCurlDialog) {
-        AlertDialog(
-            onDismissRequest = { showCurlDialog = false },
-            title = { Text("Import CURL Command") },
-            text = {
-                Column {
-                    Text(
-                        "Paste a CURL command to import URL, method, headers, and body",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    AppTextField(
-                        value = curlInput,
-                        onValueChange = { curlInput = it },
-                        label = { Text("CURL Command") },
-                        placeholder = { Text("curl -X POST https://...") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(150.dp),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { parseAndApplyCurl(curlInput) },
-                    enabled = curlInput.isNotBlank()
-                ) {
-                    Text("Import")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCurlDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    // Paste Headers Dialog
-    if (showPasteHeadersDialog) {
-        AlertDialog(
-            onDismissRequest = { showPasteHeadersDialog = false },
-            title = { Text("Paste Headers") },
-            text = {
-                Column {
-                    Text(
-                        "Paste headers in format:\nKey: Value\n\nOne header per line",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    AppTextField(
-                        value = pasteHeadersInput,
-                        onValueChange = { pasteHeadersInput = it },
-                        label = { Text("Headers") },
-                        placeholder = { Text("Content-Type: application/json\nAuthorization: Bearer token") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(150.dp),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        // Parse headers line by line
-                        val parsedHeaders = pasteHeadersInput
-                            .lines()
-                            .filter { it.contains(":") }
-                            .map { line ->
-                                val colonIndex = line.indexOf(':')
-                                val key = line.substring(0, colonIndex).trim()
-                                val value = line.substring(colonIndex + 1).trim()
-                                HeaderEntry(key, value)
-                            }
-                            .filter { it.key.isNotBlank() }
-
-                        if (parsedHeaders.isNotEmpty()) {
-                            headers = headers + parsedHeaders
-                            pasteHeadersInput = ""
-                            showPasteHeadersDialog = false
-                        }
-                    },
-                    enabled = pasteHeadersInput.isNotBlank()
-                ) {
-                    Text("Add Headers")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPasteHeadersDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun ResponseHeaderItem(
-    headerName: String,
-    headerValues: List<String>
-) {
-    AppCard(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                headerName,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
+        SectionCard {
+            SelectField("Method", methods, method, { method = it })
+            PasteField(
+                value = address,
+                onValueChange = {
+                    address = it
+                    addressError = null
+                },
+                label = "Web address",
+                placeholder = "https://api.example.com/users",
+                singleLine = true,
+                error = addressError,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
             )
-            headerValues.forEach { value ->
-                Text(
-                    value,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier
-                        .padding(top = 4.dp)
-                        .horizontalScroll(rememberScrollState())
+            if (allowsBody(method)) {
+                PasteField(
+                    value = body,
+                    onValueChange = { body = it },
+                    label = "Body",
+                    placeholder = "{\"name\": \"example\"}",
+                    mono = true,
+                    hint = if (body.isEmpty() || headers.named("Content-Type") != null) null else "Sent as ${guessContentType(body)}",
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                 )
             }
+            SwitchRow("Follow redirects", follow, { follow = it })
+            RunButton("Send", run.isRunning, ::send, run::stop)
         }
-    }
-}
-
-private fun executeRequest(
-    url: String,
-    method: HttpMethod,
-    headers: List<HeaderEntry>,
-    body: String?,
-    followRedirects: Boolean
-): CustomRequestResult {
-    val startTime = System.currentTimeMillis()
-    val urlObj = URL(url)
-    val connection = urlObj.openConnection() as HttpURLConnection
-
-    connection.requestMethod = method.name
-    connection.instanceFollowRedirects = followRedirects
-    connection.connectTimeout = 30000
-    connection.readTimeout = 30000
-    connection.setRequestProperty("User-Agent", "CVToolkit/1.0")
-
-    // Set custom headers
-    headers.forEach { header ->
-        connection.setRequestProperty(header.key, header.value)
+        SectionCard(title = "Headers") {
+            NamedValueList(
+                items = headers,
+                onChange = { headers = it },
+                noun = "header",
+                suggestedNames = headerNames,
+                suggestedValues = ::headerValues,
+                problem = ::headerProblem,
+                moreActions = {
+                    ActionButton("Paste", { importing = RequestImport.HEADERS }, Modifier.weight(1f), ActionTone.SECONDARY, Icons.Filled.ContentPaste)
+                },
+            )
+        }
+        problem?.let { ErrorCard(it) }
+        answer?.let { AnswerCards(it) }
     }
 
-    // Set body for POST, PUT, PATCH
-    if (body != null && body.isNotBlank() && method in listOf(HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH)) {
-        connection.doOutput = true
-        if (headers.none { it.key.equals("Content-Type", ignoreCase = true) }) {
-            connection.setRequestProperty("Content-Type", "application/json")
-        }
-        OutputStreamWriter(connection.outputStream).use { writer ->
-            writer.write(body)
-            writer.flush()
-        }
-    }
-
-    try {
-        connection.connect()
-        val responseTime = System.currentTimeMillis() - startTime
-
-        val statusCode = connection.responseCode
-        val statusMessage = connection.responseMessage ?: "Unknown"
-
-        val responseHeaders = mutableMapOf<String, List<String>>()
-        connection.headerFields.forEach { (key, values) ->
-            if (key != null) {
-                responseHeaders[key] = values
-            }
-        }
-
-        // Read response body
-        val responseBody = try {
-            val inputStream = if (statusCode >= 400) {
-                connection.errorStream
-            } else {
-                connection.inputStream
-            }
-            inputStream?.let {
-                BufferedReader(InputStreamReader(it)).use { reader ->
-                    reader.readText()
-                }
-            } ?: ""
-        } catch (e: Exception) {
-            ""
-        }
-
-        return CustomRequestResult(
-            url = url,
-            method = method.name,
-            statusCode = statusCode,
-            statusMessage = statusMessage,
-            responseHeaders = responseHeaders,
-            responseBody = responseBody,
-            responseTime = responseTime,
-            requestHeaders = headers,
-            requestBody = body
+    when (importing) {
+        RequestImport.CURL -> ImportTextDialog(
+            title = "Import cURL",
+            label = "Command",
+            placeholder = "curl https://example.com",
+            onImport = ::useCurl,
+            onDismiss = { importing = null },
         )
-    } finally {
-        connection.disconnect()
+        RequestImport.HEADERS -> ImportTextDialog(
+            title = "Paste headers",
+            label = "One per line",
+            placeholder = "Accept: application/json",
+            onImport = { text ->
+                val pasted = parseHeaderLines(text)
+                headers = headers + pasted
+                if (pasted.isEmpty()) "No headers found. Write them as Name: value." else null
+            },
+            onDismiss = { importing = null },
+        )
+        null -> Unit
     }
 }

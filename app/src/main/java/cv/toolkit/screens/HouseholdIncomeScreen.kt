@@ -1,387 +1,172 @@
 package cv.toolkit.screens
 
-import cv.toolkit.ui.components.ChartPoint
-import cv.toolkit.ui.components.SimpleBarChart
-import cv.toolkit.ui.components.StatCard
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.SortByAlpha
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import com.google.gson.Gson
-import com.google.gson.annotations.SerializedName
-import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.text.NumberFormat
-import java.util.Locale
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import cv.toolkit.R
+import cv.toolkit.data.Dated
+import cv.toolkit.data.MALAYSIA
+import cv.toolkit.data.growthPerYear
+import cv.toolkit.data.loadCsv
+import cv.toolkit.data.placeName
+import cv.toolkit.data.placesInOrder
+import cv.toolkit.data.rankText
+import cv.toolkit.data.statisticsFile
+import cv.toolkit.data.wholeNumber
+import cv.toolkit.data.yearDate
+import cv.toolkit.data.yearLabel
+import cv.toolkit.data.yearOf
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.RiseIs
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.percentChange
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.components.signedPercent
+import cv.toolkit.ui.theme.extendedColors
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlin.math.abs
 
-private data class HouseholdIncomeRecord(
-    val date: String?,
-    val state: String?,
-    @SerializedName("income_mean") val incomeMean: Double?,
-    @SerializedName("income_median") val incomeMedian: Double?
-) {
-    val year: String get() = date?.substring(0, 4) ?: ""
+/** Monthly household income found by one survey. Some early surveys published no median. */
+internal data class IncomeSurvey(val place: String, val year: Int, val mean: Double?, val median: Double?)
+
+private enum class IncomeMeasure(val label: String, val value: (IncomeSurvey) -> Double?) {
+    MEDIAN("Median", { it.median }),
+    MEAN("Mean", { it.mean }),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun income(value: Double?): String = value?.let { "RM ${wholeNumber(it)}" } ?: "–"
+
+/** The survey closest to ten years before [year], for a growth rate that skips short-term swings. */
+internal fun surveyTenYearsBefore(years: Collection<Int>, year: Int): Int? =
+    years.filter { it <= year - 5 }.minByOrNull { abs(year - 10 - it) }
+
+private suspend fun loadIncome(refresh: Boolean): List<IncomeSurvey> = coroutineScope {
+    fun read(file: String, byState: Boolean) = async {
+        val columns = listOfNotNull("date", "income_mean", "income_median", if (byState) "state" else null)
+        loadCsv(statisticsFile("hies/$file"), columns, refresh) { cells ->
+            yearOf(cells[0])?.let { year ->
+                IncomeSurvey(if (byState) cells[3] else MALAYSIA, year, cells[1].toDoubleOrNull(), cells[2].toDoubleOrNull())
+            }
+        }
+    }
+    val files = listOf(read("hh_income", byState = false), read("hh_income_state", byState = true))
+    files.flatMap { it.await() }.sortedBy { it.year }
+}
+
 @Composable
 fun HouseholdIncomeScreen(navController: NavController) {
-    var allRecords by remember { mutableStateOf<List<HouseholdIncomeRecord>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var selectedYear by remember { mutableStateOf("") }
-    var sortByIncome by remember { mutableStateOf(true) }
+    val loader = rememberLoader { refresh -> loadIncome(refresh) }
+    var place by rememberSaveable { mutableStateOf(MALAYSIA) }
+    var chosenYear by rememberSaveable { mutableStateOf<Int?>(null) }
+    var measure by rememberSaveable { mutableStateOf(IncomeMeasure.MEDIAN) }
 
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
-    val gson = remember { Gson() }
-    val scope = rememberCoroutineScope()
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+    val all = loader.data
+    val places = remember(all) { placesInOrder(listOf(MALAYSIA) + all.orEmpty().map { it.place }) }
+    val mine = remember(all, place) { all.orEmpty().filter { it.place == place } }
+    val years = remember(mine) { mine.map { it.year }.sortedDescending() }
+    val year = chosenYear?.takeIf { it in years } ?: years.firstOrNull()
 
-    fun formatRM(value: Double?): String {
-        if (value == null) return "-"
-        return "RM ${numberFormat.format(value.toLong())}"
-    }
+    DataPage(
+        title = stringResource(R.string.household_income_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Department of Statistics Malaysia, household income surveys. Gross income a month, not adjusted for inflation.",
+        filters = {
+            PlaceYearFilters(places, place, { place = it }, years, year, { chosenYear = it })
+            PillTabs(IncomeMeasure.entries, measure, { measure = it }, Modifier.fillMaxWidth()) { it.label }
+        },
+    ) { rows ->
+        val current = mine.find { it.year == year } ?: return@DataPage
+        val amount = measure.value(current)
+        val before = mine.lastOrNull { it.year < current.year && measure.value(it) != null }
+        val states = rows.filter { it.year == current.year && it.place != MALAYSIA }
+        val byState = states.mapNotNull { row -> measure.value(row)?.let { row.place to it } }.toMap()
 
-    fun loadData() {
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            try {
-                val url = "https://api.data.gov.my/data-catalogue?id=hh_income_state&limit=500"
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder().url(url).build()
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                        response.body.string()
-                    }
-                }
-                val type = object : TypeToken<List<HouseholdIncomeRecord>>() {}.type
-                val records: List<HouseholdIncomeRecord> = gson.fromJson(body, type)
-                allRecords = records
-                if (records.isEmpty()) {
-                    errorMessage = "No data available"
-                } else {
-                    val years = records.map { it.year }.filter { it.isNotEmpty() }.distinct().sortedDescending()
-                    if (selectedYear.isEmpty() && years.isNotEmpty()) {
-                        selectedYear = years.first()
-                    }
-                }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to fetch data"
-            }
-            isLoading = false
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        loadData()
-    }
-
-    val years = remember(allRecords) {
-        allRecords.map { it.year }.filter { it.isNotEmpty() }.distinct().sortedDescending()
-    }
-
-    val yearRecords = remember(allRecords, selectedYear) {
-        allRecords.filter { it.year == selectedYear }
-    }
-
-    val nationalRecord = remember(yearRecords) {
-        yearRecords.find { it.state == "Malaysia" }
-    }
-
-    val stateRecords = remember(yearRecords, sortByIncome) {
-        val states = yearRecords.filter { it.state != "Malaysia" }
-        if (sortByIncome) {
-            states.sortedByDescending { it.incomeMean ?: 0.0 }
-        } else {
-            states.sortedBy { it.state ?: "" }
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("MY Household Income") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
+        item(key = "hero") {
+            HeroStat(
+                label = when (measure) {
+                    IncomeMeasure.MEDIAN -> "Half of households earn more than this a month"
+                    IncomeMeasure.MEAN -> "Average income of a household a month"
+                },
+                value = income(amount),
+                period = "${current.year}",
+                change = percentChange(before?.let(measure.value), amount),
+                changeNote = before?.let { "since ${it.year}" },
+                rise = RiseIs.GOOD,
+                history = mine.filter { it.year <= current.year }.mapNotNull { measure.value(it)?.toFloat() },
             )
-        },
-        bottomBar = {
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        when {
-            isLoading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(16.dp))
-                        Text("Loading household income data...")
-                    }
-                }
-            }
-            errorMessage != null -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            errorMessage ?: "Unknown error",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        AppButton(onClick = { loadData() }) {
-                            Text("Retry")
-                        }
-                    }
-                }
-            }
-            else -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Year selector
-                    item {
-                        YearSelector(
-                            years = years,
-                            selectedYear = selectedYear,
-                            onYearSelected = { selectedYear = it }
-                        )
-                    }
-
-                    // National summary card
-                    if (nationalRecord != null) {
-                        item {
-                            AppCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp)
-                                ) {
-                                    Text(
-                                        "Malaysia National ($selectedYear)",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    Spacer(Modifier.height(12.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceEvenly
-                                    ) {
-                                        StatCard(
-                                            label = "Mean Income",
-                                            value = formatRM(nationalRecord.incomeMean),
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        StatCard(
-                                            label = "Median Income",
-                                            value = formatRM(nationalRecord.incomeMedian),
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Bar chart
-                    if (stateRecords.isNotEmpty()) {
-                        item {
-                            AppCard(
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Text(
-                                        "Mean Income by State",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    val chartData = stateRecords
-                                        .sortedByDescending { it.incomeMean ?: 0.0 }
-                                        .map { record ->
-                                            ChartPoint(
-                                                label = record.state?.take(10) ?: "-",
-                                                value = (record.incomeMean ?: 0.0).toFloat()
-                                            )
-                                        }
-                                    SimpleBarChart(
-                                        data = chartData,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(280.dp),
-                                        barColor = MaterialTheme.colorScheme.primary,
-                                        maxBars = 16,
-                                        yAxisLabel = "RM"
-                                    )
-                                }
-                            }
-                        }
-
-                        // Sort toggle
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "${stateRecords.size} States",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                TextButton(onClick = { sortByIncome = !sortByIncome }) {
-                                    Icon(
-                                        Icons.Filled.SortByAlpha,
-                                        contentDescription = "Sort",
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (sortByIncome) "By Income" else "By Name")
-                                }
-                            }
-                        }
-
-                        // State cards
-                        items(stateRecords, key = { it.state ?: "" }) { record ->
-                            StateIncomeCard(record, ::formatRM)
-                        }
-                    }
-                }
-            }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun YearSelector(
-    years: List<String>,
-    selectedYear: String,
-    onYearSelected: (String) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it }
-    ) {
-        AppTextField(
-            value = selectedYear,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Year") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) }
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            years.forEach { year ->
-                DropdownMenuItem(
-                    text = { Text(year) },
-                    onClick = {
-                        onYearSelected(year)
-                        expanded = false
+        item(key = "tiles") {
+            val other = IncomeMeasure.entries.first { it != measure }
+            val baseYear = surveyTenYearsBefore(mine.filter { measure.value(it) != null }.map { it.year }, current.year)
+            val growth = mine.find { it.year == baseYear }?.let(measure.value)?.let { base ->
+                if (amount == null || baseYear == null) null else growthPerYear(base, amount, current.year - baseYear)
+            }
+            StatGrid(
+                buildList {
+                    add(Stat("${other.label} income", income(other.value(current)), note = "a month"))
+                    add(Stat("Average yearly growth", growth?.let(::signedPercent) ?: "–", note = baseYear?.let { "$it to ${current.year}" }))
+                    if (place == MALAYSIA) {
+                        byState.maxByOrNull { it.value }?.let { add(Stat("Highest state", income(it.value), note = placeName(it.key))) }
+                        byState.minByOrNull { it.value }?.let { add(Stat("Lowest state", income(it.value), note = placeName(it.key))) }
+                    } else {
+                        val national = rows.find { it.place == MALAYSIA && it.year == current.year }?.let(measure.value)
+                        add(Stat("Compared with Malaysia", percentChange(national, amount)?.let(::signedPercent) ?: "–", note = income(national)))
+                        add(Stat("Rank among states", rankText(place, byState) ?: "–"))
+                    }
+                },
+            )
+        }
+        item(key = "trend") {
+            val colors = extendedColors.chart
+            val shown = listOf(place, MALAYSIA).distinct()
+            RangeChartCard(
+                title = "${measure.label} income by survey",
+                series = shown.mapIndexed { i, name ->
+                    val points = rows.filter { it.place == name }.mapNotNull { row -> measure.value(row)?.let { Dated(yearDate(row.year), it) } }
+                    RangeSeries(placeName(name), colors[i], points)
+                },
+                ranges = listOf(HistoryRange.TEN_YEARS, HistoryRange.THIRTY_YEARS, HistoryRange.ALL),
+                unit = "RM a month",
+                initial = HistoryRange.THIRTY_YEARS,
+                dateLabel = ::yearLabel,
+                valueFormat = ::income,
+            )
+        }
+        if (place == MALAYSIA) {
+            item(key = "ranking") {
+                StateRankingCard("${measure.label} income by state, ${current.year}", byState, "RM a month") { wholeNumber(it) }
+            }
+            item(key = "states") {
+                DataTable(
+                    title = "States in ${current.year}, RM a month",
+                    columns = listOf("State", "Median", "Mean"),
+                    rows = states.sortedBy { placeName(it.place) }.map { row ->
+                        DataRow(placeName(row.place), listOf(wholeNumber(row.median), wholeNumber(row.mean)))
                     },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                    initialRows = 16,
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun StateIncomeCard(
-    record: HouseholdIncomeRecord,
-    formatRM: (Double?) -> String
-) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                record.state ?: "-",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+        item(key = "surveys") {
+            DataTable(
+                title = "${placeName(place)} by survey, RM a month",
+                columns = listOf("Year", "Median", "Mean"),
+                rows = mine.asReversed().map { row -> DataRow("${row.year}", listOf(wholeNumber(row.median), wholeNumber(row.mean))) },
             )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(
-                        "Mean Income",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        formatRM(record.incomeMean),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        "Median Income",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        formatRM(record.incomeMedian),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
         }
     }
 }

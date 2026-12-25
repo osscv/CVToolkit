@@ -1,267 +1,159 @@
 package cv.toolkit.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
 import androidx.navigation.NavController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import cv.toolkit.R
+import cv.toolkit.imaging.BusyCard
+import cv.toolkit.imaging.CopyShareActions
+import cv.toolkit.imaging.ImageToolPage
+import cv.toolkit.imaging.Thumbnail
+import cv.toolkit.imaging.altitudeText
+import cv.toolkit.imaging.apertureText
+import cv.toolkit.imaging.coordinateText
+import cv.toolkit.imaging.decodeUpright
+import cv.toolkit.imaging.exifDateText
+import cv.toolkit.imaging.exposureProgramText
+import cv.toolkit.imaging.exposureText
+import cv.toolkit.imaging.flashText
+import cv.toolkit.imaging.focalLengthText
+import cv.toolkit.imaging.formatBytes
+import cv.toolkit.imaging.meteringText
+import cv.toolkit.imaging.open
+import cv.toolkit.imaging.orientationText
+import cv.toolkit.imaging.pictureTypeName
+import cv.toolkit.imaging.queryFile
+import cv.toolkit.imaging.rememberComputed
+import cv.toolkit.imaging.resolutionText
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.InfoRow
+import cv.toolkit.ui.components.PickCard
+import cv.toolkit.ui.components.SectionCard
 
-private data class ExifCategory(
+private class ExifSection(val title: String, val rows: List<Pair<String, String>>)
+
+private class ExifReport(
     val name: String,
-    val icon: @Composable () -> Unit,
-    val entries: List<Pair<String, String>>
-)
+    val details: String,
+    val thumbnail: Bitmap,
+    val sections: List<ExifSection>,
+    val place: DoubleArray?,
+) {
+    fun asText(): String = sections.joinToString("\n\n", prefix = "$name\n$details\n\n") { section ->
+        section.title + "\n" + section.rows.joinToString("\n") { (label, value) -> "$label: $value" }
+    }
+}
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExifViewerScreen(navController: NavController) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-
-    var fileName by remember { mutableStateOf<String?>(null) }
-    var fileSize by remember { mutableStateOf<Long?>(null) }
-    var categories by remember { mutableStateOf<List<ExifCategory>>(emptyList()) }
-    var isProcessing by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let {
-            scope.launch {
-                isProcessing = true
-                errorMessage = null
-                try {
-                    val result = withContext(Dispatchers.IO) {
-                        extractExifData(context, it)
-                    }
-                    fileName = result.first
-                    fileSize = result.second
-                    categories = result.third
-                } catch (e: Exception) {
-                    errorMessage = "Failed to read EXIF: ${e.message}"
-                    categories = emptyList()
-                } finally {
-                    isProcessing = false
-                }
-            }
+    var uri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    // The document picker hands over the untouched file; the photo picker removes the location.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
+        if (picked != null) uri = picked
+    }
+    fun pick() {
+        try {
+            picker.launch(arrayOf("image/*"))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "This phone has no file manager to choose with.", Toast.LENGTH_LONG).show()
         }
     }
+    val result = rememberComputed(uri, Unit) { uri?.let { readReport(context, it) } }
+    val report = result.value
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("EXIF Viewer") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
+    ImageToolPage(
+        stringResource(R.string.exif_viewer_title),
+        { navController.popBackStack() },
+        actions = {
+            if (report != null && report.sections.isNotEmpty()) CopyShareActions(report.asText())
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Pick image button
-                item {
-                    AppButton(
-                        onClick = { imagePicker.launch("image/*") },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isProcessing
-                    ) {
-                        Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Select Image")
-                    }
-                }
-
-                // Loading
-                if (isProcessing) {
-                    item {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
-                    }
-                }
-
-                // Error
-                if (errorMessage != null) {
-                    item {
-                        AppCard(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer
-                            )
-                        ) {
-                            Text(
-                                errorMessage!!,
-                                modifier = Modifier.padding(16.dp),
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                    }
-                }
-
-                // Empty state
-                if (!isProcessing && errorMessage == null && categories.isEmpty()) {
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    Icons.Filled.ImageSearch,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(64.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    "Select an image to view its EXIF metadata",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    textAlign = TextAlign.Center,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    "Supports JPEG, PNG, WebP, HEIF and other image formats",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    textAlign = TextAlign.Center,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // File info
-                if (fileName != null && categories.isNotEmpty()) {
-                    item {
-                        AppCard(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.InsertDriveFile,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        fileName ?: "Unknown",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    fileSize?.let {
-                                        Text(
-                                            formatFileSize(it),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                IconButton(onClick = {
-                                    val allText = categories.joinToString("\n\n") { cat ->
-                                        "── ${cat.name} ──\n" + cat.entries.joinToString("\n") { "${it.first}: ${it.second}" }
-                                    }
-                                    clipboardManager.setPrimaryClip(ClipData.newPlainText("exif", allText))
-                                    scope.launch { snackbarHostState.showSnackbar("EXIF data copied") }
-                                }) {
-                                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copy all")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // EXIF categories
-                categories.forEach { category ->
-                    item {
+    ) {
+        result.problem?.let { ErrorCard(it) }
+        if (report == null) {
+            if (uri != null && result.problem == null) {
+                BusyCard("Reading the photo")
+            } else {
+                PickCard(
+                    Icons.Filled.AddPhotoAlternate,
+                    "Choose a photo",
+                    onClick = ::pick,
+                    subtitle = "See when, where and how it was taken",
+                )
+            }
+        } else {
+            SectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Thumbnail(report.thumbnail, null, size = 64.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            category.name,
+                            report.name,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 8.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.MiddleEllipsis,
+                        )
+                        Text(
+                            report.details,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    items(category.entries) { (key, value) ->
-                        AppCard(
-                            
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    key,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(0.4f)
-                                )
-                                Text(
-                                    value,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(0.6f),
-                                    textAlign = TextAlign.End
-                                )
-                            }
-                        }
+                    IconButton(onClick = ::pick) { Icon(Icons.Filled.PhotoLibrary, "Choose another photo", Modifier.size(20.dp)) }
+                }
+            }
+            if (report.sections.isEmpty()) {
+                SectionCard(title = "No details stored") {
+                    Text(
+                        "Screenshots have none, and messaging apps usually remove them from photos.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            report.sections.forEach { section ->
+                SectionCard(title = section.title) {
+                    section.rows.forEach { (label, value) -> InfoRow(label, value) }
+                    if (section.title == LOCATION && report.place != null) {
+                        ActionButton(
+                            "Open in maps",
+                            onClick = { context.openMap(report.place[0], report.place[1]) },
+                            modifier = Modifier.fillMaxWidth(),
+                            tone = ActionTone.SECONDARY,
+                        )
                     }
                 }
             }
@@ -269,203 +161,97 @@ fun ExifViewerScreen(navController: NavController) {
     }
 }
 
-private fun extractExifData(
-    context: android.content.Context,
-    uri: Uri
-): Triple<String?, Long?, List<ExifCategory>> {
-    // Get file name and size
-    var name: String? = null
-    var size: Long? = null
-    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (nameIndex >= 0) name = cursor.getString(nameIndex)
-            if (sizeIndex >= 0) size = cursor.getLong(sizeIndex)
-        }
-    }
+private const val LOCATION = "Location"
 
-    val inputStream = context.contentResolver.openInputStream(uri)
-        ?: throw Exception("Cannot open file")
-
-    val exif = inputStream.use { ExifInterface(it) }
-
-    val categories = mutableListOf<ExifCategory>()
-
-    // Camera Information
-    val cameraEntries = mutableListOf<Pair<String, String>>()
-    exif.getAttribute(ExifInterface.TAG_MAKE)?.let { cameraEntries.add("Make" to it) }
-    exif.getAttribute(ExifInterface.TAG_MODEL)?.let { cameraEntries.add("Model" to it) }
-    exif.getAttribute(ExifInterface.TAG_LENS_MAKE)?.let { cameraEntries.add("Lens Make" to it) }
-    exif.getAttribute(ExifInterface.TAG_LENS_MODEL)?.let { cameraEntries.add("Lens Model" to it) }
-    exif.getAttribute(ExifInterface.TAG_SOFTWARE)?.let { cameraEntries.add("Software" to it) }
-    if (cameraEntries.isNotEmpty()) {
-        categories.add(ExifCategory("Camera", { Icon(Icons.Filled.CameraAlt, null) }, cameraEntries))
+private fun Context.openMap(latitude: Double, longitude: Double) {
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, "geo:$latitude,$longitude?q=$latitude,$longitude".toUri()))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, "This phone has no maps app.", Toast.LENGTH_LONG).show()
     }
-
-    // Image Details
-    val imageEntries = mutableListOf<Pair<String, String>>()
-    val width = exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0)
-    val height = exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0)
-    if (width > 0 && height > 0) imageEntries.add("Dimensions" to "${width} x ${height}")
-    exif.getAttribute(ExifInterface.TAG_X_RESOLUTION)?.let { imageEntries.add("X Resolution" to "$it dpi") }
-    exif.getAttribute(ExifInterface.TAG_Y_RESOLUTION)?.let { imageEntries.add("Y Resolution" to "$it dpi") }
-    exif.getAttribute(ExifInterface.TAG_COLOR_SPACE)?.let {
-        val colorSpace = when (it) {
-            "1" -> "sRGB"
-            "65535" -> "Uncalibrated"
-            else -> it
-        }
-        imageEntries.add("Color Space" to colorSpace)
-    }
-    exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, -1).let {
-        if (it > 0) {
-            val orientation = when (it) {
-                ExifInterface.ORIENTATION_NORMAL -> "Normal"
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> "Flipped Horizontal"
-                ExifInterface.ORIENTATION_ROTATE_180 -> "Rotated 180°"
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> "Flipped Vertical"
-                ExifInterface.ORIENTATION_TRANSPOSE -> "Transposed"
-                ExifInterface.ORIENTATION_ROTATE_90 -> "Rotated 90°"
-                ExifInterface.ORIENTATION_TRANSVERSE -> "Transverse"
-                ExifInterface.ORIENTATION_ROTATE_270 -> "Rotated 270°"
-                else -> "Unknown ($it)"
-            }
-            imageEntries.add("Orientation" to orientation)
-        }
-    }
-    if (imageEntries.isNotEmpty()) {
-        categories.add(ExifCategory("Image Details", { Icon(Icons.Filled.Photo, null) }, imageEntries))
-    }
-
-    // Shooting Settings
-    val shootingEntries = mutableListOf<Pair<String, String>>()
-    exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME)?.let {
-        val time = it.toDoubleOrNull()
-        val display = if (time != null && time < 1) "1/${(1.0 / time).toInt()}s" else "${it}s"
-        shootingEntries.add("Exposure Time" to display)
-    }
-    exif.getAttribute(ExifInterface.TAG_F_NUMBER)?.let { shootingEntries.add("Aperture" to "f/$it") }
-    exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)?.let { shootingEntries.add("ISO" to it) }
-    exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH)?.let {
-        val parts = it.split("/")
-        val focal = if (parts.size == 2) {
-            val num = parts[0].toDoubleOrNull() ?: 0.0
-            val den = parts[1].toDoubleOrNull() ?: 1.0
-            if (den > 0) "${(num / den).toInt()}mm" else it
-        } else "${it}mm"
-        shootingEntries.add("Focal Length" to focal)
-    }
-    exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM)?.let {
-        shootingEntries.add("35mm Equivalent" to "${it}mm")
-    }
-    exif.getAttribute(ExifInterface.TAG_FLASH)?.let {
-        val flash = when (it.toIntOrNull()) {
-            0 -> "No Flash"
-            1 -> "Flash Fired"
-            5 -> "Flash Fired, Strobe Return Not Detected"
-            7 -> "Flash Fired, Strobe Return Detected"
-            16 -> "Flash Did Not Fire (Compulsory)"
-            24 -> "Flash Did Not Fire (Auto)"
-            25 -> "Flash Fired (Auto)"
-            else -> it
-        }
-        shootingEntries.add("Flash" to flash)
-    }
-    exif.getAttribute(ExifInterface.TAG_WHITE_BALANCE)?.let {
-        shootingEntries.add("White Balance" to if (it == "0") "Auto" else "Manual")
-    }
-    exif.getAttribute(ExifInterface.TAG_METERING_MODE)?.let {
-        val mode = when (it.toIntOrNull()) {
-            0 -> "Unknown"
-            1 -> "Average"
-            2 -> "Center-Weighted"
-            3 -> "Spot"
-            4 -> "Multi-Spot"
-            5 -> "Pattern"
-            6 -> "Partial"
-            else -> it
-        }
-        shootingEntries.add("Metering Mode" to mode)
-    }
-    exif.getAttribute(ExifInterface.TAG_EXPOSURE_PROGRAM)?.let {
-        val program = when (it.toIntOrNull()) {
-            0 -> "Not Defined"
-            1 -> "Manual"
-            2 -> "Normal Program"
-            3 -> "Aperture Priority"
-            4 -> "Shutter Priority"
-            5 -> "Creative"
-            6 -> "Action"
-            7 -> "Portrait"
-            8 -> "Landscape"
-            else -> it
-        }
-        shootingEntries.add("Exposure Program" to program)
-    }
-    if (shootingEntries.isNotEmpty()) {
-        categories.add(ExifCategory("Shooting Settings", { Icon(Icons.Filled.Tune, null) }, shootingEntries))
-    }
-
-    // Date & Time
-    val dateEntries = mutableListOf<Pair<String, String>>()
-    exif.getAttribute(ExifInterface.TAG_DATETIME)?.let { dateEntries.add("Date/Time" to it) }
-    exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { dateEntries.add("Original Date" to it) }
-    exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED)?.let { dateEntries.add("Digitized Date" to it) }
-    if (dateEntries.isNotEmpty()) {
-        categories.add(ExifCategory("Date & Time", { Icon(Icons.Filled.CalendarMonth, null) }, dateEntries))
-    }
-
-    // GPS Location
-    val gpsEntries = mutableListOf<Pair<String, String>>()
-    val latLong = exif.latLong
-    if (latLong != null) {
-        gpsEntries.add("Latitude" to String.format("%.6f°", latLong[0]))
-        gpsEntries.add("Longitude" to String.format("%.6f°", latLong[1]))
-    }
-    exif.getAttribute(ExifInterface.TAG_GPS_ALTITUDE)?.let {
-        val parts = it.split("/")
-        val alt = if (parts.size == 2) {
-            val num = parts[0].toDoubleOrNull() ?: 0.0
-            val den = parts[1].toDoubleOrNull() ?: 1.0
-            if (den > 0) String.format("%.1fm", num / den) else it
-        } else "${it}m"
-        gpsEntries.add("Altitude" to alt)
-    }
-    exif.getAttribute(ExifInterface.TAG_GPS_DATESTAMP)?.let { gpsEntries.add("GPS Date" to it) }
-    exif.getAttribute(ExifInterface.TAG_GPS_TIMESTAMP)?.let { gpsEntries.add("GPS Time" to it) }
-    if (gpsEntries.isNotEmpty()) {
-        categories.add(ExifCategory("GPS Location", { Icon(Icons.Filled.LocationOn, null) }, gpsEntries))
-    }
-
-    // Copyright & Description
-    val copyrightEntries = mutableListOf<Pair<String, String>>()
-    exif.getAttribute(ExifInterface.TAG_ARTIST)?.let { copyrightEntries.add("Artist" to it) }
-    exif.getAttribute(ExifInterface.TAG_COPYRIGHT)?.let { copyrightEntries.add("Copyright" to it) }
-    exif.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION)?.let { copyrightEntries.add("Description" to it) }
-    exif.getAttribute(ExifInterface.TAG_USER_COMMENT)?.let { copyrightEntries.add("User Comment" to it) }
-    if (copyrightEntries.isNotEmpty()) {
-        categories.add(ExifCategory("Copyright & Info", { Icon(Icons.Filled.Copyright, null) }, copyrightEntries))
-    }
-
-    // If no EXIF data found at all
-    if (categories.isEmpty()) {
-        categories.add(
-            ExifCategory(
-                "No EXIF Data",
-                { Icon(Icons.Filled.Info, null) },
-                listOf("Status" to "No EXIF metadata found in this image")
-            )
-        )
-    }
-
-    return Triple(name, size, categories)
 }
 
-private fun formatFileSize(bytes: Long): String {
-    return when {
-        bytes >= 1_048_576 -> String.format("%.2f MB", bytes / 1_048_576.0)
-        bytes >= 1024 -> String.format("%.1f KB", bytes / 1024.0)
-        else -> "$bytes B"
-    }
+private fun readReport(context: Context, uri: Uri): ExifReport {
+    val resolver = context.contentResolver
+    val file = queryFile(resolver, uri)
+    val picture = decodeUpright(resolver, uri, maxPixels = 100_000)
+    val exif = resolver.open(uri).use { ExifInterface(it) }
+    val type = pictureTypeName(picture.mimeType, file.name)
+    return ExifReport(
+        file.name,
+        "$type · ${picture.original.label} · ${formatBytes(file.size)}",
+        picture.bitmap,
+        exifSections(exif),
+        exif.latLong,
+    )
+}
+
+private fun exifSections(exif: ExifInterface): List<ExifSection> {
+    fun text(tag: String) = exif.getAttribute(tag)?.trim { it <= ' ' }?.ifEmpty { null }
+    fun section(title: String, vararg rows: Pair<String, String?>) =
+        ExifSection(title, rows.mapNotNull { (label, value) -> value?.let { label to it } })
+
+    val resolutionUnit = exif.getAttributeInt(ExifInterface.TAG_RESOLUTION_UNIT, 2)
+    val place = exif.latLong
+    return listOf(
+        section(
+            "Camera",
+            "Make" to text(ExifInterface.TAG_MAKE),
+            "Model" to text(ExifInterface.TAG_MODEL),
+            "Lens make" to text(ExifInterface.TAG_LENS_MAKE),
+            "Lens" to text(ExifInterface.TAG_LENS_MODEL),
+            "Software" to text(ExifInterface.TAG_SOFTWARE),
+        ),
+        section(
+            "Settings",
+            "Exposure time" to exposureText(text(ExifInterface.TAG_EXPOSURE_TIME)),
+            "Aperture" to apertureText(text(ExifInterface.TAG_F_NUMBER)),
+            "ISO" to text(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY),
+            "Focal length" to focalLengthText(text(ExifInterface.TAG_FOCAL_LENGTH)),
+            "35 mm equivalent" to focalLengthText(text(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM)),
+            "Flash" to flashText(text(ExifInterface.TAG_FLASH)),
+            "White balance" to when (text(ExifInterface.TAG_WHITE_BALANCE)) {
+                "0" -> "Auto"
+                "1" -> "Manual"
+                else -> null
+            },
+            "Metering" to meteringText(text(ExifInterface.TAG_METERING_MODE)),
+            "Exposure program" to exposureProgramText(text(ExifInterface.TAG_EXPOSURE_PROGRAM)),
+        ),
+        section(
+            "Date",
+            "Taken" to exifDateText(text(ExifInterface.TAG_DATETIME_ORIGINAL)),
+            "Digitized" to exifDateText(text(ExifInterface.TAG_DATETIME_DIGITIZED)),
+            "Changed" to exifDateText(text(ExifInterface.TAG_DATETIME)),
+        ),
+        section(
+            LOCATION,
+            "Latitude" to place?.let { coordinateText(it[0], "N", "S") },
+            "Longitude" to place?.let { coordinateText(it[1], "E", "W") },
+            "Altitude" to altitudeText(
+                text(ExifInterface.TAG_GPS_ALTITUDE),
+                exif.getAttributeInt(ExifInterface.TAG_GPS_ALTITUDE_REF, 0),
+            ),
+            "GPS date" to exifDateText(text(ExifInterface.TAG_GPS_DATESTAMP)),
+            "GPS time (UTC)" to text(ExifInterface.TAG_GPS_TIMESTAMP),
+        ),
+        section(
+            "Picture",
+            "Orientation" to orientationText(exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)),
+            "Horizontal resolution" to resolutionText(text(ExifInterface.TAG_X_RESOLUTION), resolutionUnit),
+            "Vertical resolution" to resolutionText(text(ExifInterface.TAG_Y_RESOLUTION), resolutionUnit),
+            "Color space" to when (text(ExifInterface.TAG_COLOR_SPACE)) {
+                "1" -> "sRGB"
+                "65535" -> "Uncalibrated"
+                else -> null
+            },
+        ),
+        section(
+            "Author",
+            "Artist" to text(ExifInterface.TAG_ARTIST),
+            "Copyright" to text(ExifInterface.TAG_COPYRIGHT),
+            "Description" to text(ExifInterface.TAG_IMAGE_DESCRIPTION),
+            "Comment" to text(ExifInterface.TAG_USER_COMMENT),
+        ),
+    ).filter { it.rows.isNotEmpty() }
 }

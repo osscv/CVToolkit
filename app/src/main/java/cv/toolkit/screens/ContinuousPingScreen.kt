@@ -1,635 +1,425 @@
 package cv.toolkit.screens
 
-import android.app.Activity
-import androidx.compose.foundation.Canvas
+import android.os.SystemClock
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import kotlinx.coroutines.*
+import cv.toolkit.data.LocalNetworkAccess
+import cv.toolkit.data.rememberLocalNetworkGate
+import cv.toolkit.navigation.Screen
+import cv.toolkit.network.PingStats
+import cv.toolkit.network.PingVerdict
+import cv.toolkit.network.Quality
+import cv.toolkit.network.formatCount
+import cv.toolkit.network.formatLatency
+import cv.toolkit.network.formatLoss
+import cv.toolkit.network.hostOf
+import cv.toolkit.network.latencyFigure
+import cv.toolkit.network.ping
+import cv.toolkit.network.pingVerdict
+import cv.toolkit.network.replyMs
+import cv.toolkit.network.resolveHost
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionRow
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.ChartLegend
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.HostActionsSheet
+import cv.toolkit.ui.components.HostField
+import cv.toolkit.ui.components.HostHistory
+import cv.toolkit.ui.components.Metric
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.rememberHostInput
+import cv.toolkit.ui.theme.extendedColors
+import cv.toolkit.ui.theme.findActivity
 import java.net.InetAddress
-import kotlin.math.max
-import kotlin.math.min
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppFilterChip
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 
-// Data class for individual ping result
-data class ContinuousPingResult(
-    val timestamp: Long,
-    val latency: Long, // -1 for timeout
-    val success: Boolean
-)
+private const val MAX_HOSTS = 8
 
-// Data class for a host being monitored
-data class MonitoredHost(
-    val id: String,
-    val host: String,
-    val displayName: String,
-    val color: Color,
-    val results: MutableList<ContinuousPingResult> = mutableListOf(),
-    var resolvedIp: String = "",
-    var isResolving: Boolean = false
-)
+/** Pings kept for the graph, which shows one minute at the normal interval. */
+private const val WINDOW = 60
 
-// Predefined colors for hosts
-val hostColors = listOf(
-    Color(0xFF4CAF50), // Green
-    Color(0xFF2196F3), // Blue
-    Color(0xFFFF9800), // Orange
-    Color(0xFFE91E63), // Pink
-    Color(0xFF9C27B0), // Purple
-    Color(0xFF00BCD4), // Cyan
-    Color(0xFFFFEB3B), // Yellow
-    Color(0xFF795548), // Brown
-)
+private val quickTargets = listOf("google.com", "cloudflare.com", "amazon.com", "microsoft.com", "1.1.1.1", "8.8.8.8")
+private val knownNames = mapOf("1.1.1.1" to "Cloudflare DNS", "8.8.8.8" to "Google DNS")
 
-// Ping interval options
-enum class PingInterval(val label: String, val ms: Long) {
-    FAST("500ms", 500),
-    NORMAL("1s", 1000),
-    SLOW("2s", 2000),
-    VERY_SLOW("5s", 5000)
+private enum class PingInterval(val label: String, val ms: Long) {
+    FAST("0.5 s", 500),
+    NORMAL("1 s", 1000),
+    SLOW("2 s", 2000),
+    SLOWEST("5 s", 5000),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** [slot] picks the colour and stays with the host when others are removed. */
+@Stable
+private class PingedHost(val id: Int, val host: String, val slot: Int) {
+    var stats by mutableStateOf(PingStats())
+    var samples by mutableStateOf<List<PingSample>>(emptyList())
+    var notFound by mutableStateOf(false)
+    private var address: InetAddress? = null
+
+    val name: String get() = knownNames[host] ?: host
+
+    suspend fun keepPinging(monitor: PingMonitor) {
+        while (true) {
+            val start = SystemClock.elapsedRealtime()
+            val target = address ?: resolveHost(host)?.also { address = it }
+            notFound = target == null
+            val latency = target?.let { ping(it, timeoutSeconds = 2) }?.replyMs
+            stats = stats.record(latency)
+            samples = (samples + PingSample(monitor.elapsedMs() / 1000f, latency)).takeLast(WINDOW * 4)
+            delay((monitor.interval.ms - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(0))
+        }
+    }
+
+    fun clear() {
+        stats = PingStats()
+        samples = emptyList()
+    }
+}
+
+@Stable
+private class PingMonitor(hosts: List<String> = emptyList(), interval: PingInterval = PingInterval.NORMAL) {
+    val hosts = mutableStateListOf<PingedHost>()
+    var interval by mutableStateOf(interval)
+    var running by mutableStateOf(false)
+        private set
+    private var nextId = 0
+    private var earlierMs = 0L
+    private var startedAt = 0L
+
+    init {
+        hosts.forEach(::add)
+    }
+
+    /** Time spent pinging. It stands still between stopping and going on. */
+    fun elapsedMs(): Long = earlierMs + if (running) SystemClock.elapsedRealtime() - startedAt else 0
+
+    fun add(host: String) {
+        if (hosts.size >= MAX_HOSTS || hosts.any { it.host.equals(host, ignoreCase = true) }) return
+        val slot = (0 until MAX_HOSTS).first { free -> hosts.none { it.slot == free } }
+        hosts += PingedHost(nextId++, host, slot)
+    }
+
+    fun start() {
+        startedAt = SystemClock.elapsedRealtime()
+        running = true
+    }
+
+    fun stop() {
+        earlierMs = elapsedMs()
+        running = false
+    }
+
+    fun clear() {
+        hosts.forEach { it.clear() }
+        earlierMs = 0
+    }
+
+    companion object {
+        val Saver = listSaver<PingMonitor, String>(
+            save = { monitor -> listOf(monitor.interval.name) + monitor.hosts.map { it.host } },
+            restore = { saved -> PingMonitor(saved.drop(1), PingInterval.valueOf(saved.first())) },
+        )
+    }
+}
+
 @Composable
 fun ContinuousPingScreen(navController: NavController) {
     val context = LocalContext.current
-    val activity = context as? Activity
-    val focusManager = LocalFocusManager.current
-    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val gate = rememberLocalNetworkGate()
+    val listState = rememberLazyListState()
+    val monitor = rememberSaveable(saver = PingMonitor.Saver) { PingMonitor() }
+    val input = rememberHostInput()
 
-    // State
-    var isPinging by remember { mutableStateOf(false) }
-    var newHostInput by remember { mutableStateOf("") }
-    var selectedInterval by remember { mutableStateOf(PingInterval.NORMAL) }
-    val hosts = remember { mutableStateListOf<MonitoredHost>() }
-    var pingJob by remember { mutableStateOf<Job?>(null) }
-    var showIntervalMenu by remember { mutableStateOf(false) }
-    var maxDataPoints by remember { mutableIntStateOf(60) } // Show last 60 data points
+    var editing by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var sheetHost by remember { mutableStateOf<PingedHost?>(null) }
 
-    // Popular targets for quick add
-    val popularTargets = listOf(
-        "google.com" to "Google",
-        "cloudflare.com" to "Cloudflare",
-        "amazon.com" to "Amazon",
-        "microsoft.com" to "Microsoft",
-        "1.1.1.1" to "CF DNS",
-        "8.8.8.8" to "Google DNS"
-    )
+    /** Moves the typed host to the list. False when there is something wrong with it. */
+    fun addTyped(): Boolean {
+        val host = hostOf(input.text)
+        error = when {
+            host.isEmpty() -> "Enter a host or IP address"
+            monitor.hosts.size >= MAX_HOSTS -> "$MAX_HOSTS hosts is the most. Remove one first."
+            monitor.hosts.any { it.host.equals(host, ignoreCase = true) } -> "$host is already in the list"
+            else -> null
+        }
+        if (error != null) return false
+        monitor.add(host)
+        HostHistory.get(context).add(host)
+        input.text = ""
+        return true
+    }
 
-    fun addHost(host: String, displayName: String? = null) {
-        if (host.isBlank()) return
-        if (hosts.any { it.host.equals(host, ignoreCase = true) }) return
-        if (hosts.size >= 8) return // Max 8 hosts
+    fun begin(allowed: Boolean) {
+        problem = if (allowed) null else LOCAL_NETWORK_DENIED
+        if (!allowed) return
+        editing = false
+        monitor.start()
+    }
 
-        val colorIndex = hosts.size % hostColors.size
-        val newHost = MonitoredHost(
-            id = System.currentTimeMillis().toString(),
-            host = host.trim(),
-            displayName = displayName ?: host.trim(),
-            color = hostColors[colorIndex]
-        )
-        hosts.add(newHost)
-        newHostInput = ""
+    fun start() {
+        // A host left in the field is meant to be pinged too.
+        if ((input.text.isNotEmpty() || monitor.hosts.isEmpty()) && !addTyped()) return
+        focus.clearFocus()
+        val local = monitor.hosts.firstOrNull { LocalNetworkAccess.isLocalTarget(it.host) }
+        if (local == null) begin(true) else gate(local.host, ::begin)
+    }
 
-        // Resolve IP in background
-        scope.launch(Dispatchers.IO) {
-            val index = hosts.indexOfFirst { it.id == newHost.id }
-            if (index >= 0) {
-                hosts[index] = hosts[index].copy(isResolving = true)
-                try {
-                    val ip = InetAddress.getByName(host).hostAddress ?: ""
-                    val updatedIndex = hosts.indexOfFirst { it.id == newHost.id }
-                    if (updatedIndex >= 0) {
-                        hosts[updatedIndex] = hosts[updatedIndex].copy(resolvedIp = ip, isResolving = false)
-                    }
-                } catch (_: Exception) {
-                    val updatedIndex = hosts.indexOfFirst { it.id == newHost.id }
-                    if (updatedIndex >= 0) {
-                        hosts[updatedIndex] = hosts[updatedIndex].copy(isResolving = false)
-                    }
-                }
+    LaunchedEffect(Unit) { if (input.startNow) start() }
+    LaunchedEffect(monitor.running) {
+        if (!monitor.running) return@LaunchedEffect
+        listState.scrollToItem(0)
+        try {
+            awaitCancellation()
+        } finally {
+            context.findActivity()?.let { AdMobManager.trackPingUsage(it) }
+        }
+    }
+    if (monitor.running) {
+        monitor.hosts.forEach { host -> key(host.id) { LaunchedEffect(Unit) { host.keepPinging(monitor) } } }
+    }
+
+    val hosts = monitor.hosts.toList()
+    val measured = hosts.filter { it.stats.sent > 0 }
+    ListPage(
+        title = stringResource(R.string.continuous_ping_title),
+        onBack = { navController.popBackStack() },
+        state = listState,
+        actions = {
+            if (measured.isNotEmpty() && !monitor.running) {
+                IconButton(onClick = monitor::clear) { Icon(Icons.Filled.ClearAll, "Clear results") }
             }
-        }
-    }
-
-    fun removeHost(hostId: String) {
-        hosts.removeAll { it.id == hostId }
-    }
-
-    fun startPinging() {
-        if (hosts.isEmpty()) return
-        isPinging = true
-
-        pingJob = scope.launch(Dispatchers.IO) {
-            while (isActive && isPinging) {
-                // Ping all hosts in parallel
-                val pingJobs = hosts.mapIndexed { index, host ->
-                    async {
-                        val result = try {
-                            val start = System.currentTimeMillis()
-                            // Use /system/bin/ping for broader Android compatibility
-                            val process = Runtime.getRuntime().exec(
-                                arrayOf("/system/bin/ping", "-c", "1", "-W", "2", host.host)
-                            )
-                            val output = process.inputStream.bufferedReader().readText()
-                            val errorOutput = process.errorStream.bufferedReader().readText()
-                            val exitCode = process.waitFor()
-                            val elapsed = System.currentTimeMillis() - start
-
-                            // Parse RTT from output (handles both "time=X" and "time<X" formats)
-                            val rttMatch = Regex("time[=<]\\s*([\\d.]+)").find(output)
-                            val rttTime = rttMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.toLong() ?: elapsed
-
-                            val success = exitCode == 0 && (output.contains("time=") || output.contains("time<"))
-                            ContinuousPingResult(
-                                timestamp = System.currentTimeMillis(),
-                                latency = if (success) rttTime else -1,
-                                success = success
-                            )
-                        } catch (_: Exception) {
-                            // Fallback: TCP connect to common ports (80, 443) as ping alternative
-                            val start = System.currentTimeMillis()
-                            val reachable = try {
-                                val addr = InetAddress.getByName(host.host)
-                                val socket = java.net.Socket()
-                                socket.connect(java.net.InetSocketAddress(addr, 443), 2000)
-                                socket.close()
-                                true
-                            } catch (_: Exception) {
-                                try {
-                                    val addr = InetAddress.getByName(host.host)
-                                    val socket = java.net.Socket()
-                                    socket.connect(java.net.InetSocketAddress(addr, 80), 2000)
-                                    socket.close()
-                                    true
-                                } catch (_: Exception) { false }
-                            }
-                            val time = System.currentTimeMillis() - start
-                            ContinuousPingResult(
-                                timestamp = System.currentTimeMillis(),
-                                latency = if (reachable) time else -1,
-                                success = reachable
-                            )
-                        }
-                        index to result
-                    }
-                }
-
-                // Collect results
-                pingJobs.forEach { deferred ->
-                    val (index, result) = deferred.await()
-                    if (index < hosts.size) {
-                        val host = hosts[index]
-                        host.results.add(result)
-                        // Keep only last maxDataPoints
-                        while (host.results.size > maxDataPoints) {
-                            host.results.removeAt(0)
-                        }
-                        // Trigger recomposition by updating the list
-                        hosts[index] = host.copy()
-                    }
-                }
-
-                delay(selectedInterval.ms)
-            }
-        }
-    }
-
-    fun stopPinging() {
-        isPinging = false
-        pingJob?.cancel()
-        pingJob = null
-        activity?.let { AdMobManager.trackPingUsage(it) }
-    }
-
-    fun clearResults() {
-        hosts.forEachIndexed { index, host ->
-            host.results.clear()
-            hosts[index] = host.copy()
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            pingJob?.cancel()
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.continuous_ping_title)) },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        stopPinging()
-                        navController.popBackStack()
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                    }
-                },
-                actions = {
-                    // Interval selector
-                    Box {
-                        TextButton(onClick = { showIntervalMenu = true }) {
-                            Icon(Icons.Filled.Timer, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(selectedInterval.label)
-                        }
-                        DropdownMenu(
-                            expanded = showIntervalMenu,
-                            onDismissRequest = { showIntervalMenu = false }
-                        ) {
-                            PingInterval.entries.forEach { interval ->
-                                DropdownMenuItem(
-                                    text = { Text(interval.label) },
-                                    onClick = {
-                                        selectedInterval = interval
-                                        showIntervalMenu = false
-                                    },
-                                    leadingIcon = {
-                                        if (selectedInterval == interval) {
-                                            Icon(Icons.Filled.Check, null)
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    // Clear button
-                    IconButton(onClick = { clearResults() }, enabled = !isPinging) {
-                        Icon(Icons.Filled.ClearAll, "Clear Results")
-                    }
-                }
-            )
+            ShareResultAction(enabled = measured.isNotEmpty()) { report(measured, monitor.elapsedMs()) }
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Add host input
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppTextField(
-                    value = newHostInput,
-                    onValueChange = { newHostInput = it },
-                    label = { Text("Add Host/IP") },
-                    modifier = Modifier.weight(1f),
-                    enabled = !isPinging && hosts.size < 8,
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Filled.Add, null) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            addHost(newHostInput)
-                            focusManager.clearFocus()
-                        }
-                    )
-                )
-                FilledIconButton(
-                    onClick = { addHost(newHostInput) },
-                    enabled = newHostInput.isNotBlank() && !isPinging && hosts.size < 8
-                ) {
-                    Icon(Icons.Filled.Add, "Add")
-                }
-            }
-
-            // Quick add popular targets
-            if (hosts.size < 8 && !isPinging) {
-                Text("Quick Add", style = MaterialTheme.typography.labelMedium)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(popularTargets.filter { (host, _) ->
-                        hosts.none { it.host.equals(host, ignoreCase = true) }
-                    }) { (host, name) ->
-                        AppFilterChip(
-                            selected = false,
-                            onClick = { addHost(host, name) },
-                            label = { Text(name) }
-                        )
-                    }
-                }
-            }
-
-            // Host chips with colors
-            if (hosts.isNotEmpty()) {
-                Text("Monitoring (${hosts.size}/8)", style = MaterialTheme.typography.labelMedium)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(hosts, key = { it.id }) { host ->
-                        InputChip(
-                            selected = true,
-                            onClick = { },
-                            label = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .background(host.color, CircleShape)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(host.displayName)
-                                }
-                            },
-                            trailingIcon = {
-                                if (!isPinging) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        "Remove",
-                                        modifier = Modifier
-                                            .size(18.dp)
-                                            .clickable { removeHost(host.id) }
-                                    )
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-
-            // Start/Stop button
-            AppButton(
-                onClick = { if (isPinging) stopPinging() else startPinging() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = hosts.isNotEmpty()
-            ) {
-                Icon(if (isPinging) Icons.Filled.Stop else Icons.Filled.PlayArrow, null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (isPinging) "Stop Monitoring" else "Start Monitoring")
-            }
-
-            // Real-time graph
-            if (hosts.isNotEmpty()) {
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                ) {
-                    Box(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-                        PingGraph(
-                            hosts = hosts,
-                            maxDataPoints = maxDataPoints
-                        )
-                    }
-                }
-            }
-
-            // Statistics for each host
-            Text("Statistics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(hosts, key = { it.id }) { host ->
-                    HostStatisticsCard(host = host)
-                }
-            }
-
-        }
-    }
-}
-
-@Composable
-fun PingGraph(
-    hosts: List<MonitoredHost>,
-    maxDataPoints: Int
-) {
-    val textColor = MaterialTheme.colorScheme.onSurface
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
-
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val width = size.width
-        val height = size.height
-        val padding = 40f
-        val graphWidth = width - padding * 2
-        val graphHeight = height - padding * 2
-
-        // Find max latency across all hosts for scaling
-        val allLatencies = hosts.flatMap { host ->
-            host.results.filter { it.success }.map { it.latency }
-        }
-        val maxLatency = if (allLatencies.isEmpty()) 100L else max(allLatencies.maxOrNull() ?: 100L, 50L)
-        val yScale = graphHeight / maxLatency.toFloat()
-
-        // Draw grid lines
-        val gridLines = 5
-        for (i in 0..gridLines) {
-            val y = padding + (graphHeight * i / gridLines)
-            drawLine(
-                color = gridColor,
-                start = Offset(padding, y),
-                end = Offset(width - padding, y),
-                strokeWidth = 1f
-            )
-            // Draw Y-axis labels
-            val labelValue = maxLatency - (maxLatency * i / gridLines)
-            drawContext.canvas.nativeCanvas.drawText(
-                "${labelValue}ms",
-                5f,
-                y + 4f,
-                android.graphics.Paint().apply {
-                    color = textColor.hashCode()
-                    textSize = 24f
-                }
-            )
-        }
-
-        // Draw each host's line
-        hosts.forEach { host ->
-            if (host.results.isEmpty()) return@forEach
-
-            val path = Path()
-            var firstPoint = true
-            val xStep = if (host.results.size > 1) graphWidth / (maxDataPoints - 1) else 0f
-
-            host.results.forEachIndexed { index, result ->
-                val x = padding + (host.results.size - 1 - (host.results.size - 1 - index)) * xStep
-                val adjustedX = padding + index * xStep
-
-                if (result.success) {
-                    val y = padding + graphHeight - (result.latency * yScale)
-                    if (firstPoint) {
-                        path.moveTo(adjustedX, y)
-                        firstPoint = false
-                    } else {
-                        path.lineTo(adjustedX, y)
-                    }
-                    // Draw point
-                    drawCircle(
-                        color = host.color,
-                        radius = 4f,
-                        center = Offset(adjustedX, y)
-                    )
-                } else {
-                    // Draw timeout indicator at top
-                    val y = padding + 10f
-                    drawCircle(
-                        color = Color.Red.copy(alpha = 0.5f),
-                        radius = 4f,
-                        center = Offset(adjustedX, y)
-                    )
-                    firstPoint = true // Break the line
-                }
-            }
-
-            // Draw the path
-            drawPath(
-                path = path,
-                color = host.color,
-                style = Stroke(width = 2f)
-            )
-        }
-
-        // Draw axes
-        drawLine(
-            color = textColor,
-            start = Offset(padding, padding),
-            end = Offset(padding, height - padding),
-            strokeWidth = 2f
-        )
-        drawLine(
-            color = textColor,
-            start = Offset(padding, height - padding),
-            end = Offset(width - padding, height - padding),
-            strokeWidth = 2f
-        )
-    }
-}
-
-@Composable
-fun HostStatisticsCard(host: MonitoredHost) {
-    val results = host.results
-    val successfulResults = results.filter { it.success }
-    val successRate = if (results.isEmpty()) 0f else (successfulResults.size.toFloat() / results.size * 100)
-    val avgLatency = if (successfulResults.isEmpty()) 0L else successfulResults.map { it.latency }.average().toLong()
-    val minLatency = successfulResults.minOfOrNull { it.latency } ?: 0L
-    val maxLatency = successfulResults.maxOfOrNull { it.latency } ?: 0L
-    val lastLatency = successfulResults.lastOrNull()?.latency ?: 0L
-    val jitter = if (successfulResults.size >= 2) {
-        val latencies = successfulResults.map { it.latency }
-        val diffs = latencies.zipWithNext { a, b -> kotlin.math.abs(b - a) }
-        if (diffs.isNotEmpty()) diffs.average().toLong() else 0L
-    } else 0L
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .background(host.color, CircleShape)
-                )
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        host.displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+        section("input") {
+            SectionCard(Modifier.animateContentSize()) {
+                if (editing || hosts.isEmpty()) {
+                    HostField(
+                        value = input.text,
+                        onValueChange = {
+                            input.text = it
+                            error = null
+                        },
+                        onGo = { addTyped() },
+                        suggestions = quickTargets,
+                        enabled = hosts.size < MAX_HOSTS,
+                        error = error,
                     )
-                    if (host.resolvedIp.isNotEmpty()) {
-                        Text(
-                            host.resolvedIp,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else if (host.isResolving) {
-                        Text(
-                            "Resolving...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    if (hosts.isNotEmpty()) HostList(hosts) { monitor.hosts.remove(it) }
+                } else {
+                    RunSummary(
+                        title = hosts.singleOrNull()?.name ?: countOf(hosts.size, "host"),
+                        detail = if (monitor.running) "Every ${monitor.interval.label}, until you stop it"
+                        else "Pinged for ${clockText(monitor.elapsedMs() / 1000)}",
+                        onEdit = if (monitor.running) null else ({ editing = true }),
+                    )
+                }
+                if (!monitor.running) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Ping every", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        PillTabs(PingInterval.entries, monitor.interval, { monitor.interval = it }, Modifier.fillMaxWidth()) { it.label }
                     }
                 }
-                // Current status indicator
-                val isOnline = successfulResults.lastOrNull()?.success == true
-                Surface(
-                    shape = CircleShape,
-                    color = if (results.isEmpty()) Color.Gray
-                           else if (isOnline) Color(0xFF4CAF50)
-                           else Color(0xFFF44336)
-                ) {
-                    Text(
-                        if (results.isEmpty()) "---" else if (isOnline) "${lastLatency}ms" else "TIMEOUT",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
+                val startText = if (measured.isEmpty()) "Start" else "Continue"
+                when {
+                    monitor.running ->
+                        ActionButton("Stop", monitor::stop, Modifier.fillMaxWidth(), ActionTone.DANGER, Icons.Filled.Stop)
+                    editing && hosts.size < MAX_HOSTS -> ActionRow {
+                        ActionButton("Add host", { addTyped() }, Modifier.weight(1f), ActionTone.SECONDARY)
+                        ActionButton(startText, ::start, Modifier.weight(1f), icon = Icons.Filled.PlayArrow)
+                    }
+                    else -> ActionButton(startText, ::start, Modifier.fillMaxWidth(), icon = Icons.Filled.PlayArrow)
                 }
             }
+        }
+        problem?.let { message -> section("problem") { ErrorCard(message) } }
+        if (hosts.size == 1 && measured.isNotEmpty()) {
+            section("figures") {
+                val host = hosts.first()
+                SectionCard(title = "Whole run", trailing = { VerdictBadge(statusOf(host, monitor.running)) }) {
+                    PingFigures(host.stats)
+                    RowDivider()
+                    AddressRow("Host", host.host, { sheetHost = host })
+                }
+            }
+        } else if (measured.isNotEmpty()) {
+            cardRows(
+                key = "hosts",
+                rows = hosts,
+                rowKey = { it.id },
+                header = { Text("Whole run", style = MaterialTheme.typography.titleMedium) },
+            ) { host ->
+                Column {
+                    if (host !== hosts.first()) RowDivider(Modifier.padding(horizontal = 16.dp))
+                    HostFigures(host, monitor.running) { sheetHost = host }
+                }
+            }
+        }
+        if (measured.any { it.samples.size > 1 }) {
+            section("graph") { GraphCard(measured, monitor.interval) }
+        }
+    }
 
-            Spacer(Modifier.height(8.dp))
+    sheetHost?.let { host ->
+        HostActionsSheet(host.host, { sheetHost = null }, name = host.name, current = Screen.ContinuousPing)
+    }
+}
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                StatColumn("Sent", "${results.size}")
-                StatColumn("Success", "${String.format("%.1f", successRate)}%")
-                StatColumn("Avg", "${avgLatency}ms")
-                StatColumn("Min", "${minLatency}ms")
-                StatColumn("Max", "${maxLatency}ms")
-                StatColumn("Jitter", "${jitter}ms")
+/** The newest ping says how a host is doing now; the whole run is judged once it has stopped. */
+private fun statusOf(host: PingedHost, running: Boolean): PingVerdict? = when {
+    host.stats.sent == 0 -> null
+    host.notFound -> PingVerdict("Host not found", Quality.POOR)
+    running && host.stats.lastMs == null -> PingVerdict("Timed out", Quality.POOR)
+    else -> pingVerdict(host.stats)
+}
+
+@Composable
+private fun HostList(hosts: List<PingedHost>, onRemove: (PingedHost) -> Unit) {
+    Column {
+        hosts.forEachIndexed { i, host ->
+            if (i > 0) RowDivider(Modifier.padding(start = 26.dp))
+            Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Swatch(host)
+                Text(
+                    host.name,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+                IconButton(onClick = { onRemove(host) }) { Icon(Icons.Filled.Close, "Remove ${host.name}", Modifier.size(20.dp)) }
             }
         }
     }
 }
 
+/** The host's line in the graph: its colour, and two pieces when it is dashed. */
 @Composable
-private fun StatColumn(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun Swatch(host: PingedHost) {
+    Row(Modifier.width(26.dp), Arrangement.spacedBy(2.dp)) {
+        repeat(if (isDashed(host)) 2 else 1) {
+            Box(Modifier.size(if (isDashed(host)) 7.dp else 16.dp, 4.dp).clip(CircleShape).background(lineColor(host)))
+        }
+    }
+}
+
+@Composable
+private fun HostFigures(host: PingedHost, running: Boolean, onClick: () -> Unit) {
+    val stats = host.stats
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Swatch(host)
+            Text(
+                host.name,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+            )
+            Spacer(Modifier.width(8.dp))
+            VerdictBadge(statusOf(host, running))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Metric("Average", latencyFigure(stats.averageMs), Modifier.weight(1f), unit = stats.averageMs?.let { "ms" })
+            Metric("Minimum", latencyFigure(stats.minMs), Modifier.weight(1f), unit = stats.minMs?.let { "ms" })
+            Metric("Maximum", latencyFigure(stats.maxMs), Modifier.weight(1f), unit = stats.maxMs?.let { "ms" })
+        }
+        HintText(
+            "${formatCount(stats.sent)} sent · ${formatCount(stats.received)} received · " +
+                "${formatCount(stats.lost)} lost (${formatLoss(stats)}) · jitter ${formatLatency(stats.jitterMs)}",
         )
     }
 }
+
+@Composable
+private fun GraphCard(hosts: List<PingedHost>, interval: PingInterval) {
+    val window = WINDOW * interval.ms / 1000f
+    val end = maxOf(hosts.maxOf { it.samples.lastOrNull()?.x ?: 0f }, window)
+    SectionCard(title = "Latency") {
+        PingGraph(
+            lines = hosts.map { PingLine(it.name, it.samples, lineColor(it), isDashed(it)) },
+            fromX = end - window,
+            toX = end,
+            startLabel = clockText((end - window).toLong()),
+            endLabel = clockText(end.toLong()),
+            lostColor = if (hosts.size == 1) extendedColors.danger else null,
+        )
+        if (hosts.size > 1) {
+            ChartLegend(hosts.map { (if (isDashed(it)) "${it.name} (dashed)" else it.name) to lineColor(it) })
+        }
+        HintText("Milliseconds over time. A cross is a lost packet.")
+    }
+}
+
+@Composable
+private fun lineColor(host: PingedHost): Color = extendedColors.chart.let { it[host.slot % it.size] }
+
+/** There are fewer colours than hosts, so the last ones share a colour and get a dashed line. */
+@Composable
+private fun isDashed(host: PingedHost): Boolean = host.slot >= extendedColors.chart.size
+
+private fun report(hosts: List<PingedHost>, elapsedMs: Long): String = resultReport(
+    heading = "Continuous ping, ${clockText(elapsedMs / 1000)}",
+    rows = hosts.map { host ->
+        val stats = host.stats
+        host.host to "average ${formatLatency(stats.averageMs)}, minimum ${formatLatency(stats.minMs)}, " +
+            "maximum ${formatLatency(stats.maxMs)}, jitter ${formatLatency(stats.jitterMs)}, " +
+            "${formatCount(stats.sent)} sent, ${formatCount(stats.received)} received, ${formatCount(stats.lost)} lost (${formatLoss(stats)})"
+    },
+)

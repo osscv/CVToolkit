@@ -44,6 +44,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -87,6 +88,9 @@ fun AppTopBar(
     )
 }
 
+/** True inside a white card, where a white field would have no visible edge. */
+internal val LocalOnCard = staticCompositionLocalOf { false }
+
 /** Borderless rounded card on the grey page. */
 @Composable
 fun AppCard(
@@ -97,7 +101,7 @@ fun AppCard(
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(modifier, shape, colors, elevation, border, content)
+    Card(modifier, shape, colors, elevation, border) { CompositionLocalProvider(LocalOnCard provides true) { content() } }
 }
 
 @Composable
@@ -112,7 +116,9 @@ fun AppCard(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(onClick, modifier, enabled, shape, colors, elevation, border, interactionSource, content)
+    Card(onClick, modifier, enabled, shape, colors, elevation, border, interactionSource) {
+        CompositionLocalProvider(LocalOnCard provides true) { content() }
+    }
 }
 
 private val ButtonMinHeight = 50.dp

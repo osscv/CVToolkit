@@ -1,569 +1,235 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.navigation.NavController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.security.MessageDigest
-import java.security.cert.X509Certificate
-import java.text.SimpleDateFormat
-import java.util.*
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLPeerUnverifiedException
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
+import cv.toolkit.R
+import cv.toolkit.data.CertificateDetails
+import cv.toolkit.data.TlsResult
+import cv.toolkit.data.describeWebError
+import cv.toolkit.data.inspectTls
+import cv.toolkit.data.parseHostPort
+import cv.toolkit.data.rememberLocalNetworkGate
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.CopyButton
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.HostField
+import cv.toolkit.ui.components.HostHistory
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.rememberHostInput
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
-data class CertificateInfo(
-    val subject: String,
-    val issuer: String,
-    val serialNumber: String,
-    val validFrom: Date,
-    val validUntil: Date,
-    val daysUntilExpiry: Long,
-    val signatureAlgorithm: String,
-    val publicKeyAlgorithm: String,
-    val publicKeySize: Int,
-    val version: Int,
-    val sha256Fingerprint: String,
-    val sha1Fingerprint: String,
-    val subjectAltNames: List<String>,
-    val isExpired: Boolean,
-    val isNotYetValid: Boolean,
-    val isSelfSigned: Boolean
-)
+private val popularSites = listOf("google.com", "github.com", "amazon.com", "cloudflare.com", "microsoft.com")
+private const val MAX_NAMES = 30
 
-data class SSLCheckResult(
-    val host: String,
-    val port: Int,
-    val protocol: String,
-    val cipherSuite: String,
-    val certificates: List<CertificateInfo>,
-    val isChainValid: Boolean,
-    val chainValidationError: String?,
-    val connectionTime: Long
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SSLCheckerScreen(navController: NavController) {
-    var host by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf("443") }
-    var isChecking by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<SSLCheckResult?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val gate = rememberLocalNetworkGate()
+    val run = rememberToolRun()
+    val host = rememberHostInput()
+    var port by rememberSaveable { mutableStateOf("443") }
+    var hostError by remember { mutableStateOf<String?>(null) }
+    var portError by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<TlsResult?>(null) }
 
-    val popularSites = listOf("google.com", "github.com", "amazon.com", "cloudflare.com", "microsoft.com")
-
-    fun checkSSL() {
-        if (host.isBlank()) return
-        isChecking = true
-        errorMessage = null
-        result = null
-
-        scope.launch {
-            try {
-                val checkResult = withContext(Dispatchers.IO) {
-                    performSSLCheck(host.trim(), port.toIntOrNull() ?: 443)
+    fun start() {
+        val target = parseHostPort(host.text)
+        val number = target?.second ?: port.toIntOrNull()?.takeIf { it in 1..65535 }
+        hostError = if (target == null) "Enter a host such as example.com." else null
+        portError = if (number == null) "Use a number from 1 to 65535." else null
+        if (target == null || number == null) return
+        port = number.toString()
+        HostHistory.get(context).add(target.first)
+        gate(target.first) { granted ->
+            result = null
+            problem = if (granted) null else LOCAL_NETWORK_DENIED
+            if (granted) run.start {
+                try {
+                    result = inspectTls(target.first, number)
+                } catch (e: IOException) {
+                    problem = describeWebError(e)
+                } catch (_: SecurityException) {
+                    problem = "Android didn't allow this connection."
                 }
-                result = checkResult
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to check SSL certificate"
             }
-            isChecking = false
         }
     }
+    LaunchedEffect(Unit) { if (host.startNow) start() }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("SSL/TLS Checker") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
+    ToolPage(
+        title = stringResource(R.string.ssl_checker_title),
+        onBack = { navController.popBackStack() },
+        actions = { ShareResultAction(result != null) { result?.let(::tlsReport).orEmpty() } },
+    ) {
+        SectionCard {
+            HostField(
+                value = host.text,
+                onValueChange = {
+                    host.text = it
+                    hostError = null
+                },
+                onGo = ::start,
+                label = "Website or host",
+                suggestions = popularSites,
+                error = hostError,
             )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Host input
             AppTextField(
-                value = host,
-                onValueChange = { host = it.replace("https://", "").replace("http://", "").split("/").first() },
-                label = { Text("Domain / Host") },
-                placeholder = { Text("example.com") },
+                value = port,
+                onValueChange = { text ->
+                    port = text.filter(Char::isDigit).take(5)
+                    portError = null
+                },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !isChecking,
+                label = { Text("Port") },
+                supportingText = portError?.let { { Text(it) } },
+                isError = portError != null,
                 singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Lock, null) }
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { start() }),
             )
-
-            // Port input
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppTextField(
-                    value = port,
-                    onValueChange = { if (it.isEmpty() || it.all { c -> c.isDigit() }) port = it },
-                    label = { Text("Port") },
-                    modifier = Modifier.width(100.dp),
-                    enabled = !isChecking,
-                    singleLine = true
-                )
-                AppFilterChip(
-                    selected = port == "443",
-                    onClick = { port = "443" },
-                    label = { Text("HTTPS (443)") },
-                    enabled = !isChecking
-                )
-                AppFilterChip(
-                    selected = port == "8443",
-                    onClick = { port = "8443" },
-                    label = { Text("8443") },
-                    enabled = !isChecking
-                )
-            }
-
-            // Popular sites
-            Text("Popular Sites", style = MaterialTheme.typography.labelMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(popularSites) { site ->
-                    AppFilterChip(
-                        selected = host == site,
-                        onClick = { host = site },
-                        label = { Text(site) },
-                        enabled = !isChecking
-                    )
-                }
-            }
-
-            // Check button
-            AppButton(
-                onClick = { checkSSL() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = host.isNotBlank() && !isChecking
-            ) {
-                if (isChecking) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Checking...")
-                } else {
-                    Icon(Icons.Filled.Security, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Check Certificate")
-                }
-            }
-
-            // Error message
-            errorMessage?.let {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.Error, null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(8.dp))
-                        Text(it, color = MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                }
-            }
-
-            // Results
-            result?.let { r ->
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    // Connection Info
-                    item {
-                        ConnectionInfoCard(r)
-                    }
-
-                    // Chain Validation Status
-                    item {
-                        ChainValidationCard(r)
-                    }
-
-                    // Certificate Chain
-                    item {
-                        Text(
-                            "Certificate Chain (${r.certificates.size} certificates)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    items(r.certificates.withIndex().toList()) { (index, cert) ->
-                        CertificateCard(cert, index, r.certificates.size)
-                    }
-                }
-            }
-
-        }
-    }
-}
-
-@Composable
-private fun ConnectionInfoCard(result: SSLCheckResult) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("Connection Info", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-            InfoRow("Host", "${result.host}:${result.port}")
-            InfoRow("Protocol", result.protocol)
-            InfoRow("Cipher Suite", result.cipherSuite)
-            InfoRow("Connection Time", "${result.connectionTime}ms")
-        }
-    }
-}
-
-@Composable
-private fun ChainValidationCard(result: SSLCheckResult) {
-    val isValid = result.isChainValid
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isValid)
-                Color(0xFF4CAF50).copy(alpha = 0.1f)
-            else
-                MaterialTheme.colorScheme.errorContainer
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                if (isValid) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-                null,
-                tint = if (isValid) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(32.dp)
+            ChipSelector(
+                options = listOf("443", "8443", "993", "853"),
+                selected = port,
+                onSelect = {
+                    port = it
+                    portError = null
+                },
             )
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    if (isValid) "Certificate Chain Valid" else "Certificate Chain Invalid",
-                    fontWeight = FontWeight.Bold,
-                    color = if (isValid) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error
-                )
-                result.chainValidationError?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall)
-                }
-            }
+            RunButton("Check certificate", run.isRunning, ::start, run::stop)
         }
+        problem?.let { ErrorCard(it) }
+        result?.let { TlsReport(it) }
     }
 }
 
 @Composable
-private fun CertificateCard(cert: CertificateInfo, index: Int, total: Int) {
-    val dateFormat = SimpleDateFormat("MMM dd, yyyy HH:mm:ss", Locale.getDefault())
-
-    val statusColor = when {
-        cert.isExpired -> MaterialTheme.colorScheme.error
-        cert.isNotYetValid -> MaterialTheme.colorScheme.error
-        cert.daysUntilExpiry <= 30 -> Color(0xFFFF9800)
-        else -> Color(0xFF4CAF50)
+private fun TlsReport(result: TlsResult) {
+    val leaf = result.chain.first()
+    val verdict = tlsVerdict(result)
+    VerdictCard(verdict.level, verdict.title, verdict.detail)
+    SectionCard(title = "Checks") {
+        Column {
+            tlsChecks(result).forEachIndexed { index, check ->
+                if (index > 0) RowDivider()
+                CheckRow(check.level, check.title, check.detail, check.status)
+            }
+        }
     }
-
-    val statusText = when {
-        cert.isExpired -> "EXPIRED"
-        cert.isNotYetValid -> "NOT YET VALID"
-        cert.daysUntilExpiry <= 30 -> "EXPIRING SOON"
-        else -> "VALID"
-    }
-
-    val certType = when (index) {
-        0 -> "Server Certificate"
-        total - 1 -> "Root CA"
-        else -> "Intermediate CA"
-    }
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    InfoRowsCard(
+        "Connection",
+        listOf(
+            "Host" to "${result.host}:${result.port}",
+            "IP address" to result.address,
+            "Protocol" to protocolName(result.protocol),
+            "Cipher" to result.cipher,
+            "Handshake" to "${result.millis} ms",
+        ),
+    )
+    result.chain.forEachIndexed { index, certificate -> InfoRowsCard(certificateRole(index, certificate), certificateRows(certificate)) }
+    if (leaf.names.isNotEmpty()) {
+        SectionCard(
+            title = if (leaf.names.size == 1) "Valid for 1 name" else "Valid for ${leaf.names.size} names",
+            trailing = { CopyButton(leaf.names.joinToString("\n"), description = "Copy names") },
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "${index + 1}. $certType",
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = statusColor.copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        statusText,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = statusColor,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            if (cert.isSelfSigned) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = Color(0xFFFF9800).copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        "Self-Signed",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = Color(0xFFFF9800),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            // Subject & Issuer
-            Text("Subject", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            Text(cert.subject, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-
-            Text("Issuer", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            Text(cert.issuer, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-
-            HorizontalDivider()
-
-            // Validity
-            Text("Validity", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            InfoRow("Valid From", dateFormat.format(cert.validFrom))
-            InfoRow("Valid Until", dateFormat.format(cert.validUntil))
-            InfoRow("Days Until Expiry", "${cert.daysUntilExpiry} days", valueColor = statusColor)
-
-            HorizontalDivider()
-
-            // Technical Details
-            Text("Technical Details", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            InfoRow("Version", "V${cert.version}")
-            InfoRow("Serial Number", cert.serialNumber)
-            InfoRow("Signature Algorithm", cert.signatureAlgorithm)
-            InfoRow("Public Key", "${cert.publicKeyAlgorithm} ${cert.publicKeySize} bits")
-
-            // Subject Alternative Names
-            if (cert.subjectAltNames.isNotEmpty()) {
-                HorizontalDivider()
-                Text("Subject Alternative Names", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                cert.subjectAltNames.take(10).forEach { san ->
-                    Text("  - $san", style = MaterialTheme.typography.bodySmall)
-                }
-                if (cert.subjectAltNames.size > 10) {
-                    Text("  ... and ${cert.subjectAltNames.size - 10} more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            HorizontalDivider()
-
-            // Fingerprints
-            Text("Fingerprints", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            Text("SHA-256:", style = MaterialTheme.typography.labelSmall)
-            Text(cert.sha256Fingerprint, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-            Spacer(Modifier.height(4.dp))
-            Text("SHA-1:", style = MaterialTheme.typography.labelSmall)
-            Text(cert.sha1Fingerprint, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            Text(leaf.names.take(MAX_NAMES).joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
+            if (leaf.names.size > MAX_NAMES) HintText("And ${leaf.names.size - MAX_NAMES} more. Copy gives the whole list.")
         }
     }
 }
 
-@Composable
-private fun InfoRow(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        Text(value, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall, color = valueColor)
+private class TlsFinding(val level: CheckLevel, val title: String, val detail: String, val status: String = "")
+
+private fun daysText(days: Long) = if (days == 1L) "1 day" else "$days days"
+
+private fun tlsVerdict(result: TlsResult): TlsFinding {
+    val leaf = result.chain.first()
+    val now = System.currentTimeMillis()
+    val daysLeft = TimeUnit.MILLISECONDS.toDays(leaf.validUntil - now)
+    return when {
+        leaf.validUntil < now ->
+            TlsFinding(CheckLevel.BAD, "Certificate expired", "It ended on ${dayText(leaf.validUntil)}. Browsers will show a warning.")
+        leaf.validFrom > now ->
+            TlsFinding(CheckLevel.BAD, "Not valid yet", "It starts on ${dayText(leaf.validFrom)}. Check the date of this phone too.")
+        !result.isNameValid ->
+            TlsFinding(CheckLevel.BAD, "Wrong certificate", "It is for ${leaf.names.firstOrNull() ?: leaf.name}, not for ${result.host}.")
+        !result.isTrusted && leaf.isSelfSigned ->
+            TlsFinding(CheckLevel.BAD, "Self-signed", "The server vouches for itself, so nobody else has confirmed who it is.")
+        !result.isTrusted ->
+            TlsFinding(CheckLevel.BAD, "Not trusted", "This phone doesn't know the issuer, or the server left out part of the chain.")
+        daysLeft < 14 ->
+            TlsFinding(CheckLevel.WARNING, "Expires in ${daysText(daysLeft)}", "The connection is secure, but the certificate has to be renewed soon.")
+        else -> TlsFinding(CheckLevel.GOOD, "Secure", "The certificate is trusted and valid for another ${daysText(daysLeft)}.")
     }
 }
 
-private fun performSSLCheck(host: String, port: Int): SSLCheckResult {
-    val startTime = System.currentTimeMillis()
-
-    // Use SSLSocket to get session info
-    val sslContext = SSLContext.getInstance("TLS")
-    sslContext.init(null, null, null)
-    val socketFactory = sslContext.socketFactory
-    val socket = socketFactory.createSocket(host, port) as javax.net.ssl.SSLSocket
-
-    try {
-        socket.soTimeout = 10000
-        socket.startHandshake()
-
-        val connectionTime = System.currentTimeMillis() - startTime
-        val session = socket.session
-        val certificates = session.peerCertificates
-            .filterIsInstance<X509Certificate>()
-            .map { parseCertificate(it) }
-
-        // Check chain validity
-        var isChainValid = true
-        var chainError: String? = null
-
-        try {
-            // Verify the certificate chain
-            val certs = session.peerCertificates.filterIsInstance<X509Certificate>()
-            for (i in 0 until certs.size - 1) {
-                certs[i].verify(certs[i + 1].publicKey)
-            }
-            // Check if any certificate is expired
-            certs.forEach { it.checkValidity() }
-        } catch (e: Exception) {
-            isChainValid = false
-            chainError = e.message
-        }
-
-        return SSLCheckResult(
-            host = host,
-            port = port,
-            protocol = session.protocol,
-            cipherSuite = session.cipherSuite,
-            certificates = certificates,
-            isChainValid = isChainValid,
-            chainValidationError = chainError,
-            connectionTime = connectionTime
-        )
-    } catch (e: SSLPeerUnverifiedException) {
-        // Try to get certificate info even if verification fails
-        return tryGetCertificateWithoutVerification(host, port, startTime, e.message)
-    } catch (e: Exception) {
-        // Try to get certificate info even if connection fails
-        return tryGetCertificateWithoutVerification(host, port, startTime, e.message)
-    } finally {
-        socket.close()
-    }
-}
-
-private fun tryGetCertificateWithoutVerification(host: String, port: Int, startTime: Long, error: String?): SSLCheckResult {
-    val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-        override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-    })
-
-    val sslContext = SSLContext.getInstance("TLS")
-    sslContext.init(null, trustAllCerts, java.security.SecureRandom())
-
-    val socketFactory = sslContext.socketFactory
-    val socket = socketFactory.createSocket(host, port) as javax.net.ssl.SSLSocket
-
-    try {
-        socket.soTimeout = 10000
-        socket.startHandshake()
-
-        val connectionTime = System.currentTimeMillis() - startTime
-        val session = socket.session
-        val certificates = session.peerCertificates
-            .filterIsInstance<X509Certificate>()
-            .map { parseCertificate(it) }
-
-        return SSLCheckResult(
-            host = host,
-            port = port,
-            protocol = session.protocol,
-            cipherSuite = session.cipherSuite,
-            certificates = certificates,
-            isChainValid = false,
-            chainValidationError = error ?: "Certificate verification failed",
-            connectionTime = connectionTime
-        )
-    } finally {
-        socket.close()
-    }
-}
-
-private fun parseCertificate(cert: X509Certificate): CertificateInfo {
-    val now = Date()
-    val daysUntilExpiry = ((cert.notAfter.time - now.time) / (1000 * 60 * 60 * 24))
-
-    val subjectAltNames = try {
-        cert.subjectAlternativeNames?.mapNotNull { san ->
-            when (san[0] as Int) {
-                2 -> san[1] as? String // DNS Name
-                7 -> san[1] as? String // IP Address
-                else -> null
-            }
-        } ?: emptyList()
-    } catch (_: Exception) {
-        emptyList()
-    }
-
-    val publicKeySize = try {
-        when (val key = cert.publicKey) {
-            is java.security.interfaces.RSAPublicKey -> key.modulus.bitLength()
-            is java.security.interfaces.ECPublicKey -> key.params.order.bitLength()
-            else -> 0
-        }
-    } catch (_: Exception) { 0 }
-
-    return CertificateInfo(
-        subject = cert.subjectX500Principal.name,
-        issuer = cert.issuerX500Principal.name,
-        serialNumber = cert.serialNumber.toString(16).uppercase(),
-        validFrom = cert.notBefore,
-        validUntil = cert.notAfter,
-        daysUntilExpiry = daysUntilExpiry,
-        signatureAlgorithm = cert.sigAlgName,
-        publicKeyAlgorithm = cert.publicKey.algorithm,
-        publicKeySize = publicKeySize,
-        version = cert.version,
-        sha256Fingerprint = getFingerprint(cert, "SHA-256"),
-        sha1Fingerprint = getFingerprint(cert, "SHA-1"),
-        subjectAltNames = subjectAltNames,
-        isExpired = now.after(cert.notAfter),
-        isNotYetValid = now.before(cert.notBefore),
-        isSelfSigned = cert.subjectX500Principal == cert.issuerX500Principal
+private fun tlsChecks(result: TlsResult): List<TlsFinding> {
+    val leaf = result.chain.first()
+    val now = System.currentTimeMillis()
+    val inDate = now in leaf.validFrom..leaf.validUntil
+    val modern = result.protocol == "TLSv1.3" || result.protocol == "TLSv1.2"
+    fun finding(passed: Boolean, title: String, detail: String, good: String, bad: String, failed: CheckLevel = CheckLevel.BAD) =
+        TlsFinding(if (passed) CheckLevel.GOOD else failed, title, detail, if (passed) good else bad)
+    return listOf(
+        finding(result.isTrusted, "Issuer", leaf.issuer, "Trusted", "Not trusted"),
+        finding(result.isNameValid, "Host name", result.host, "Matches", "No match"),
+        finding(inDate, "Dates", "Until ${dayText(leaf.validUntil)}", "Valid", "Not valid"),
+        finding(modern, "Protocol", protocolName(result.protocol), "Current", "Outdated", CheckLevel.WARNING),
+        finding(!leaf.hasWeakKey, "Key", keyText(leaf), "Strong", "Weak", CheckLevel.WARNING),
+        finding(!leaf.hasWeakSignature, "Signature", leaf.signatureAlgorithm, "Strong", "Weak", CheckLevel.WARNING),
     )
 }
 
-private fun getFingerprint(cert: X509Certificate, algorithm: String): String {
-    val md = MessageDigest.getInstance(algorithm)
-    val digest = md.digest(cert.encoded)
-    return digest.joinToString(":") { "%02X".format(it) }
+private fun protocolName(protocol: String) = protocol.replace("TLSv", "TLS ").replace("SSLv", "SSL ")
+
+private fun keyText(certificate: CertificateDetails) = listOfNotNull(certificate.keyType, certificate.keyBits?.let { "$it bits" }).joinToString(", ")
+
+private fun certificateRole(index: Int, certificate: CertificateDetails) = when {
+    index == 0 -> "Server certificate"
+    certificate.isSelfSigned -> "Root certificate"
+    else -> "Intermediate certificate"
+}
+
+private fun certificateRows(certificate: CertificateDetails): List<Pair<String, String?>> = listOf(
+    "Name" to certificate.name,
+    "Organization" to certificate.organization,
+    "Issued by" to certificate.issuer,
+    "Valid from" to dayText(certificate.validFrom),
+    "Valid until" to dayText(certificate.validUntil),
+    "Key" to keyText(certificate),
+    "Signature" to certificate.signatureAlgorithm,
+    "Version" to "${certificate.version}",
+    "Serial number" to certificate.serial,
+    "SHA-256" to certificate.sha256,
+    "SHA-1" to certificate.sha1,
+)
+
+private fun tlsReport(result: TlsResult): String {
+    val verdict = tlsVerdict(result)
+    val rows = listOf(
+        "Verdict" to "${verdict.title}. ${verdict.detail}",
+        "Protocol" to protocolName(result.protocol),
+        "Cipher" to result.cipher,
+    ) + result.chain.flatMapIndexed { index, certificate -> listOf("" to "\n${certificateRole(index, certificate)}") + certificateRows(certificate) }
+    return resultReport("Certificate of ${result.host}:${result.port}", rows)
 }

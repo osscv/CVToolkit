@@ -1,550 +1,220 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import cv.toolkit.R
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SwitchRow
+import cv.toolkit.ui.theme.NumberText
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.Locale
+import kotlin.math.abs
 
-data class AspectRatioPreset(val label: String, val w: Int, val h: Int)
-
-private val ratioPresets = listOf(
-    AspectRatioPreset("1:1", 1, 1),
-    AspectRatioPreset("4:3", 4, 3),
-    AspectRatioPreset("3:2", 3, 2),
-    AspectRatioPreset("16:9", 16, 9),
-    AspectRatioPreset("16:10", 16, 10),
-    AspectRatioPreset("21:9", 21, 9),
-    AspectRatioPreset("9:16", 9, 16),
-    AspectRatioPreset("3:4", 3, 4),
-    AspectRatioPreset("2:3", 2, 3)
-)
-
-private data class CommonResolution(val name: String, val width: Int, val height: Int)
-
-private val commonResolutions = listOf(
-    CommonResolution("HD", 1280, 720),
-    CommonResolution("Full HD", 1920, 1080),
-    CommonResolution("2K", 2560, 1440),
-    CommonResolution("4K", 3840, 2160),
-    CommonResolution("Instagram", 1080, 1080),
-    CommonResolution("Story", 1080, 1920)
-)
-
-private fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
-
-private fun simplifyRatio(w: Int, h: Int): Pair<Int, Int> {
-    if (w <= 0 || h <= 0) return Pair(0, 0)
-    val divisor = gcd(w, h)
-    return Pair(w / divisor, h / divisor)
+internal data class Ratio(val width: Long, val height: Long) {
+    val value: Double get() = width.toDouble() / height
+    override fun toString() = "$width:$height"
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val commonRatios = listOf(
+    Ratio(16, 9), Ratio(9, 16), Ratio(1, 1), Ratio(4, 3), Ratio(3, 4), Ratio(3, 2), Ratio(2, 3), Ratio(16, 10), Ratio(21, 9),
+)
+
+private class CommonSize(val name: String, val width: Int, val height: Int)
+
+private val commonSizes = listOf(
+    CommonSize("HD", 1280, 720),
+    CommonSize("Full HD", 1920, 1080),
+    CommonSize("2K", 2560, 1440),
+    CommonSize("4K", 3840, 2160),
+    CommonSize("Instagram post", 1080, 1080),
+    CommonSize("Story", 1080, 1920),
+)
+
 @Composable
 fun AspectRatioCalculatorScreen(navController: NavController) {
-    // Calculate Ratio section state
-    var calcWidth by remember { mutableStateOf("") }
-    var calcHeight by remember { mutableStateOf("") }
+    var width by rememberSaveable { mutableStateOf("1920") }
+    var height by rememberSaveable { mutableStateOf("1080") }
+    var ratioWidth by rememberSaveable { mutableStateOf("16") }
+    var ratioHeight by rememberSaveable { mutableStateOf("9") }
+    var locked by rememberSaveable { mutableStateOf(true) }
+    var heightLeads by rememberSaveable { mutableStateOf(false) }
 
-    // Scale Dimensions section state
-    var scaleKnownWidth by remember { mutableStateOf("") }
-    var scaleKnownHeight by remember { mutableStateOf("") }
-    var ratioW by remember { mutableStateOf("16") }
-    var ratioH by remember { mutableStateOf("9") }
-    var lockRatio by remember { mutableStateOf(true) }
-    var selectedPresetIndex by remember { mutableIntStateOf(3) } // default 16:9
-
-    // Preview ratio state
-    var previewW by remember { mutableIntStateOf(16) }
-    var previewH by remember { mutableIntStateOf(9) }
-
-    // Derived: simplified ratio from Calculate section
-    val simplifiedRatio = remember(calcWidth, calcHeight) {
-        val w = calcWidth.toIntOrNull() ?: 0
-        val h = calcHeight.toIntOrNull() ?: 0
-        if (w > 0 && h > 0) simplifyRatio(w, h) else null
-    }
-
-    // Derived: scaled dimension result
-    val scaledResult = remember(scaleKnownWidth, scaleKnownHeight, ratioW, ratioH) {
-        val rw = ratioW.toDoubleOrNull() ?: 0.0
-        val rh = ratioH.toDoubleOrNull() ?: 0.0
-        if (rw <= 0 || rh <= 0) return@remember null
-
-        val knownW = scaleKnownWidth.toDoubleOrNull()
-        val knownH = scaleKnownHeight.toDoubleOrNull()
-
-        when {
-            knownW != null && knownW > 0 && (knownH == null || scaleKnownHeight.isEmpty()) -> {
-                val computedH = (knownW * rh / rw)
-                Pair("width", computedH)
-            }
-            knownH != null && knownH > 0 && (knownW == null || scaleKnownWidth.isEmpty()) -> {
-                val computedW = (knownH * rw / rh)
-                Pair("height", computedW)
-            }
-            else -> null
+    /** Keeps the side that was typed last and works out the other one. */
+    fun follow() {
+        if (!locked) return
+        val wide = positive(ratioWidth) ?: return
+        val high = positive(ratioHeight) ?: return
+        if (heightLeads) {
+            width = positive(height)?.let { sideText(it * wide / high) } ?: ""
+        } else {
+            height = positive(width)?.let { sideText(it * high / wide) } ?: ""
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Aspect Ratio Calculator") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
+    fun lockTo(ratio: Ratio) {
+        ratioWidth = ratio.width.toString()
+        ratioHeight = ratio.height.toString()
+        locked = true
+        follow()
+    }
+
+    val wide = positive(width)
+    val high = positive(height)
+    val sizeRatio = if (wide != null && high != null) simplifyRatio(wide, high) else null
+    val lockedRatio = simplifyRatio(positive(ratioWidth), positive(ratioHeight))
+    // Computed sides are rounded, so while the ratio is locked it is shown as it was chosen.
+    val ratio = if (locked) lockedRatio else sizeRatio
+    val ratioName = ratio?.let { (commonRatios.firstOrNull { common -> sameRatio(common, it) } ?: it).toString() }
+
+    ToolPage(
+        stringResource(R.string.aspect_ratio_calc_title),
+        { navController.popBackStack() },
+        actions = {
+            ShareResultAction(ratioName != null) {
+                resultReport("Aspect ratio", listOf("Size" to if (sizeRatio == null) null else "$width × $height", "Ratio" to ratioName))
+            }
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // --- Calculate Ratio Section ---
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Calculate Ratio",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Enter width and height to find the simplified ratio",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        AppTextField(
-                            value = calcWidth,
-                            onValueChange = { calcWidth = it.filter { c -> c.isDigit() } },
-                            label = { Text("Width") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        AppTextField(
-                            value = calcHeight,
-                            onValueChange = { calcHeight = it.filter { c -> c.isDigit() } },
-                            label = { Text("Height") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
+    ) {
+        SectionCard {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                SideField("Width", width, Modifier.weight(1f), "1920") {
+                    width = it
+                    heightLeads = false
+                    follow()
+                }
+                IconButton(onClick = {
+                    width = height.also { height = width }
+                    ratioWidth = ratioHeight.also { ratioHeight = ratioWidth }
+                    heightLeads = !heightLeads
+                }) { Icon(Icons.Filled.SwapHoriz, "Swap width and height", Modifier.size(20.dp)) }
+                SideField("Height", height, Modifier.weight(1f), "1080") {
+                    height = it
+                    heightLeads = true
+                    follow()
+                }
+            }
+            SwitchRow(
+                "Keep the ratio",
+                locked,
+                {
+                    if (it && sizeRatio != null) lockTo(sizeRatio) else locked = it
+                },
+                subtitle = "Changing one side changes the other",
+            )
+            if (locked) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SideField("Ratio width", ratioWidth, Modifier.weight(1f), "16") {
+                        ratioWidth = it
+                        follow()
                     }
-
-                    if (simplifiedRatio != null) {
-                        Spacer(Modifier.height(12.dp))
-                        AppCard(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "${calcWidth}×${calcHeight}",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                                Text(
-                                    "  →  ",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    "${simplifiedRatio.first}:${simplifiedRatio.second}",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-
-                        // Update preview when calculating
-                        LaunchedEffect(simplifiedRatio) {
-                            previewW = simplifiedRatio.first
-                            previewH = simplifiedRatio.second
-                        }
+                    SideField("Ratio height", ratioHeight, Modifier.weight(1f), "9") {
+                        ratioHeight = it
+                        follow()
                     }
                 }
             }
-
-            // --- Ratio Presets ---
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Common Ratios",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+            ChipSelector(commonRatios, commonRatios.firstOrNull { sameRatio(it, ratio) }, { choice -> if (choice != null) lockTo(choice) }) { it.toString() }
+        }
+        if (ratio != null && ratioName != null) {
+            ResultFigure("Ratio", ratioName, note = ratioNote(ratio)) {
+                Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                    // Very long shapes are drawn a little shorter, or nothing would be left to see.
+                    Box(
+                        Modifier
+                            .aspectRatio(ratio.value.coerceIn(0.05, 20.0).toFloat())
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                     )
-                    Spacer(Modifier.height(8.dp))
-
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ratioPresets.forEachIndexed { index, preset ->
-                            AppFilterChip(
-                                selected = selectedPresetIndex == index,
-                                onClick = {
-                                    selectedPresetIndex = index
-                                    ratioW = preset.w.toString()
-                                    ratioH = preset.h.toString()
-                                    previewW = preset.w
-                                    previewH = preset.h
-                                },
-                                label = { Text(preset.label) }
-                            )
-                        }
-                    }
                 }
             }
-
-            // --- Visual Preview ---
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        "Ratio Preview",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "${previewW}:${previewH}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(12.dp))
-
-                    val primary = MaterialTheme.colorScheme.primary
-                    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
-                    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(200.dp)
-                    ) {
-                        val canvasW = size.width
-                        val canvasH = size.height
-                        val padding = 16.dp.toPx()
-                        val availableW = canvasW - padding * 2
-                        val availableH = canvasH - padding * 2
-
-                        val ratioVal = previewW.toFloat() / previewH.toFloat()
-                        val rectW: Float
-                        val rectH: Float
-
-                        if (ratioVal > availableW / availableH) {
-                            rectW = availableW
-                            rectH = availableW / ratioVal
-                        } else {
-                            rectH = availableH
-                            rectW = availableH * ratioVal
-                        }
-
-                        val offsetX = (canvasW - rectW) / 2
-                        val offsetY = (canvasH - rectH) / 2
-
-                        // Fill
-                        drawRect(
-                            color = primaryContainer,
-                            topLeft = Offset(offsetX, offsetY),
-                            size = Size(rectW, rectH)
-                        )
-                        // Border
-                        drawRect(
-                            color = primary,
-                            topLeft = Offset(offsetX, offsetY),
-                            size = Size(rectW, rectH),
-                            style = Stroke(width = 2.dp.toPx())
-                        )
-
-                        // Diagonal line
-                        drawLine(
-                            color = onSurfaceVariant.copy(alpha = 0.3f),
-                            start = Offset(offsetX, offsetY),
-                            end = Offset(offsetX + rectW, offsetY + rectH),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                    }
+        }
+        RowsCard("Common sizes") {
+            commonSizes.forEachIndexed { index, size ->
+                if (index > 0) RowDivider(Modifier.padding(horizontal = 16.dp))
+                HostRow(onClick = {
+                    width = size.width.toString()
+                    height = size.height.toString()
+                    heightLeads = false
+                    simplifyRatio(size.width.toDouble(), size.height.toDouble())?.let { lockTo(it) }
+                }) {
+                    Text(size.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text("${size.width} × ${size.height}", style = NumberText.Small)
                 }
             }
-
-            // --- Scale Dimensions Section ---
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Scale Dimensions",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Enter a known width or height to calculate the other",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(12.dp))
-
-                    // Ratio inputs
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppTextField(
-                            value = ratioW,
-                            onValueChange = {
-                                ratioW = it.filter { c -> c.isDigit() || c == '.' }
-                                selectedPresetIndex = -1
-                                val rw = ratioW.toIntOrNull() ?: 0
-                                val rh = ratioH.toIntOrNull() ?: 0
-                                if (rw > 0 && rh > 0) {
-                                    previewW = rw
-                                    previewH = rh
-                                }
-                            },
-                            label = { Text("Ratio W") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            ":",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        AppTextField(
-                            value = ratioH,
-                            onValueChange = {
-                                ratioH = it.filter { c -> c.isDigit() || c == '.' }
-                                selectedPresetIndex = -1
-                                val rw = ratioW.toIntOrNull() ?: 0
-                                val rh = ratioH.toIntOrNull() ?: 0
-                                if (rw > 0 && rh > 0) {
-                                    previewW = rw
-                                    previewH = rh
-                                }
-                            },
-                            label = { Text("Ratio H") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            if (lockRatio) Icons.Default.Lock else Icons.Default.LockOpen,
-                            contentDescription = "Lock ratio",
-                            tint = if (lockRatio) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Lock ratio",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Switch(
-                            checked = lockRatio,
-                            onCheckedChange = { lockRatio = it }
-                        )
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        AppTextField(
-                            value = scaleKnownWidth,
-                            onValueChange = {
-                                scaleKnownWidth = it.filter { c -> c.isDigit() || c == '.' }
-                                if (lockRatio && it.isNotEmpty()) {
-                                    scaleKnownHeight = ""
-                                }
-                            },
-                            label = { Text("Known Width") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        AppTextField(
-                            value = scaleKnownHeight,
-                            onValueChange = {
-                                scaleKnownHeight = it.filter { c -> c.isDigit() || c == '.' }
-                                if (lockRatio && it.isNotEmpty()) {
-                                    scaleKnownWidth = ""
-                                }
-                            },
-                            label = { Text("Known Height") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    if (scaledResult != null) {
-                        Spacer(Modifier.height(12.dp))
-                        AppCard(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                val resultValue = String.format("%.1f", scaledResult.second)
-                                val cleanResult = if (resultValue.endsWith(".0"))
-                                    resultValue.dropLast(2) else resultValue
-
-                                if (scaledResult.first == "width") {
-                                    Text(
-                                        "Calculated Height",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                    Text(
-                                        "${scaleKnownWidth} × $cleanResult",
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                } else {
-                                    Text(
-                                        "Calculated Width",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                    Text(
-                                        "$cleanResult × ${scaleKnownHeight}",
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // --- Common Resolutions Reference ---
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Common Resolutions",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(8.dp))
-
-                    commonResolutions.forEach { res ->
-                        val ratio = simplifyRatio(res.width, res.height)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                res.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                "${res.width}×${res.height}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.weight(1f),
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                "${ratio.first}:${ratio.second}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.weight(0.6f),
-                                textAlign = TextAlign.End
-                            )
-                        }
-                        if (res != commonResolutions.last()) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
-                        }
-                    }
-                }
-            }
-
         }
     }
+}
+
+@Composable
+private fun SideField(label: String, value: String, modifier: Modifier, placeholder: String, onChange: (String) -> Unit) {
+    val invalid = value.isNotBlank() && positive(value) == null
+    AppTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = modifier,
+        label = { Text(label, maxLines = 1) },
+        placeholder = { Text(placeholder) },
+        supportingText = if (invalid) {
+            { Text("Enter a number above 0") }
+        } else null,
+        isError = invalid,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+    )
+}
+
+private fun positive(text: String): Double? = parseDecimal(text)?.takeIf { it > 0 && it < 1e9 }
+
+/** A side with at most two decimals. */
+internal fun sideText(value: Double): String =
+    BigDecimal(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+/** Smallest whole numbers with the same proportions; decimals like 2.35 × 1 work too. */
+internal fun simplifyRatio(width: Double?, height: Double?): Ratio? {
+    if (width == null || height == null || width <= 0 || height <= 0) return null
+    val a = BigDecimal.valueOf(width).setScale(4, RoundingMode.HALF_UP).unscaledValue()
+    val b = BigDecimal.valueOf(height).setScale(4, RoundingMode.HALF_UP).unscaledValue()
+    if (a.signum() == 0 || b.signum() == 0) return null
+    val divisor = a.gcd(b)
+    return Ratio(a.divide(divisor).toLong(), b.divide(divisor).toLong())
+}
+
+private fun sameRatio(a: Ratio, b: Ratio?) = b != null && a.width * b.height == a.height * b.width
+
+private fun ratioNote(ratio: Ratio): String {
+    val value = String.format(Locale.US, "%.3f : 1", ratio.value)
+    if (commonRatios.any { sameRatio(it, ratio) }) return value
+    val near = commonRatios.minByOrNull { abs(it.value / ratio.value - 1) } ?: return value
+    return if (abs(near.value / ratio.value - 1) < 0.015) "$value, close to $near" else value
 }

@@ -33,7 +33,7 @@
     <string name="ssl_checker_title">Verificador SSL/TLS</string>
     <string name="ssl_checker_desc">Detalhes do certificado e cadeia</string>
     <string name="cdn_latency_title">Lat\u00EAncia Cloud &amp; CDN</string>
-    <string name="cdn_latency_desc">14 provedores, 311+ regi\u00F5es</string>
+    <string name="cdn_latency_desc">14 provedores, 310 regi\u00F5es</string>
 
     <!-- Utility Tools -->
     <string name="ip_calc_title">Calculadora IP</string>
@@ -162,15 +162,11 @@
     <string name="system_default">Padr\u00E3o do sistema</string>
 
     <!-- IP Lookup -->
-    <string name="lookup_my_ip">Consultar meu IP</string>
     <string name="lookup_custom_ip">Consultar IP personalizado</string>
-    <string name="enter_ip_address">Digite o endere\u00E7o IP</string>
     <string name="lookup">Consultar</string>
     <string name="loading">Carregando\u2026</string>
     <string name="error_occurred">Ocorreu um erro</string>
     <string name="back">Voltar</string>
-    <string name="coming_soon">Em breve</string>
-    <string name="feature_in_development">Este recurso est\u00E1 em desenvolvimento</string>
 
     <!-- Home, navigation and settings -->
     <string name="nav_home">Início</string>
@@ -240,4 +236,13 @@
     <string name="terms_of_use">Termos de uso</string>
     <string name="disclaimer">Aviso legal</string>
     <string name="sources_licences">Fontes de dados e licenças</string>
+    <string name="topic_population">População e sociedade</string>
+    <string name="topic_economy">Economia e finanças</string>
+    <string name="topic_transport">Transporte</string>
+    <string name="topic_health">Saúde</string>
+    <string name="topic_environment">Meio ambiente e energia</string>
+    <string name="topic_safety">Segurança</string>
+    <string name="topic_weather">Clima e meio ambiente</string>
+    <string name="topic_ip">Propriedade intelectual</string>
+    <string name="topic_catalogues">Catálogos</string>
 </resources>

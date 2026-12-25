@@ -1,79 +1,122 @@
 package cv.toolkit.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.CenterFocusWeak
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import coil3.compose.rememberAsyncImagePainter
-import coil3.svg.SvgDecoder
+import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import coil3.size.Size
+import coil3.svg.SvgDecoder
 import cv.toolkit.R
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.imaging.Hint
+import cv.toolkit.imaging.checkSvg
+import cv.toolkit.imaging.checkerboard
+import cv.toolkit.imaging.describeImageProblem
+import cv.toolkit.imaging.formatBytes
+import cv.toolkit.imaging.formatSvg
+import cv.toolkit.imaging.imageWork
+import cv.toolkit.imaging.queryFile
+import cv.toolkit.imaging.rememberComputed
+import cv.toolkit.imaging.svgAttribute
+import cv.toolkit.imaging.svgSizeText
+import cv.toolkit.imaging.withSvgAttribute
+import cv.toolkit.imaging.withSvgElement
 import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppSegmentedRow
-import cv.toolkit.ui.components.AppSegment
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.SelectSheet
+import cv.toolkit.ui.components.ToolScaffold
+import cv.toolkit.ui.components.copyText
+import cv.toolkit.ui.components.shareText
+import cv.toolkit.ui.theme.MonoText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.FileNotFoundException
 
-enum class SvgViewMode { SPLIT, CODE, PREVIEW }
+private enum class SvgView(val label: String) { CODE("Code"), SPLIT("Split"), PREVIEW("Preview") }
 
-private val defaultSvgTemplate = """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+private class SvgSample(val name: String, val code: String)
+
+private const val STARTER = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
   <rect width="200" height="200" fill="#f0f0f0" />
   <circle cx="100" cy="100" r="80" fill="#4CAF50" opacity="0.8" />
   <text x="100" y="108" text-anchor="middle" font-size="24" fill="white">SVG</text>
-</svg>
-""".trimIndent()
-
-private data class SvgTemplate(val name: String, val code: String)
-
-private val svgTemplates = listOf(
-    SvgTemplate(
-        "Blank Canvas",
-        """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
 </svg>"""
+
+private val templates = listOf(
+    SvgSample(
+        "Blank canvas",
+        """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+</svg>""",
     ),
-    SvgTemplate(
-        "Simple Icon",
+    SvgSample(
+        "Simple icon",
         """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
   <circle cx="50" cy="50" r="45" fill="#2196F3" />
   <path d="M35 50 L45 60 L65 40" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
-</svg>"""
+</svg>""",
     ),
-    SvgTemplate(
-        "Chart Template",
+    SvgSample(
+        "Bar chart",
         """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 150" width="200" height="150">
   <rect width="200" height="150" fill="#fafafa" rx="8" />
   <line x1="30" y1="10" x2="30" y2="120" stroke="#ccc" stroke-width="1" />
@@ -82,680 +125,350 @@ private val svgTemplates = listOf(
   <rect x="80" y="40" width="20" height="80" fill="#2196F3" rx="2" />
   <rect x="115" y="80" width="20" height="40" fill="#FF9800" rx="2" />
   <rect x="150" y="30" width="20" height="90" fill="#9C27B0" rx="2" />
-</svg>"""
+</svg>""",
     ),
-    SvgTemplate(
-        "Badge / Shield",
+    SvgSample(
+        "Badge",
         """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80" width="200" height="80">
   <rect width="200" height="80" rx="10" fill="#555" />
   <rect x="80" width="120" height="80" rx="10" fill="#4CAF50" />
   <rect x="80" width="20" height="80" fill="#4CAF50" />
   <text x="45" y="46" text-anchor="middle" font-size="16" fill="white" font-family="sans-serif">build</text>
   <text x="140" y="46" text-anchor="middle" font-size="16" fill="white" font-family="sans-serif">passing</text>
-</svg>"""
+</svg>""",
     ),
-    SvgTemplate(
-        "Loading Spinner",
+    SvgSample(
+        "Loading spinner",
         """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
   <circle cx="50" cy="50" r="40" stroke="#e0e0e0" stroke-width="8" fill="none" />
   <circle cx="50" cy="50" r="40" stroke="#2196F3" stroke-width="8" fill="none" stroke-dasharray="80 170" stroke-linecap="round">
     <animateTransform attributeName="transform" type="rotate" from="0 50 50" to="360 50 50" dur="1s" repeatCount="indefinite" />
   </circle>
-</svg>"""
-    )
+</svg>""",
+    ),
 )
 
-private data class SvgElement(val name: String, val snippet: String)
-
-private val svgElements = listOf(
-    SvgElement("Rect", """<rect x="10" y="10" width="100" height="50" fill="#4CAF50" />"""),
-    SvgElement("Circle", """<circle cx="50" cy="50" r="40" fill="#2196F3" />"""),
-    SvgElement("Ellipse", """<ellipse cx="50" cy="50" rx="40" ry="25" fill="#FF9800" />"""),
-    SvgElement("Line", """<line x1="0" y1="0" x2="100" y2="100" stroke="#000" stroke-width="2" />"""),
-    SvgElement("Text", """<text x="10" y="50" font-size="20" fill="#000">Hello</text>"""),
-    SvgElement("Path", """<path d="M10 10 L90 10 L50 90 Z" fill="#9C27B0" />"""),
-    SvgElement("Polygon", """<polygon points="50,5 20,99 95,39 5,39 80,99" fill="#F44336" />""")
+private val shapes = listOf(
+    SvgSample("Rectangle", """<rect x="10" y="10" width="100" height="50" fill="#4CAF50" />"""),
+    SvgSample("Circle", """<circle cx="50" cy="50" r="40" fill="#2196F3" />"""),
+    SvgSample("Ellipse", """<ellipse cx="50" cy="50" rx="40" ry="25" fill="#FF9800" />"""),
+    SvgSample("Line", """<line x1="0" y1="0" x2="100" y2="100" stroke="#000" stroke-width="2" />"""),
+    SvgSample("Text", """<text x="10" y="50" font-size="20" fill="#000">Hello</text>"""),
+    SvgSample("Path", """<path d="M10 10 L90 10 L50 90 Z" fill="#9C27B0" />"""),
+    SvgSample("Polygon", """<polygon points="50,5 20,99 95,39 5,39 80,99" fill="#F44336" />"""),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+private const val LARGEST_FILE = 2_000_000L
+
+/** Android can't pass longer texts between apps, or keep them for when the app is reopened. */
+private const val LONGEST_SHARED = 200_000
+
+private val codeSaver = Saver<MutableState<String>, String>(
+    save = { state -> state.value.takeIf { it.length <= LONGEST_SHARED } },
+    restore = { mutableStateOf(it) },
+)
+
+/** What the checker found out about [code]. */
+private class SvgReport(val code: String, val brokenLine: Int?, val details: String)
+
 @Composable
 fun SvgViewerScreen(navController: NavController) {
-    var svgCode by remember { mutableStateOf(defaultSvgTemplate) }
-    var debouncedSvgCode by remember { mutableStateOf(defaultSvgTemplate) }
-    var viewMode by remember { mutableStateOf(SvgViewMode.SPLIT) }
-    var showTemplateDialog by remember { mutableStateOf(false) }
-    var showAttributeEditor by remember { mutableStateOf(false) }
-    var svgRenderError by remember { mutableStateOf(false) }
-
     val context = LocalContext.current
-    val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbar = remember { SnackbarHostState() }
+    var code by rememberSaveable(saver = codeSaver) { mutableStateOf(STARTER) }
+    var fileName by rememberSaveable { mutableStateOf("image.svg") }
+    var view by rememberSaveable { mutableStateOf(SvgView.SPLIT) }
+    var showTemplates by remember { mutableStateOf(false) }
+    var showSize by remember { mutableStateOf(false) }
 
-    // Debounce SVG rendering
-    LaunchedEffect(svgCode) {
-        delay(400L)
-        debouncedSvgCode = svgCode
-        svgRenderError = false
-    }
-
-    // File picker - load SVG
-    val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let {
-            try {
-                context.contentResolver.openInputStream(it)?.use { stream ->
-                    val content = stream.bufferedReader().readText()
-                    svgCode = content
-                }
-            } catch (e: Exception) {
-                scope.launch {
-                    snackbarHostState.showSnackbar("Failed to load file: ${e.message}")
-                }
-            }
+    fun tell(message: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(message)
         }
     }
 
-    // File saver - export SVG
-    val fileSaverLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("image/svg+xml")
-    ) { uri ->
-        uri?.let {
-            try {
-                context.contentResolver.openOutputStream(it)?.use { stream ->
-                    stream.write(svgCode.toByteArray(Charsets.UTF_8))
+    val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            imageWork { withContext(Dispatchers.IO) { readSvg(context, uri) } }
+                .onSuccess { (name, text) ->
+                    if (text == null) {
+                        tell("That isn't an SVG file, or it is over ${formatBytes(LARGEST_FILE)}.")
+                    } else {
+                        code = text
+                        fileName = name
+                    }
                 }
-                scope.launch {
-                    snackbarHostState.showSnackbar("SVG saved successfully")
-                }
-            } catch (e: Exception) {
-                scope.launch {
-                    snackbarHostState.showSnackbar("Failed to save: ${e.message}")
-                }
-            }
+                .onFailure { tell(describeImageProblem(it)) }
+        }
+    }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/svg+xml")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = code
+        scope.launch {
+            imageWork { withContext(Dispatchers.IO) { writeSvg(context, uri, text) } }
+                .onSuccess { tell("Saved") }
+                .onFailure { tell(describeImageProblem(it)) }
+        }
+    }
+    fun withFileManager(open: () -> Unit) {
+        try {
+            open()
+        } catch (_: ActivityNotFoundException) {
+            tell("This phone has no file manager to open.")
         }
     }
 
-    // Template dialog
-    if (showTemplateDialog) {
-        AlertDialog(
-            onDismissRequest = { showTemplateDialog = false },
-            title = { Text("SVG Templates") },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    svgTemplates.forEach { template ->
-                        OutlinedCard(
-                            onClick = {
-                                svgCode = template.code
-                                showTemplateDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = template.name,
-                                modifier = Modifier.padding(16.dp),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showTemplateDialog = false }) {
-                    Text("Cancel")
+    ToolScaffold(
+        stringResource(R.string.svg_viewer_title),
+        { navController.popBackStack() },
+        actions = {
+            IconButton(onClick = { withFileManager { opener.launch(arrayOf("*/*")) } }) {
+                Icon(Icons.Filled.FileOpen, "Open an SVG file")
+            }
+            IconButton(onClick = { withFileManager { saver.launch(fileName) } }, enabled = code.isNotBlank()) {
+                Icon(Icons.Filled.Save, "Save")
+            }
+            Box {
+                var showMenu by remember { mutableStateOf(false) }
+                IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    val hasCode = code.isNotBlank()
+                    val fits = hasCode && code.length <= LONGEST_SHARED
+                    MenuChoice("Templates", { showMenu = false }) { showTemplates = true }
+                    MenuChoice("Size and view box", { showMenu = false }, hasCode) { showSize = true }
+                    MenuChoice("Tidy up the code", { showMenu = false }, hasCode) { code = formatSvg(code) }
+                    MenuChoice("Copy code", { showMenu = false }, fits) { context.copyText(code, "SVG") }
+                    MenuChoice("Share code", { showMenu = false }, fits) { context.shareText(code) }
                 }
             }
-        )
-    }
-
-    // Attribute editor dialog
-    if (showAttributeEditor) {
-        SvgAttributeEditorDialog(
-            svgCode = svgCode,
-            onSvgCodeChange = { svgCode = it },
-            onDismiss = { showAttributeEditor = false }
-        )
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.svg_viewer_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                },
-                actions = {
-                    // Load file
-                    IconButton(onClick = { filePickerLauncher.launch("image/svg+xml") }) {
-                        Icon(Icons.Filled.FileOpen, "Load SVG")
-                    }
-                    // Save/Export
-                    IconButton(onClick = { fileSaverLauncher.launch("image.svg") }) {
-                        Icon(Icons.Filled.Save, "Save SVG")
-                    }
-                    // More options
-                    var showMenu by remember { mutableStateOf(false) }
-                    IconButton(onClick = { showMenu = true }) {
-                        Icon(Icons.Filled.MoreVert, "More")
-                    }
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Copy SVG Code") },
-                            onClick = {
-                                clipboardManager.setPrimaryClip(
-                                    ClipData.newPlainText("SVG", svgCode)
-                                )
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("SVG code copied to clipboard")
-                                }
-                                showMenu = false
-                            },
-                            leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Format / Pretty Print") },
-                            onClick = {
-                                svgCode = formatSvgCode(svgCode)
-                                showMenu = false
-                            },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.FormatAlignLeft, null) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Templates") },
-                            onClick = {
-                                showTemplateDialog = true
-                                showMenu = false
-                            },
-                            leadingIcon = { Icon(Icons.Filled.Dashboard, null) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Edit Attributes") },
-                            onClick = {
-                                showAttributeEditor = true
-                                showMenu = false
-                            },
-                            leadingIcon = { Icon(Icons.Filled.Tune, null) }
-                        )
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text("SVG Info") },
-                            onClick = {
-                                val info = getSvgInfo(svgCode)
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(info)
-                                }
-                                showMenu = false
-                            },
-                            leadingIcon = { Icon(Icons.Filled.Info, null) }
-                        )
-                    }
-                }
-            )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        val report = rememberComputed(Unit, code, settleMs = 300) { describeSvg(it) }.value
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier.fillMaxSize().padding(padding).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // View mode toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppSegmentedRow {
-                    AppSegment(
-                        selected = viewMode == SvgViewMode.CODE,
-                        onClick = { viewMode = SvgViewMode.CODE },
-                    ) {
-                        Icon(
-                            Icons.Filled.Code,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Code")
-                    }
-                    AppSegment(
-                        selected = viewMode == SvgViewMode.SPLIT,
-                        onClick = { viewMode = SvgViewMode.SPLIT },
-                    ) {
-                        Icon(
-                            Icons.Filled.Splitscreen,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Split")
-                    }
-                    AppSegment(
-                        selected = viewMode == SvgViewMode.PREVIEW,
-                        onClick = { viewMode = SvgViewMode.PREVIEW },
-                    ) {
-                        Icon(
-                            Icons.Filled.Visibility,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Preview")
+            PillTabs(SvgView.entries, view, onSelect = { view = it }) { it.label }
+            if (view != SvgView.PREVIEW) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                    shapes.forEach { shape ->
+                        SuggestionChip(onClick = { code = withSvgElement(code, shape.code) }, label = { Text(shape.name) })
                     }
                 }
-            }
-
-            // Quick-insert toolbar
-            if (viewMode != SvgViewMode.PREVIEW) {
-                QuickInsertToolbar(
-                    onInsert = { element ->
-                        svgCode = insertSvgElement(svgCode, element)
-                    }
+                AppTextField(
+                    code,
+                    onValueChange = { code = it },
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    textStyle = MonoText.Body,
+                    placeholder = { Text("Paste or write SVG code") },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Ascii,
+                    ),
                 )
             }
-
-            // Editor and Preview
-            when (viewMode) {
-                SvgViewMode.SPLIT -> {
-                    SvgCodeEditor(
-                        code = svgCode,
-                        onCodeChange = { svgCode = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
-                    SvgPreviewPane(
-                        svgCode = debouncedSvgCode,
-                        onError = { svgRenderError = true },
-                        hasError = svgRenderError,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
-                }
-
-                SvgViewMode.CODE -> {
-                    SvgCodeEditor(
-                        code = svgCode,
-                        onCodeChange = { svgCode = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
-                }
-
-                SvgViewMode.PREVIEW -> {
-                    SvgPreviewPane(
-                        svgCode = debouncedSvgCode,
-                        onError = { svgRenderError = true },
-                        hasError = svgRenderError,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
-                }
+            if (view != SvgView.CODE) SvgPreview(report, Modifier.fillMaxWidth().weight(1f))
+            when {
+                report == null -> Unit
+                report.brokenLine != null -> Text(
+                    "Line ${report.brokenLine} isn't valid. Check its brackets and quotes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                else -> Hint(report.details)
             }
-
         }
     }
+
+    if (showTemplates) {
+        SelectSheet(
+            "Templates",
+            templates,
+            selected = null,
+            onSelect = {
+                val before = code
+                code = it.code
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val answer = snackbar.showSnackbar("Your code was replaced", "Undo", duration = SnackbarDuration.Short)
+                    if (answer == SnackbarResult.ActionPerformed) code = before
+                }
+            },
+            onDismiss = { showTemplates = false },
+        ) { it.name }
+    }
+    if (showSize) SvgSizeDialog(code, onApply = { code = it }, onDismiss = { showSize = false })
 }
 
 @Composable
-private fun QuickInsertToolbar(
-    onInsert: (String) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        svgElements.forEach { element ->
-            SuggestionChip(
-                onClick = { onInsert(element.snippet) },
-                label = { Text(element.name, fontSize = 12.sp) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun SvgCodeEditor(
-    code: String,
-    onCodeChange: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    AppTextField(
-        value = code,
-        onValueChange = onCodeChange,
-        modifier = modifier,
-        placeholder = { Text("Paste or type SVG code here...") },
-        textStyle = LocalTextStyle.current.copy(
-            fontFamily = FontFamily.Monospace,
-            fontSize = 13.sp,
-            lineHeight = 18.sp
-        )
+private fun MenuChoice(name: String, close: () -> Unit, enabled: Boolean = true, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(name) },
+        onClick = {
+            close()
+            onClick()
+        },
+        enabled = enabled,
     )
 }
 
+/** Keeps the last drawing on screen while the code is broken halfway through an edit. */
 @Composable
-private fun SvgPreviewPane(
-    svgCode: String,
-    onError: () -> Unit,
-    hasError: Boolean,
-    modifier: Modifier = Modifier
-) {
-    var scale by remember { mutableFloatStateOf(1f) }
+private fun SvgPreview(report: SvgReport?, modifier: Modifier) {
+    val context = LocalContext.current
+    var drawing by remember { mutableStateOf("") }
+    LaunchedEffect(report) {
+        if (report == null) drawing = "" else if (report.brokenLine == null) drawing = report.code
+    }
+    var failed by remember(drawing) { mutableStateOf(false) }
+    var zoom by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
-
-    AppCard(
-        modifier = modifier
-    ) {
+    AppCard(modifier) {
         Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
+            Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .checkerboard()
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, change, _ ->
+                        zoom = (zoom * change).coerceIn(0.25f, 5f)
+                        offset += pan
+                    }
+                },
+            contentAlignment = Alignment.Center,
         ) {
-            if (svgCode.isBlank()) {
-                Text(
-                    text = "Enter SVG code to preview",
+            when {
+                failed -> Text(
+                    "This drawing can't be shown. Check the code.",
+                    Modifier.padding(24.dp),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            } else {
-                // Checkerboard-like background for transparency
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xFFE8E8E8))
-                        .clipToBounds()
-                        .pointerInput(Unit) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                scale = (scale * zoom).coerceIn(0.25f, 5f)
-                                offset = Offset(
-                                    x = offset.x + pan.x,
-                                    y = offset.y + pan.y
-                                )
-                            }
+                drawing.isNotEmpty() -> {
+                    val request = remember(drawing) {
+                        ImageRequest.Builder(context).data(drawing.toByteArray()).decoderFactory(SvgDecoder.Factory()).build()
+                    }
+                    AsyncImage(
+                        request,
+                        "Drawing",
+                        Modifier.fillMaxSize().padding(12.dp).graphicsLayer {
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = offset.x
+                            translationY = offset.y
                         },
-                    contentAlignment = Alignment.Center
-                ) {
-                    val svgBytes = svgCode.toByteArray(Charsets.UTF_8)
-                    val painter = rememberAsyncImagePainter(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(svgBytes)
-                            .decoderFactory(SvgDecoder.Factory())
-                            .size(Size.ORIGINAL)
-                            .build(),
-                        onError = { onError() }
+                        onError = { failed = true },
+                        contentScale = ContentScale.Fit,
                     )
-
-                    Image(
-                        painter = painter,
-                        contentDescription = "SVG Preview",
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer(
-                                scaleX = scale,
-                                scaleY = scale,
-                                translationX = offset.x,
-                                translationY = offset.y
-                            ),
-                        contentScale = ContentScale.Fit
-                    )
-
-                    if (hasError) {
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(8.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = "Invalid SVG - check your code",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
-
-                    // Reset zoom button
-                    if (scale != 1f || offset != Offset.Zero) {
-                        FilledTonalIconButton(
-                            onClick = {
-                                scale = 1f
-                                offset = Offset.Zero
-                            },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(4.dp)
-                                .size(32.dp)
-                        ) {
-                            Icon(
-                                Icons.Filled.CenterFocusWeak,
-                                contentDescription = "Reset zoom",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
                 }
+            }
+            if (zoom != 1f || offset != Offset.Zero) {
+                FilledTonalIconButton(
+                    onClick = {
+                        zoom = 1f
+                        offset = Offset.Zero
+                    },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp),
+                ) { Icon(Icons.Filled.CenterFocusWeak, "Reset the zoom") }
             }
         }
     }
 }
 
 @Composable
-private fun SvgAttributeEditorDialog(
-    svgCode: String,
-    onSvgCodeChange: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val viewBoxRegex = Regex("""viewBox\s*=\s*"([^"]*?)"""")
-    val widthRegex = Regex("""<svg[^>]*?\swidth\s*=\s*"([^"]*?)"""")
-    val heightRegex = Regex("""<svg[^>]*?\sheight\s*=\s*"([^"]*?)"""")
+private fun SvgSizeDialog(code: String, onApply: (String) -> Unit, onDismiss: () -> Unit) {
+    val box = remember { svgAttribute(code, "viewBox")?.trim()?.split(Regex("""[\s,]+""")).orEmpty() }
+    var width by rememberSaveable { mutableStateOf(svgAttribute(code, "width").orEmpty()) }
+    var height by rememberSaveable { mutableStateOf(svgAttribute(code, "height").orEmpty()) }
+    var left by rememberSaveable { mutableStateOf(box.getOrElse(0) { "" }) }
+    var top by rememberSaveable { mutableStateOf(box.getOrElse(1) { "" }) }
+    var boxWidth by rememberSaveable { mutableStateOf(box.getOrElse(2) { "" }) }
+    var boxHeight by rememberSaveable { mutableStateOf(box.getOrElse(3) { "" }) }
 
-    val currentViewBox = viewBoxRegex.find(svgCode)?.groupValues?.get(1) ?: "0 0 200 200"
-    val viewBoxParts = currentViewBox.split(Regex("\\s+"))
-    var vbX by remember { mutableStateOf(viewBoxParts.getOrElse(0) { "0" }) }
-    var vbY by remember { mutableStateOf(viewBoxParts.getOrElse(1) { "0" }) }
-    var vbW by remember { mutableStateOf(viewBoxParts.getOrElse(2) { "200" }) }
-    var vbH by remember { mutableStateOf(viewBoxParts.getOrElse(3) { "200" }) }
-
-    var svgWidth by remember { mutableStateOf(widthRegex.find(svgCode)?.groupValues?.get(1) ?: "200") }
-    var svgHeight by remember { mutableStateOf(heightRegex.find(svgCode)?.groupValues?.get(1) ?: "200") }
-
+    val numbers = listOf(left, top, boxWidth, boxHeight)
+    val isEmpty = numbers.all { it.isBlank() }
+    val isComplete = numbers.all { it.trim().toDoubleOrNull() != null } &&
+        numbers.drop(2).all { it.trim().toDouble() > 0 }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("SVG Attributes") },
+        title = { Text("Size and view box") },
         text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    "viewBox",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppTextField(
-                        value = vbX,
-                        onValueChange = { vbX = it },
-                        label = { Text("X") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                    AppTextField(
-                        value = vbY,
-                        onValueChange = { vbY = it },
-                        label = { Text("Y") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppTextField(
-                        value = vbW,
-                        onValueChange = { vbW = it },
-                        label = { Text("Width") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                    AppTextField(
-                        value = vbH,
-                        onValueChange = { vbH = it },
-                        label = { Text("Height") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                }
-
-                HorizontalDivider()
-
-                Text(
-                    "SVG Dimensions",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppTextField(
-                        value = svgWidth,
-                        onValueChange = { svgWidth = it },
-                        label = { Text("Width") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                    AppTextField(
-                        value = svgHeight,
-                        onValueChange = { svgHeight = it },
-                        label = { Text("Height") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                SizeRow("Width" to width, "Height" to height, onFirst = { width = it }, onSecond = { height = it })
+                Text("View box: the part of the drawing that is shown", style = MaterialTheme.typography.bodyMedium)
+                SizeRow("Left" to left, "Top" to top, onFirst = { left = it }, onSecond = { top = it })
+                SizeRow("Width" to boxWidth, "Height" to boxHeight, onFirst = { boxWidth = it }, onSecond = { boxHeight = it }, isLast = true)
+                if (!isEmpty && !isComplete) {
+                    Text(
+                        "Fill in all four with numbers, or leave all four empty.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                var updated = svgCode
-                val newViewBox = "$vbX $vbY $vbW $vbH"
-
-                // Update or add viewBox
-                updated = if (viewBoxRegex.containsMatchIn(updated)) {
-                    updated.replace(viewBoxRegex, "viewBox=\"$newViewBox\"")
-                } else {
-                    updated.replaceFirst("<svg", "<svg viewBox=\"$newViewBox\"")
-                }
-
-                // Update or add width
-                updated = if (widthRegex.containsMatchIn(updated)) {
-                    widthRegex.replace(updated) { match ->
-                        match.value.replaceFirst(match.groupValues[1], svgWidth)
-                    }
-                } else {
-                    updated.replaceFirst("<svg", "<svg width=\"$svgWidth\"")
-                }
-
-                // Update or add height
-                updated = if (heightRegex.containsMatchIn(updated)) {
-                    heightRegex.replace(updated) { match ->
-                        match.value.replaceFirst(match.groupValues[1], svgHeight)
-                    }
-                } else {
-                    updated.replaceFirst("<svg", "<svg height=\"$svgHeight\"")
-                }
-
-                onSvgCodeChange(updated)
-                onDismiss()
-            }) {
-                Text("Apply")
-            }
+            TextButton(
+                onClick = {
+                    var changed = withSvgAttribute(code, "width", width)
+                    changed = withSvgAttribute(changed, "height", height)
+                    onApply(withSvgAttribute(changed, "viewBox", numbers.joinToString(" ") { it.trim() }))
+                    onDismiss()
+                },
+                enabled = isEmpty || isComplete,
+            ) { Text("Apply") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
-/**
- * Inserts an SVG element snippet before the closing </svg> tag.
- */
-private fun insertSvgElement(svgCode: String, element: String): String {
-    val closingTagIndex = svgCode.lastIndexOf("</svg>")
-    return if (closingTagIndex >= 0) {
-        val before = svgCode.substring(0, closingTagIndex)
-        val after = svgCode.substring(closingTagIndex)
-        val indent = "  "
-        "${before.trimEnd()}\n$indent$element\n$after"
-    } else {
-        // No closing tag found; just append
-        "$svgCode\n$element"
+@Composable
+private fun SizeRow(
+    first: Pair<String, String>,
+    second: Pair<String, String>,
+    onFirst: (String) -> Unit,
+    onSecond: (String) -> Unit,
+    isLast: Boolean = false,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        listOf(first to onFirst, second to onSecond).forEachIndexed { index, (field, onChange) ->
+            AppTextField(
+                field.second,
+                onChange,
+                modifier = Modifier.weight(1f),
+                label = { Text(field.first) },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = if (isLast && index == 1) ImeAction.Done else ImeAction.Next,
+                ),
+                singleLine = true,
+            )
+        }
     }
 }
 
-/**
- * Simple SVG formatter: adds newlines after tags and indents nested elements.
- */
-private fun formatSvgCode(svgCode: String): String {
-    // First, collapse to a single line (remove existing formatting)
-    val collapsed = svgCode
-        .replace(Regex("\\s*\\n\\s*"), " ")
-        .replace(Regex(">\\s+<"), ">\n<")
-        .replace(Regex("/>\\s*"), "/>\n")
-
-    val lines = collapsed.split("\n").filter { it.isNotBlank() }
-    val result = StringBuilder()
-    var indent = 0
-
-    for (line in lines) {
-        val trimmed = line.trim()
-        if (trimmed.isEmpty()) continue
-
-        // Decrease indent for closing tags
-        if (trimmed.startsWith("</")) {
-            indent = (indent - 1).coerceAtLeast(0)
-        }
-
-        result.append("  ".repeat(indent))
-        result.appendLine(trimmed)
-
-        // Increase indent for opening tags (not self-closing, not closing)
-        if (trimmed.startsWith("<") &&
-            !trimmed.startsWith("</") &&
-            !trimmed.endsWith("/>") &&
-            !trimmed.contains("</")
-        ) {
-            indent++
-        }
-    }
-
-    return result.toString().trimEnd()
+private fun describeSvg(code: String): SvgReport? {
+    if (code.isBlank()) return null
+    val check = checkSvg(code)
+    val count = if (check.elements == 1) "1 element" else "${check.elements} elements"
+    val details = listOfNotNull(svgSizeText(code), count, formatBytes(code.toByteArray().size.toLong())).joinToString(" · ")
+    return SvgReport(code, check.brokenLine, details)
 }
 
-/**
- * Returns a short info string about the SVG: element count and estimated size.
- */
-private fun getSvgInfo(svgCode: String): String {
-    val elementCount = Regex("<[a-zA-Z][^/]*?>|<[a-zA-Z][^>]*?/>").findAll(svgCode).count()
-    val sizeBytes = svgCode.toByteArray(Charsets.UTF_8).size
-    val sizeStr = if (sizeBytes >= 1024) {
-        "%.1f KB".format(sizeBytes / 1024.0)
-    } else {
-        "$sizeBytes bytes"
-    }
-    return "Elements: $elementCount | Size: $sizeStr"
+/** Name and code of the file; the code is null when the file is something else or too long to edit. */
+private fun readSvg(context: Context, uri: Uri): Pair<String, String?> {
+    val resolver = context.contentResolver
+    val file = queryFile(resolver, uri)
+    if (file.size > LARGEST_FILE) return file.name to null
+    val text = resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+    return file.name to text?.takeIf { "<svg" in it && it.length <= LARGEST_FILE }
+}
+
+private fun writeSvg(context: Context, uri: Uri, code: String) {
+    val stream = context.contentResolver.openOutputStream(uri, "wt") ?: throw FileNotFoundException()
+    stream.bufferedWriter().use { it.write(code) }
 }

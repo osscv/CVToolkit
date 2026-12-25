@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.CardDefaults
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cv.toolkit.R
 import cv.toolkit.navigation.DataCountry
 import cv.toolkit.navigation.Tool
@@ -63,7 +65,7 @@ fun FlagIcon(country: DataCountry, size: Dp = 28.dp) {
 @Composable
 fun DataTab(country: DataCountry, onCountryChange: (DataCountry) -> Unit, onOpen: (Tool) -> Unit) {
     val resources = LocalResources.current
-    var topic by rememberSaveable(country) { mutableStateOf<String?>(null) }
+    var topic by rememberSaveable(country) { mutableStateOf<Int?>(null) }
     val catalogues = country.topics.filter { it.isCatalogue }.flatMap { it.tools }
     val topics = country.topics.filterNot { it.isCatalogue }
 
@@ -80,11 +82,11 @@ fun DataTab(country: DataCountry, onCountryChange: (DataCountry) -> Unit, onOpen
         if (topics.size > 1) {
             Spacer(Modifier.height(14.dp))
             ChipSelector(
-                options = listOf<String?>(null) + topics.map { it.label },
+                options = listOf<Int?>(null) + topics.map { it.label },
                 selected = topic,
                 onSelect = { topic = it },
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                label = { it ?: resources.getString(R.string.category_all) },
+                label = { resources.getString(it ?: R.string.category_all) },
             )
         }
         LazyColumn(
@@ -101,7 +103,7 @@ fun DataTab(country: DataCountry, onCountryChange: (DataCountry) -> Unit, onOpen
                 }
             }
             topics.filter { topic == null || it.label == topic }.forEach { group ->
-                toolGroup(group.label, group.label, group.tools, onOpen)
+                toolGroup("topic-${group.label}", resources.getString(group.label), group.tools, onOpen)
             }
             item(key = "source") {
                 Text(
@@ -141,6 +143,7 @@ private fun CountryTile(country: DataCountry, selected: Boolean, onClick: () -> 
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(10.sp, MaterialTheme.typography.titleSmall.fontSize, 0.5.sp),
             )
         }
     }

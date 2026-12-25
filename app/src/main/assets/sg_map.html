@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Singapore live map</title>
+<link rel="stylesheet" href="leaflet.css">
+<script src="leaflet.js"></script>
+<style>
+  :root { --surface: #fff; --ink: #1b1b1f; --page: #e8e8ee; --inset: 0px; }
+  .dark { --surface: #1c1b20; --ink: #ececf1; --page: #101014; }
+  html, body, #map { height: 100%; margin: 0; background: var(--page); }
+  body { font: 400 13px/1.4 system-ui, sans-serif; -webkit-tap-highlight-color: transparent; user-select: none; }
+  /* A calm base map, so the points stand out. Dark tiles are the same map with lightness flipped. */
+  .leaflet-tile-pane { filter: saturate(.5) brightness(1.04); }
+  .dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) saturate(.35) brightness(1.15) contrast(.82); }
+  /* The app lays a card over the bottom of the map; the credit stays above it. */
+  .leaflet-bottom { bottom: var(--inset); }
+  .leaflet-container .leaflet-control-attribution { background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--ink); font: 400 10px/1.5 system-ui, sans-serif; }
+  .leaflet-control-attribution a { color: inherit; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface); color: var(--ink); }
+  .leaflet-popup-content { white-space: pre-line; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>
+'use strict';
+const SINGAPORE = [[1.205, 103.61], [1.475, 104.03]];
+const map = L.map('map', { zoomControl: false, minZoom: 8, zoomSnap: .5, renderer: L.canvas({ tolerance: 14, padding: .3 }) });
+map.attributionControl.setPrefix(false);
+map.fitBounds(SINGAPORE);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+
+const layer = L.layerGroup().addTo(map);
+let points = [], colors = ['#1d64d8'], radius = 4, inset = 0;
+
+/** Popup text is set as text, so nothing from the feed is read as HTML. */
+function popup(text) {
+  const box = document.createElement('div');
+  box.textContent = text;
+  return box;
+}
+
+function draw() {
+  layer.clearLayers();
+  for (const point of points) {
+    const dot = L.circleMarker([point.y, point.x], {
+      radius, weight: radius > 5 ? 2 : .5, color: '#fff', fillColor: colors[point.kind], fillOpacity: 1, interactive: Boolean(point.text)
+    });
+    if (point.text) dot.bindPopup(() => popup(point.text), { closeButton: false });
+    dot.addTo(layer);
+  }
+}
+
+function setTheme(dark, palette) {
+  document.documentElement.classList.toggle('dark', dark);
+  colors = palette;
+  draw();
+}
+
+function setPoints(list, size) { points = list; radius = size; draw(); }
+
+function setInset(bottom) {
+  inset = bottom;
+  document.documentElement.style.setProperty('--inset', bottom + 'px');
+}
+
+function fit(bounds) {
+  map.fitBounds(bounds, { paddingTopLeft: [24, 24], paddingBottomRight: [24, 24 + inset], maxZoom: 14 });
+}
+
+/** All of Singapore, and every point when some lie outside it. */
+function showAll() {
+  const bounds = L.latLngBounds(SINGAPORE);
+  points.forEach(point => bounds.extend([point.y, point.x]));
+  fit(bounds);
+}
+
+/** About one region of the island, given its centre. */
+function showArea(y, x) { fit([[y - .06, x - .07], [y + .06, x + .07]]); }
+
+function openPoint(y, x) {
+  map.setView([y, x], 12);
+  const point = points.find(item => item.y === y && item.x === x);
+  if (point && point.text) L.popup({ closeButton: false }).setLatLng([y, x]).setContent(popup(point.text)).openOn(map);
+}
+</script>
+</body>
+</html>

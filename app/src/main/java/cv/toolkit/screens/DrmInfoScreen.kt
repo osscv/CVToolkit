@@ -1,357 +1,158 @@
 package cv.toolkit.screens
 
-import android.media.MediaCodecList
-import android.media.MediaDrm
-import android.media.MediaFormat
-import android.os.Build
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import java.util.UUID
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
+import cv.toolkit.device.Decoder
+import cv.toolkit.device.DrmSystem
+import cv.toolkit.device.FactGroup
+import cv.toolkit.device.FormatSupport
+import cv.toolkit.device.MediaSupport
+import cv.toolkit.device.readMediaSupport
+import cv.toolkit.device.subtitleFormats
+import cv.toolkit.device.videoFormatName
+import cv.toolkit.ui.components.LoadingState
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.SearchField
+import cv.toolkit.ui.components.StatusBadge
+import cv.toolkit.ui.theme.MonoText
+import cv.toolkit.ui.theme.extendedColors
+import cv.toolkit.ui.theme.findActivity
 
-data class DrmInfo(val name: String, val vendor: String, val version: String, val securityLevel: String, val properties: Map<String, String>)
-data class CodecInfo(val name: String, val type: String, val isHardware: Boolean, val maxResolution: String)
+private enum class MediaTab(val label: String) { VIDEO("Video"), AUDIO("Audio"), SUBTITLES("Subtitles") }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DrmInfoScreen(navController: NavController) {
     val context = LocalContext.current
-    val activity = context as? android.app.Activity
-    val drmInfoList = remember { getDrmInfoList() }
-    val codecList = remember { getCodecList() }
+    LaunchedEffect(Unit) { context.findActivity()?.let(AdMobManager::trackDrmCodesUsage) }
+    val support by rememberReading { readMediaSupport() }
+    var tab by rememberSaveable { mutableStateOf(MediaTab.VIDEO) }
+    var query by rememberSaveable { mutableStateOf("") }
 
-    // Track usage for interstitial ad (every 2 views)
-    LaunchedEffect(Unit) {
-        activity?.let { AdMobManager.trackDrmCodesUsage(it) }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.drm_info_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                    }
-                }
+    ListPage(
+        title = stringResource(R.string.drm_info_title),
+        onBack = { navController.popBackStack() },
+        actions = { ShareResultAction(support != null) { support?.let(::mediaReport).orEmpty() } },
+    ) {
+        val media = support
+        if (media == null) {
+            item(key = "loading") { LoadingState(message = "Checking formats") }
+            return@ListPage
+        }
+        section("verdict") { StreamingVerdict(media.widevineLevel, media.drmSystems) }
+        for (system in media.drmSystems) section("drm-${system.name}") { InfoRowsCard(system.name, drmRows(system)) }
+        section("tabs") { PillTabs(MediaTab.entries, tab, { tab = it }, Modifier.fillMaxWidth(), label = { it.label }) }
+        when (tab) {
+            MediaTab.VIDEO -> decoderList("Video decoders", media.decoders.filter { it.isVideo }, query) { query = it }
+            MediaTab.AUDIO -> {
+                formatList("Audio formats", media.audioFormats, "Supported", "Not supported")
+                decoderList("Audio decoders", media.decoders.filter { it.isAudio }, query) { query = it }
+            }
+            MediaTab.SUBTITLES -> formatList(
+                "Subtitle formats", subtitleFormats, "Built in", "Needs an app",
+                "What Android's own player shows. Video players can add formats of their own.",
             )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-            LazyColumn(
-                modifier = Modifier.weight(1f).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item { Text("DRM Systems", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                items(drmInfoList) { drm ->
-                    DrmCard(drm)
-                }
-                item { Spacer(Modifier.height(8.dp)) }
-                item { Text("Video Decoders", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                items(codecList.filter { it.type.startsWith("video") }) { codec ->
-                    CodecCard(codec)
-                }
-                item { Spacer(Modifier.height(8.dp)) }
-                item { Text("Audio Decoders", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                items(codecList.filter { it.type.startsWith("audio") }) { codec ->
-                    CodecCard(codec)
-                }
-                item { Spacer(Modifier.height(8.dp)) }
-                item { Text("Audio Capabilities", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                item { AudioCapabilitiesCard() }
-                item { Spacer(Modifier.height(8.dp)) }
-                item { Text("Subtitle Formats", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                item { SubtitleFormatsCard() }
-            }
         }
     }
 }
 
 @Composable
-private fun DrmCard(drm: DrmInfo) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(drm.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            DrmProperty("Vendor", drm.vendor)
-            DrmProperty("Version", drm.version)
-            DrmProperty("Security Level", drm.securityLevel)
-            if (drm.properties.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-                drm.properties.forEach { (key, value) ->
-                    DrmProperty(key, value)
-                }
-            }
-        }
+private fun StreamingVerdict(level: String?, systems: List<DrmSystem>) = when (level) {
+    "L1" -> VerdictCard(CheckLevel.GOOD, "Ready for HD streaming", "Widevine L1 decodes protected video in hardware, which services ask for in HD and 4K.")
+    "L2" -> VerdictCard(CheckLevel.WARNING, "Partly protected video", "Widevine L2 only protects the keys in hardware, so most services stay at standard quality.")
+    "L3" -> VerdictCard(CheckLevel.WARNING, "Standard quality streaming", "Widevine L3 runs in software, so most services stop at 480p on this phone.")
+    else -> if (systems.isEmpty()) {
+        VerdictCard(CheckLevel.BAD, "No copy protection found", "Streaming services that protect their films won't play on this phone.")
+    } else {
+        VerdictCard(CheckLevel.INFO, "Security level unknown", "The phone doesn't say how well it protects streamed video.")
     }
 }
+
+private fun drmRows(system: DrmSystem): List<Pair<String, String?>> = listOf(
+    "Vendor" to system.vendor,
+    "Version" to system.version,
+    "Security level" to when (system.securityLevel) {
+        "L1" -> "L1, hardware"
+        "L2" -> "L2, hardware keys"
+        "L3" -> "L3, software"
+        else -> system.securityLevel
+    },
+) + system.properties
+
+private fun LazyListScope.decoderList(title: String, decoders: List<Decoder>, query: String, onQuery: (String) -> Unit) = cardRows(
+    key = title,
+    rows = decoders.distinctBy { it.name to it.type }.let { all -> if (decoders.size > SEARCH_FROM) all.filter { it.matches(query.trim()) } else all },
+    rowKey = { "${it.name} ${it.type}" },
+    header = {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        HintText(if (decoders.isEmpty()) "The phone doesn't list any." else "${decoders.count { it.isHardware }} of ${decoders.size} run in hardware, which saves battery.")
+        if (decoders.size > SEARCH_FROM) SearchField(query, onQuery, "Search by format or name", Modifier.fillMaxWidth())
+    },
+) { DecoderRow(it) }
+
+/** Longer lists get a search field. */
+private const val SEARCH_FROM = 15
+
+private fun Decoder.matches(query: String) = name.contains(query, ignoreCase = true) || formatLabel(this).contains(query, ignoreCase = true)
+
+private fun formatLabel(decoder: Decoder) = if (decoder.isVideo) videoFormatName(decoder.type) else decoder.type.substringAfter('/')
 
 @Composable
-private fun DrmProperty(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.4f))
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.6f))
+private fun DecoderRow(decoder: Decoder) {
+    HostRow {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(formatLabel(decoder), style = MaterialTheme.typography.titleSmall)
+            Text(decoder.name, style = MonoText.Label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val details = listOfNotNull(decoder.maxSize?.let { "Up to $it" }, "Protected video".takeIf { decoder.isSecure })
+            if (details.isNotEmpty()) HintText(details.joinToString(" · "))
+        }
+        Spacer(Modifier.width(8.dp))
+        StatusBadge(if (decoder.isHardware) "Hardware" else "Software", if (decoder.isHardware) extendedColors.success else extendedColors.info)
     }
 }
 
-private fun getDrmInfoList(): List<DrmInfo> {
-    val drmList = mutableListOf<DrmInfo>()
-
-    // Widevine
-    try {
-        val widevineUUID = UUID(-0x121074568629b532L, -0x5c37d8232ae2de13L)
-        if (MediaDrm.isCryptoSchemeSupported(widevineUUID)) {
-            val drm = MediaDrm(widevineUUID)
-            val props = mutableMapOf<String, String>()
-            listOf("systemId", "algorithms", "hdcpLevel", "maxHdcpLevel", "maxNumberOfSessions", "numberOfOpenSessions").forEach {
-                try { props[it] = drm.getPropertyString(it) } catch (_: Exception) {}
-            }
-            drmList.add(DrmInfo(
-                name = "Widevine",
-                vendor = drm.getPropertyString(MediaDrm.PROPERTY_VENDOR),
-                version = drm.getPropertyString(MediaDrm.PROPERTY_VERSION),
-                securityLevel = getWidevineSecurityLevel(drm),
-                properties = props
-            ))
-            drm.close()
+private fun LazyListScope.formatList(title: String, formats: List<FormatSupport>, yes: String, no: String, note: String? = null) = cardRows(
+    key = title,
+    rows = formats,
+    rowKey = { it.name },
+    header = {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        HintText(note ?: "${formats.count { it.isSupported }} of ${formats.size} play on this phone.")
+    },
+) { format ->
+    HostRow {
+        Column(Modifier.weight(1f)) {
+            Text(format.name, style = MaterialTheme.typography.titleSmall)
+            Text(format.type, style = MonoText.Label, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    } catch (_: Exception) {}
-
-    // PlayReady
-    try {
-        val playReadyUUID = UUID(-0x65fb0f8667bfbd7aL, -0x546d19a41f77a06bL)
-        if (MediaDrm.isCryptoSchemeSupported(playReadyUUID)) {
-            val drm = MediaDrm(playReadyUUID)
-            drmList.add(DrmInfo(
-                name = "PlayReady",
-                vendor = drm.getPropertyString(MediaDrm.PROPERTY_VENDOR),
-                version = drm.getPropertyString(MediaDrm.PROPERTY_VERSION),
-                securityLevel = try { drm.getPropertyString("securityLevel") } catch (_: Exception) { "Unknown" },
-                properties = emptyMap()
-            ))
-            drm.close()
-        }
-    } catch (_: Exception) {}
-
-    // ClearKey
-    try {
-        val clearKeyUUID = UUID(-0x1d8e62a7567a4c37L, 0x781AB030AF78D30EL)
-        if (MediaDrm.isCryptoSchemeSupported(clearKeyUUID)) {
-            val drm = MediaDrm(clearKeyUUID)
-            drmList.add(DrmInfo(
-                name = "ClearKey",
-                vendor = drm.getPropertyString(MediaDrm.PROPERTY_VENDOR),
-                version = drm.getPropertyString(MediaDrm.PROPERTY_VERSION),
-                securityLevel = "Software",
-                properties = emptyMap()
-            ))
-            drm.close()
-        }
-    } catch (_: Exception) {}
-
-    return drmList
-}
-
-private fun getWidevineSecurityLevel(drm: MediaDrm): String {
-    return try {
-        val level = drm.getPropertyString("securityLevel")
-        when (level) {
-            "L1" -> "L1 (Hardware)"
-            "L2" -> "L2 (Hardware Decrypt)"
-            "L3" -> "L3 (Software)"
-            else -> level
-        }
-    } catch (_: Exception) { "Unknown" }
-}
-
-@Composable
-private fun CodecCard(codec: CodecInfo) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(codec.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                Text(codec.type, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (codec.maxResolution.isNotEmpty()) {
-                    Text("Max: ${codec.maxResolution}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = if (codec.isHardware) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Text(
-                    if (codec.isHardware) "HW" else "SW",
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
+        Spacer(Modifier.width(8.dp))
+        StatusBadge(if (format.isSupported) yes else no, if (format.isSupported) extendedColors.success else extendedColors.warning)
     }
 }
 
-private fun getCodecList(): List<CodecInfo> {
-    val codecList = mutableListOf<CodecInfo>()
-    val mcl = MediaCodecList(MediaCodecList.ALL_CODECS)
-
-    mcl.codecInfos.filter { !it.isEncoder }.forEach { info ->
-        info.supportedTypes.forEach { type ->
-            val isHardware = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.isHardwareAccelerated else !info.name.startsWith("OMX.google")
-            val maxRes = try {
-                val caps = info.getCapabilitiesForType(type)
-                val vc = caps.videoCapabilities
-                if (vc != null) "${vc.supportedWidths.upper}x${vc.supportedHeights.upper}" else ""
-            } catch (_: Exception) { "" }
-
-            codecList.add(CodecInfo(
-                name = info.name,
-                type = type,
-                isHardware = isHardware,
-                maxResolution = maxRes
-            ))
-        }
-    }
-    return codecList.sortedWith(compareBy({ !it.isHardware }, { it.type }, { it.name }))
-}
-
-@Composable
-private fun SubtitleFormatsCard() {
-    val subtitleFormats = listOf(
-        "WebVTT" to "text/vtt",
-        "SRT" to "application/x-subrip",
-        "SSA/ASS" to "text/x-ssa",
-        "TTML" to "application/ttml+xml",
-        "CEA-608" to "text/cea-608",
-        "CEA-708" to "text/cea-708",
-        "DVB" to "application/dvbsubs",
-        "PGS" to "application/pgs",
-        "TX3G" to "application/x-quicktime-tx3g"
-    )
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            subtitleFormats.forEach { (name, mime) ->
-                val supported = isSubtitleSupported(mime)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text(mime, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(
-                        if (supported) "✓" else "✗",
-                        color = if (supported) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AudioCapabilitiesCard() {
-    val audioFormats = listOf(
-        "AAC" to "audio/mp4a-latm",
-        "HE-AAC v1" to "audio/mp4a-latm",
-        "HE-AAC v2" to "audio/mp4a-latm",
-        "xHE-AAC" to "audio/mp4a-latm",
-        "MP3" to "audio/mpeg",
-        "Opus" to "audio/opus",
-        "Vorbis" to "audio/vorbis",
-        "FLAC" to "audio/flac",
-        "ALAC" to "audio/alac",
-        "AC3 (Dolby Digital)" to "audio/ac3",
-        "E-AC3 (Dolby Digital+)" to "audio/eac3",
-        "Dolby AC4" to "audio/ac4",
-        "Dolby Atmos (E-AC3 JOC)" to "audio/eac3-joc",
-        "Dolby TrueHD" to "audio/true-hd",
-        "DTS" to "audio/vnd.dts",
-        "DTS-HD" to "audio/vnd.dts.hd",
-        "DTS:X" to "audio/vnd.dts.uhd",
-        "Audio Vivid" to "audio/av3a",
-        "MPEG-H 3D Audio" to "audio/mhm1",
-        "AMR-NB" to "audio/3gpp",
-        "AMR-WB" to "audio/amr-wb",
-        "PCM" to "audio/raw",
-        "GSM" to "audio/gsm",
-        "MIDI" to "audio/midi"
-    )
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            audioFormats.forEach { (name, mime) ->
-                val supported = isAudioSupported(mime)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text(mime, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(
-                        if (supported) "✓" else "✗",
-                        color = if (supported) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun isAudioSupported(mimeType: String): Boolean {
-    return try {
-        val mcl = MediaCodecList(MediaCodecList.ALL_CODECS)
-        mcl.codecInfos.any { info ->
-            !info.isEncoder && info.supportedTypes.any { it.equals(mimeType, ignoreCase = true) }
-        }
-    } catch (_: Exception) { false }
-}
-
-private fun isSubtitleSupported(mimeType: String): Boolean {
-    // Text-based subtitles are handled by media players (ExoPlayer/MediaPlayer), not MediaCodec
-    val supportedFormats = setOf(
-        "text/vtt",
-        "application/x-subrip",
-        "text/x-ssa",
-        "application/ttml+xml",
-        "text/cea-608",
-        "text/cea-708",
-        "application/dvbsubs",
-        "application/pgs",
-        "application/x-quicktime-tx3g"
-    )
-    return supportedFormats.contains(mimeType)
-}
+private fun mediaReport(media: MediaSupport): String = factsReport(
+    "Video and audio support",
+    media.drmSystems.map { FactGroup(it.name, drmRows(it)) } + listOf(
+        FactGroup("Decoders", media.decoders.map { it.name to listOfNotNull(it.type, if (it.isHardware) "hardware" else "software", it.maxSize).joinToString(", ") }),
+        FactGroup("Audio formats", media.audioFormats.map { it.name to if (it.isSupported) "Supported" else "Not supported" }),
+        FactGroup("Subtitle formats", subtitleFormats.map { it.name to if (it.isSupported) "Built in" else "Needs an app" }),
+    ),
+)

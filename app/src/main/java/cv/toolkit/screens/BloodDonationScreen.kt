@@ -1,353 +1,170 @@
 package cv.toolkit.screens
 
-import cv.toolkit.ui.components.ChartPoint
-import cv.toolkit.ui.components.ChartLine
-import cv.toolkit.ui.components.SimpleLineChart
-import cv.toolkit.ui.components.SimpleBarChart
-import cv.toolkit.ui.components.StatCard
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.text.NumberFormat
-import java.util.Locale
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import cv.toolkit.R
+import cv.toolkit.data.Dated
+import cv.toolkit.data.OpenData
+import cv.toolkit.data.dayLabel
+import cv.toolkit.data.daysBefore
+import cv.toolkit.data.malaysiaDataset
+import cv.toolkit.data.monthLabel
+import cv.toolkit.data.monthsBefore
+import cv.toolkit.data.shortFigure
+import cv.toolkit.data.weekdayName
+import cv.toolkit.data.wholeNumber
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.DonutChart
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.RiseIs
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SimpleBarChart
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.percentChange
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.extendedColors
 
-// --- Data model ---
-
-private data class BloodDonationRecord(
-    @SerializedName("date") val date: String?,
-    @SerializedName("donations") val donations: Long?,
-    @SerializedName("blood_type") val bloodType: String?
+/** Donations of one blood group on one day; group "all" is that day's total. */
+internal data class DonationRow(
+    val date: String?,
+    @SerializedName("blood_type") val group: String?,
+    val donations: Double?,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun BloodDonationScreen(navController: NavController) {
-    val scope = rememberCoroutineScope()
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
-
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var records by remember { mutableStateOf<List<BloodDonationRecord>>(emptyList()) }
-
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
-    val gson = remember { Gson() }
-
-    fun fetchData() {
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            try {
-                records = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url("https://api.data.gov.my/data-catalogue?id=blood_donations&sort=-date&limit=365")
-                        .build()
-                    val response = client.newCall(request).execute()
-                    val body = response.body.string()
-                    val type = object : TypeToken<List<BloodDonationRecord>>() {}.type
-                    val all: List<BloodDonationRecord> = gson.fromJson(body, type)
-                    all.filter { it.bloodType == "all" }
-                }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to fetch data"
-            } finally {
-                isLoading = false
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) { fetchData() }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("MY Blood Donations") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        },
-        bottomBar = {
-        }
-    ) { padding ->
-        when {
-            isLoading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-
-            errorMessage != null -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            errorMessage ?: "Unknown error",
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        AppButton(onClick = { fetchData() }) {
-                            Text("Retry")
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                val validRecords = remember(records) {
-                    records.filter { it.date != null && it.donations != null }
-                        .sortedByDescending { it.date }
-                }
-
-                val latestRecord = validRecords.firstOrNull()
-                val avg7 = remember(validRecords) {
-                    validRecords.take(7).mapNotNull { it.donations }.let { list ->
-                        if (list.isNotEmpty()) list.average().toLong() else 0L
-                    }
-                }
-                val avg30 = remember(validRecords) {
-                    validRecords.take(30).mapNotNull { it.donations }.let { list ->
-                        if (list.isNotEmpty()) list.average().toLong() else 0L
-                    }
-                }
-                val totalDonations = remember(validRecords) {
-                    validRecords.sumOf { it.donations ?: 0L }
-                }
-
-                // Line chart: last 90 days, oldest first
-                val chartLines = remember(validRecords) {
-                    val last90 = validRecords.take(90).reversed()
-                    listOf(
-                        ChartLine(
-                            label = "Daily Donations",
-                            points = last90.map { r ->
-                                val dateStr = r.date ?: ""
-                                val label = if (dateStr.length >= 10)
-                                    dateStr.substring(5) // MM-DD
-                                else dateStr
-                                ChartPoint(label = label, value = (r.donations ?: 0L).toFloat())
-                            },
-                            color = Color(0xFFE53935)
-                        )
-                    )
-                }
-
-                // Monthly aggregation bar chart
-                val monthlyBarData = remember(validRecords) {
-                    validRecords
-                        .groupBy { (it.date ?: "").take(7) } // YYYY-MM
-                        .filter { it.key.length == 7 }
-                        .map { (month, recs) ->
-                            ChartPoint(
-                                label = month,
-                                value = recs.sumOf { it.donations ?: 0L }.toFloat()
-                            )
-                        }
-                        .sortedBy { it.label }
-                }
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Summary card
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    "Donation Summary",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    StatCard(
-                                        label = "Latest",
-                                        value = latestRecord?.donations?.let { numberFormat.format(it) } ?: "\u2014",
-                                        modifier = Modifier.weight(1f),
-                                        subtitle = latestRecord?.date ?: "",
-                                        valueColor = Color(0xFFE53935)
-                                    )
-                                    StatCard(
-                                        label = "7-Day Avg",
-                                        value = numberFormat.format(avg7),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    StatCard(
-                                        label = "30-Day Avg",
-                                        value = numberFormat.format(avg30),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    StatCard(
-                                        label = "Total (365d)",
-                                        value = numberFormat.format(totalDonations),
-                                        modifier = Modifier.weight(1f),
-                                        valueColor = Color(0xFF1B5E20)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Line chart
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Daily Donation Trend (Last 90 Days)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                SimpleLineChart(
-                                    lines = chartLines,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    yAxisLabel = "Donations"
-                                )
-                            }
-                        }
-                    }
-
-                    // Monthly bar chart
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Monthly Total Donations",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                SimpleBarChart(
-                                    data = monthlyBarData,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    barColor = Color(0xFFE53935),
-                                    maxBars = 12,
-                                    yAxisLabel = "Donations"
-                                )
-                            }
-                        }
-                    }
-
-                    // Recent records header
-                    item {
-                        Text(
-                            "Recent Records",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    // Recent records list
-                    items(validRecords) { record ->
-                        DonationRecordCard(
-                            record = record,
-                            numberFormat = numberFormat
-                        )
-                    }
-                }
-            }
-        }
-    }
+private enum class BloodGroup(val label: String, val code: String) {
+    ALL("All groups", "all"),
+    O("O", "o"),
+    A("A", "a"),
+    B("B", "b"),
+    AB("AB", "ab"),
 }
 
-@Composable
-private fun DonationRecordCard(
-    record: BloodDonationRecord,
-    numberFormat: NumberFormat
-) {
-    val donations = record.donations ?: 0L
-    val donationColor = when {
-        donations > 1000 -> Color(0xFF4CAF50)
-        donations > 500 -> Color(0xFFFFC107)
-        else -> Color(0xFFF44336)
-    }
+// Two years and ten days, five rows a day: enough to compare the last twelve months with the twelve before.
+private const val ROWS = 5 * 741
 
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                record.date ?: "\u2014",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+internal fun donationsOf(rows: List<DonationRow>, group: String): List<Dated> = rows
+    .mapNotNull { row -> if (row.group == group && row.date != null && row.donations != null) Dated(row.date, row.donations) else null }
+    .sortedBy { it.date }
+
+/** Those after [from] and up to [to], both ISO days. */
+internal fun List<Dated>.between(from: String, to: String): List<Dated> = filter { it.date > from && it.date <= to }
+
+/** Totals of the months that are complete: a month still running, or cut off at the start, would look like a slump. */
+internal fun fullMonths(days: List<Dated>): List<Dated> = days
+    .groupBy { it.date.take(7) }
+    .toSortedMap()
+    .filter { (month, same) ->
+        val nextMonth = monthsBefore("$month-01", -1)
+        same.any { it.date == "$month-01" } && same.any { it.date == daysBefore(nextMonth, 1) }
+    }
+    .map { (month, same) -> Dated("$month-01", same.sumOf { it.value }) }
+
+private fun List<Dated>.averageOrNull(): Double? = if (isEmpty()) null else map { it.value }.average()
+
+@Composable
+fun BloodDonationScreen(navController: NavController) {
+    val loader = rememberLoader { refresh ->
+        val rows: List<DonationRow> = OpenData.json(
+            malaysiaDataset("blood_donations", limit = ROWS),
+            object : TypeToken<List<DonationRow>>() {}.type,
+            refresh,
+        )
+        BloodGroup.entries.associate { it.code to donationsOf(rows, it.code) }.also {
+            if (it["all"].isNullOrEmpty()) throw IllegalStateException("No donations were published. Try again later.")
+        }
+    }
+    var group by rememberSaveable { mutableStateOf(BloodGroup.ALL) }
+    val days = remember(loader.data, group) { loader.data?.get(group.code).orEmpty() }
+
+    DataPage(
+        title = stringResource(R.string.blood_donation_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "National Blood Centre, via data.gov.my. Covers the 22 main collection centres, about 80% of donations in Malaysia.",
+        filters = { ChipSelector(BloodGroup.entries, group, { group = it }) { it.label } },
+    ) { byGroup ->
+        val latest = days.lastOrNull() ?: return@DataPage
+        val end = latest.date
+        val yearAgo = monthsBefore(end, 12)
+
+        item(key = "hero") {
+            val recent = days.between(daysBefore(end, 30), end).averageOrNull()
+            val before = days.between(daysBefore(yearAgo, 30), yearAgo).averageOrNull()
+            HeroStat(
+                label = "Donations a day, average of the last 30 days",
+                value = wholeNumber(recent),
+                period = "To ${dayLabel(end)}",
+                change = percentChange(before, recent),
+                changeNote = "since a year earlier",
+                rise = RiseIs.GOOD,
+                history = days.takeLast(364).chunked(7).map { week -> week.map { it.value }.average().toFloat() },
             )
-            Text(
-                numberFormat.format(donations),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Bold,
-                color = donationColor
+        }
+        item(key = "tiles") {
+            val year = days.between(yearAgo, end)
+            val yearBefore = days.between(monthsBefore(end, 24), yearAgo).takeIf { it.size >= 360 }
+            val busiest = year.maxBy { it.value }
+            StatGrid(
+                listOf(
+                    Stat("Latest day", wholeNumber(latest.value), note = "${weekdayName(end)}, ${dayLabel(end)}"),
+                    Stat("Last 7 days", wholeNumber(days.between(daysBefore(end, 7), end).averageOrNull()), note = "a day on average"),
+                    Stat(
+                        "Last 12 months", shortFigure(year.sumOf { it.value }), note = yearBefore?.let { "since the 12 months before" },
+                        change = percentChange(yearBefore?.sumOf { it.value }, year.sumOf { it.value }), rise = RiseIs.GOOD,
+                    ),
+                    Stat("Busiest day in 12 months", wholeNumber(busiest.value), note = "${weekdayName(busiest.date)}, ${dayLabel(busiest.date)}"),
+                ),
+            )
+        }
+        if (group == BloodGroup.ALL) {
+            item(key = "groups") {
+                SectionCard(title = "Blood groups, last 12 months") {
+                    DonutChart(
+                        BloodGroup.entries.filter { it != BloodGroup.ALL }.map { each ->
+                            val count = byGroup[each.code].orEmpty().between(yearAgo, end).sumOf { it.value }
+                            ChartPoint("Group ${each.label}", count.toFloat())
+                        },
+                        centerLabel = "donations",
+                    )
+                }
+            }
+        }
+        item(key = "days") {
+            RangeChartCard(
+                title = "Donations by day",
+                series = listOf(RangeSeries(group.label, extendedColors.chart[0], days)),
+                ranges = listOf(HistoryRange.ONE_MONTH, HistoryRange.THREE_MONTHS, HistoryRange.ONE_YEAR),
+                initial = HistoryRange.THREE_MONTHS,
+                dateLabel = ::dayLabel,
+                valueFormat = { wholeNumber(it) },
+            )
+        }
+        item(key = "months") {
+            SectionCard(title = "Donations by month") {
+                SimpleBarChart(
+                    fullMonths(days).takeLast(12).map { ChartPoint(monthLabel(it.date), it.value.toFloat()) },
+                    valueFormat = { wholeNumber(it) },
+                )
+            }
+        }
+        item(key = "table") {
+            DataTable(
+                title = "By day",
+                columns = listOf("Day", "Donations"),
+                rows = days.takeLast(365).asReversed().map { DataRow(dayLabel(it.date), listOf(wholeNumber(it.value)), note = weekdayName(it.date)) },
             )
         }
     }

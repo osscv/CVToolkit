@@ -33,7 +33,7 @@
     <string name="ssl_checker_title">Ki\u1EC3m tra SSL/TLS</string>
     <string name="ssl_checker_desc">Chi ti\u1EBFt ch\u1EE9ng ch\u1EC9 &amp; chu\u1ED7i</string>
     <string name="cdn_latency_title">\u0110\u1ED9 tr\u1EC5 Cloud &amp; CDN</string>
-    <string name="cdn_latency_desc">14 nh\u00E0 cung c\u1EA5p, 311+ v\u00F9ng</string>
+    <string name="cdn_latency_desc">14 nh\u00E0 cung c\u1EA5p, 310 v\u00F9ng</string>
 
     <!-- Utility Tools -->
     <string name="ip_calc_title">M\u00E1y t\u00EDnh IP</string>
@@ -163,15 +163,11 @@
     <string name="system_default">M\u1EB7c \u0111\u1ECBnh h\u1EC7 th\u1ED1ng</string>
 
     <!-- IP Lookup -->
-    <string name="lookup_my_ip">Tra c\u1EE9u IP c\u1EE7a t\u00F4i</string>
     <string name="lookup_custom_ip">Tra c\u1EE9u IP t\u00F9y ch\u1EC9nh</string>
-    <string name="enter_ip_address">Nh\u1EADp \u0111\u1ECBa ch\u1EC9 IP</string>
     <string name="lookup">Tra c\u1EE9u</string>
     <string name="loading">\u0110ang t\u1EA3i\u2026</string>
     <string name="error_occurred">\u0110\u00E3 x\u1EA3y ra l\u1ED7i</string>
     <string name="back">Quay l\u1EA1i</string>
-    <string name="coming_soon">S\u1EAFp ra m\u1EAFt</string>
-    <string name="feature_in_development">T\u00EDnh n\u0103ng n\u00E0y \u0111ang \u0111\u01B0\u1EE3c ph\u00E1t tri\u1EC3n</string>
 
     <!-- Text & Productivity -->
     <string name="pomodoro_timer_title">Đồng hồ Pomodoro</string>
@@ -271,4 +267,13 @@
     <string name="terms_of_use">Điều khoản sử dụng</string>
     <string name="disclaimer">Tuyên bố miễn trừ</string>
     <string name="sources_licences">Nguồn dữ liệu &amp; giấy phép</string>
+    <string name="topic_population">Dân số &amp; xã hội</string>
+    <string name="topic_economy">Kinh tế &amp; tài chính</string>
+    <string name="topic_transport">Giao thông</string>
+    <string name="topic_health">Sức khỏe</string>
+    <string name="topic_environment">Môi trường &amp; năng lượng</string>
+    <string name="topic_safety">An toàn</string>
+    <string name="topic_weather">Thời tiết &amp; môi trường</string>
+    <string name="topic_ip">Sở hữu trí tuệ</string>
+    <string name="topic_catalogues">Danh mục dữ liệu</string>
 </resources>

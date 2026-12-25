@@ -1,5 +1,9 @@
 package cv.toolkit
 
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -9,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.children
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import cv.toolkit.screens.TransitPage
@@ -19,10 +24,14 @@ import cv.toolkit.transit.TransitNetwork
 import cv.toolkit.transit.TransitTracker
 import cv.toolkit.transit.parseVehicles
 import cv.toolkit.ui.theme.CVToolkitTheme
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** The live map's lists and panels, with answers recorded from data.gov.my. */
@@ -97,5 +106,27 @@ class TransitScreenTest {
         settle()
         rule.onNodeWithText("myBAS Johor Bahru").assertIsDisplayed()
         save("dark/transit_areas")
+    }
+
+    private fun map(view: View = rule.activity.window.decorView): WebView? =
+        view as? WebView ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::map)
+
+    @Test
+    fun theMapStartsAgainWhenAndroidEndsItsPage() {
+        rule.mainClock.autoAdvance = false
+        show()
+        rule.mainClock.advanceTimeBy(500)
+        val first = checkNotNull(map())
+        val detail = object : RenderProcessGoneDetail() {
+            override fun didCrash() = false
+            override fun rendererPriorityAtExit() = 0
+        }
+        assertTrue(first.webViewClient.onRenderProcessGone(first, detail))
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        val second = checkNotNull(map())
+        assertNotSame(first, second)
+        second.webViewClient.onPageFinished(second, "")
+        assertNotNull(shadowOf(second).lastEvaluatedJavascript)
     }
 }

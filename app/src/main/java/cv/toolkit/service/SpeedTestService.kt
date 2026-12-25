@@ -1,143 +1,139 @@
 package cv.toolkit.service
 
-import android.app.*
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import cv.toolkit.MainActivity
 import cv.toolkit.R
-import kotlinx.coroutines.*
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.concurrent.atomic.AtomicLong
+import cv.toolkit.network.SpeedDirection
+import cv.toolkit.network.SpeedState
+import cv.toolkit.network.SpeedTest
+import cv.toolkit.network.TestTarget
+import cv.toolkit.network.speedFigure
+import cv.toolkit.screens.formatByteSize
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
+/** Keeps the speed test going, with its figures in a notification, while the app is in the background. */
 class SpeedTestService : Service() {
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private var startTime = 0L
+    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 
     companion object {
-        const val CHANNEL_ID = "speed_test_channel"
-        const val NOTIFICATION_ID = 1
-        const val ACTION_START = "START"
-        const val ACTION_STOP = "STOP"
-        const val EXTRA_URL = "url"
-        const val EXTRA_USER_AGENT = "user_agent"
-        const val EXTRA_THREAD_COUNT = "thread_count"
+        private const val CHANNEL_ID = "speed_test_channel"
+        private const val NOTIFICATION_ID = 1
+        private const val ACTION_START = "START"
+        private const val ACTION_STOP = "STOP"
+        private const val EXTRA_NAME = "name"
+        private const val EXTRA_URL = "url"
+        private const val EXTRA_USER_AGENT = "user_agent"
+        private const val EXTRA_UPLOAD = "upload"
+        private const val EXTRA_THREAD_COUNT = "thread_count"
 
-        // Shared state for UI synchronization
-        var isRunning = false
-            private set
-        val totalBytes = AtomicLong(0L)
-        var serviceStartTime = 0L
-            private set
+        fun start(context: Context, target: TestTarget, direction: SpeedDirection, threads: Int) {
+            val intent = Intent(context, SpeedTestService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_NAME, target.name)
+                .putExtra(EXTRA_URL, target.url)
+                .putExtra(EXTRA_USER_AGENT, target.userAgent)
+                .putExtra(EXTRA_UPLOAD, direction == SpeedDirection.UPLOAD)
+                .putExtra(EXTRA_THREAD_COUNT, threads)
+            ContextCompat.startForegroundService(context, intent)
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL_ID, "Speed Test", NotificationManager.IMPORTANCE_LOW)
+            notifications().createNotificationChannel(channel)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                val url = intent.getStringExtra(EXTRA_URL) ?: return START_NOT_STICKY
-                val userAgent = intent.getStringExtra(EXTRA_USER_AGENT) ?: ""
-                val threadCount = intent.getIntExtra(EXTRA_THREAD_COUNT, 6)
-                startTest(url, userAgent, threadCount)
+                // Android closes the app when a started foreground service does not show itself at once.
+                val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(SpeedState()), type)
+                startTest(
+                    target = TestTarget(
+                        name = intent.getStringExtra(EXTRA_NAME).orEmpty(),
+                        url = intent.getStringExtra(EXTRA_URL).orEmpty(),
+                        userAgent = intent.getStringExtra(EXTRA_USER_AGENT).orEmpty(),
+                    ),
+                    direction = if (intent.getBooleanExtra(EXTRA_UPLOAD, false)) SpeedDirection.UPLOAD else SpeedDirection.DOWNLOAD,
+                    threads = intent.getIntExtra(EXTRA_THREAD_COUNT, 6),
+                )
             }
-            ACTION_STOP -> stopTest()
+            ACTION_STOP -> {
+                SpeedTest.stop()
+                // The notification can outlive the test when Android has restarted the app.
+                if (!SpeedTest.state.value.running) finish()
+            }
         }
         return START_NOT_STICKY
     }
 
-    private fun startTest(url: String, userAgent: String, threadCount: Int) {
-        if (isRunning) return
-        isRunning = true
-        totalBytes.set(0L)
-        startTime = System.currentTimeMillis()
-        serviceStartTime = startTime
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, createNotification("0.00 MB/s", "0.00 MB"), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIFICATION_ID, createNotification("0.00 MB/s", "0.00 MB"))
-        }
-
-        repeat(threadCount) {
-            scope.launch {
-                while (isActive && isRunning) {
-                    try {
-                        val conn = URL(url).openConnection() as HttpURLConnection
-                        conn.connectTimeout = 10000
-                        conn.readTimeout = 10000
-                        if (userAgent.isNotBlank()) conn.setRequestProperty("User-Agent", userAgent)
-                        conn.inputStream.use { input ->
-                            val buffer = ByteArray(8192)
-                            var bytesRead: Int
-                            while (input.read(buffer).also { bytesRead = it } != -1 && isRunning) {
-                                totalBytes.addAndGet(bytesRead.toLong())
-                            }
-                        }
-                        conn.disconnect()
-                    } catch (_: Exception) { }
+    private fun startTest(target: TestTarget, direction: SpeedDirection, threads: Int) {
+        if (SpeedTest.state.value.running) return
+        scope.launch {
+            val updates = launch {
+                while (isActive) {
+                    delay(1_000)
+                    notifications().notify(NOTIFICATION_ID, notification(SpeedTest.state.value))
                 }
             }
-        }
-
-        scope.launch {
-            while (isActive && isRunning) {
-                val bytes = totalBytes.get()
-                val elapsed = (System.currentTimeMillis() - startTime) / 1000.0
-                val mb = bytes / (1024.0 * 1024.0)
-                val speed = if (elapsed > 0) mb / elapsed else 0.0
-                updateNotification("%.2f MB/s".format(speed), "%.2f MB".format(mb))
-                delay(500)
-            }
+            SpeedTest.run(target, direction, threads)
+            updates.cancel()
+            finish()
         }
     }
 
-    private fun stopTest() {
-        isRunning = false
-        serviceStartTime = 0L
-        scope.coroutineContext.cancelChildren()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+    private fun finish() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "Speed Test", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
+    /** Android 15 allows six hours a day in the background and closes apps that ignore the end of it. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        SpeedTest.stop()
+        finish()
     }
 
-    private fun createNotification(speed: String, total: String): Notification {
-        val stopIntent = Intent(this, SpeedTestService::class.java).apply { action = ACTION_STOP }
-        val stopPending = PendingIntent.getService(this, 0, stopIntent, PendingIntent.FLAG_IMMUTABLE)
-        val openIntent = Intent(this, MainActivity::class.java)
-        val openPending = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
+    private fun notifications(): NotificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 
+    private fun notification(state: SpeedState): Notification {
+        val stop = Intent(this, SpeedTestService::class.java).setAction(ACTION_STOP)
+        val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Speed: $speed")
-            .setContentText("Total: $total")
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("${state.direction.label} ${speedFigure(state.currentMbps)} Mbps")
+            .setContentText("Average ${speedFigure(state.averageMbps)} Mbps, ${formatByteSize(state.bytes)} used")
+            .setSmallIcon(R.drawable.ic_stat_name)
             .setOngoing(true)
-            .setContentIntent(openPending)
-            .addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
+            .addAction(0, "Stop", PendingIntent.getService(this, 0, stop, PendingIntent.FLAG_IMMUTABLE))
             .build()
-    }
-
-    private fun updateNotification(speed: String, total: String) {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, createNotification(speed, total))
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        isRunning = false
-        serviceStartTime = 0L
         scope.cancel()
         super.onDestroy()
     }

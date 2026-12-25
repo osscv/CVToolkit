@@ -1,565 +1,208 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import kotlinx.coroutines.launch
-import org.json.*
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.data.CodecException
+import cv.toolkit.data.JsonDocument
+import cv.toolkit.data.JsonOutput
+import cv.toolkit.data.JsonTokenType
+import cv.toolkit.data.parseJson
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.CopyButton
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.formatNumber
+import cv.toolkit.ui.theme.MonoText
+import cv.toolkit.ui.theme.extendedColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-private enum class JsonAction { FORMAT, MINIFY, VALIDATE }
+private enum class JsonMode(val label: String) { FORMAT("Format"), MINIFY("Minify"), VALIDATE("Validate") }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private const val SAMPLE_JSON =
+    """{"name":"CV Toolkit","version":"1.0","features":["network","utility","device"],"settings":{"theme":"dark","language":"en","notifications":true},"stats":{"tools":64,"screens":66,"languages":18}}"""
+
+// Laying out more text than this at once makes the page stutter; copy and share always give all of it.
+private const val MAX_SHOWN = 40_000
+
 @Composable
 fun JsonFormatterScreen(navController: NavController) {
-    var inputText by remember { mutableStateOf("") }
-    var outputText by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var indentSize by remember { mutableIntStateOf(2) }
-    var stats by remember { mutableStateOf<JsonStats?>(null) }
-    var showOutput by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+    var input by rememberTextInput()
+    var mode by rememberSaveable { mutableStateOf(JsonMode.FORMAT) }
+    var indent by rememberSaveable { mutableIntStateOf(2) }
+    var document by remember { mutableStateOf<JsonDocument?>(null) }
+    var output by remember { mutableStateOf<JsonOutput?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
 
-    fun process(action: JsonAction) {
-        errorMessage = null
-        stats = null
-        showOutput = false
-
-        if (inputText.isBlank()) {
-            outputText = ""
-            errorMessage = "Input is empty"
-            return
+    LaunchedEffect(input) {
+        if (input.isBlank()) {
+            document = null
+            problem = null
+            return@LaunchedEffect
         }
-
-        val trimmed = inputText.trim()
         try {
-            when (action) {
-                JsonAction.FORMAT -> {
-                    val parsed = parseJson(trimmed)
-                    val indent = indentSize
-                    outputText = when (parsed) {
-                        is JSONObject -> parsed.toString(indent)
-                        is JSONArray -> parsed.toString(indent)
-                        else -> trimmed
-                    }
-                    stats = analyzeJson(parsed)
-                    showOutput = true
-                }
-                JsonAction.MINIFY -> {
-                    val parsed = parseJson(trimmed)
-                    outputText = parsed.toString()
-                    stats = analyzeJson(parsed)
-                    showOutput = true
-                }
-                JsonAction.VALIDATE -> {
-                    val parsed = parseJson(trimmed)
-                    stats = analyzeJson(parsed)
-                    outputText = when (parsed) {
-                        is JSONObject -> parsed.toString(indentSize)
-                        is JSONArray -> parsed.toString(indentSize)
-                        else -> trimmed
-                    }
-                    showOutput = true
-                }
-            }
-        } catch (e: JSONException) {
-            val msg = e.message ?: "Invalid JSON"
-            errorMessage = msg
-            outputText = ""
-            showOutput = false
+            document = withContext(Dispatchers.Default) { parseJson(input) }
+            problem = null
+        } catch (e: CodecException) {
+            document = null
+            problem = e.message
+        }
+    }
+    LaunchedEffect(document, mode, indent) {
+        val current = document
+        output = if (current == null || mode == JsonMode.VALIDATE) null else withContext(Dispatchers.Default) {
+            if (mode == JsonMode.MINIFY) current.minify() else current.format(indent)
         }
     }
 
-    fun loadSample() {
-        inputText = """{"name":"CV Toolkit","version":"1.0","features":["network","utility","device"],"settings":{"theme":"dark","language":"en","notifications":true},"stats":{"tools":64,"screens":66,"languages":18}}"""
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.json_formatter_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                    }
-                }
+    ToolPage(stringResource(R.string.json_formatter_title), { navController.popBackStack() }) {
+        PillTabs(JsonMode.entries, mode, { mode = it }, label = { it.label })
+        SectionCard {
+            PasteField(
+                value = input,
+                onValueChange = { input = it },
+                label = "JSON",
+                placeholder = "{\"name\": \"value\"}",
+                mono = true,
+                error = problem,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
             )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Input
-            AppTextField(
-                value = inputText,
-                onValueChange = {
-                    inputText = it
-                    errorMessage = null
-                },
-                label = { Text("JSON Input") },
-                placeholder = { Text("{\"key\": \"value\"}") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 150.dp, max = 250.dp),
-                textStyle = LocalTextStyle.current.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp
-                ),
-                leadingIcon = { Icon(Icons.Filled.DataObject, null) },
-                trailingIcon = {
-                    if (inputText.isNotEmpty()) {
-                        IconButton(onClick = { inputText = ""; outputText = ""; errorMessage = null; stats = null; showOutput = false }) {
-                            Icon(Icons.Filled.Clear, "Clear")
-                        }
-                    }
-                }
-            )
-
-            // Action buttons row 1
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppSecondaryButton(
-                    onClick = {
-                        scope.launch {
-                            clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
-                                inputText = it.toString()
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Filled.ContentPaste, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Paste", maxLines = 1)
-                }
-                AppSecondaryButton(
-                    onClick = { loadSample() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Filled.Code, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Sample", maxLines = 1)
-                }
+            if (mode == JsonMode.FORMAT) {
+                ChipSelector(listOf(2, 3, 4), indent, { indent = it }, label = { "$it spaces" })
             }
-
-            // Indent size selector
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Indent:", style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(2, 3, 4).forEach { size ->
-                            AppFilterChip(
-                                selected = indentSize == size,
-                                onClick = { indentSize = size },
-                                label = { Text("${size}sp") }
-                            )
-                        }
-                    }
-                }
+            if (input.isEmpty()) {
+                ActionButton("Try an example", { input = SAMPLE_JSON }, Modifier.fillMaxWidth(), tone = ActionTone.SECONDARY)
             }
-
-            // Main action buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppButton(
-                    onClick = { process(JsonAction.FORMAT) },
-                    modifier = Modifier.weight(1f),
-                    enabled = inputText.isNotBlank()
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Format")
-                }
-                AppButton(
-                    onClick = { process(JsonAction.MINIFY) },
-                    modifier = Modifier.weight(1f),
-                    enabled = inputText.isNotBlank()
-                ) {
-                    Icon(Icons.Filled.Compress, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Minify")
-                }
-                AppSecondaryButton(
-                    onClick = { process(JsonAction.VALIDATE) },
-                    modifier = Modifier.weight(1f),
-                    enabled = inputText.isNotBlank()
-                ) {
-                    Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Validate")
-                }
-            }
-
-            // Error message
-            errorMessage?.let { msg ->
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.Error, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            msg,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-            }
-
-            // Valid badge
-            if (showOutput && errorMessage == null) {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF2E7D32).copy(alpha = 0.1f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.CheckCircle, null, tint = Color(0xFF2E7D32), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Valid JSON", color = Color(0xFF2E7D32), fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-
-            // Stats
-            stats?.let { s ->
-                AppCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Statistics", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(8.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            StatChip("Type", s.rootType)
-                            StatChip("Keys", s.totalKeys.toString())
-                            StatChip("Values", s.totalValues.toString())
-                            StatChip("Depth", s.maxDepth.toString())
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            StatChip("Strings", s.stringCount.toString())
-                            StatChip("Numbers", s.numberCount.toString())
-                            StatChip("Booleans", s.booleanCount.toString())
-                            StatChip("Nulls", s.nullCount.toString())
-                        }
-                        if (s.arrayCount > 0 || s.objectCount > 0) {
-                            Spacer(Modifier.height(8.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                StatChip("Objects", s.objectCount.toString())
-                                StatChip("Arrays", s.arrayCount.toString())
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Output
-            if (showOutput && outputText.isNotEmpty()) {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Output", style = MaterialTheme.typography.labelLarge)
-                            Row {
-                                // Copy
-                                IconButton(onClick = {
-                                    scope.launch {
-                                        clipboard.setClipEntry(
-                                            ClipEntry(android.content.ClipData.newPlainText("json", outputText))
-                                        )
-                                    }
-                                }) {
-                                    Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(20.dp))
-                                }
-                                // Use as input
-                                IconButton(onClick = {
-                                    inputText = outputText
-                                    outputText = ""
-                                    showOutput = false
-                                    stats = null
-                                }) {
-                                    Icon(Icons.AutoMirrored.Filled.Input, "Use as input", modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
-                        HorizontalDivider()
-                        Spacer(Modifier.height(8.dp))
-
-                        val highlighted = highlightJson(outputText)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 350.dp)
-                                .verticalScroll(rememberScrollState())
-                                .horizontalScroll(rememberScrollState())
-                        ) {
-                            Text(
-                                text = highlighted,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp
-                            )
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "${outputText.length} characters, ${outputText.lines().size} lines",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                        )
-                    }
-                }
-            }
-
         }
+        document?.let { Validity(it) }
+        output?.let { result ->
+            JsonOutputCard(result, input.length, onUseAsInput = { input = result.text })
+        }
+        document?.let { Structure(it) }
     }
 }
 
 @Composable
-private fun StatChip(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Validity(document: JsonDocument) {
+    val repeated = document.duplicateNames
+    if (repeated.isEmpty()) {
+        VerdictCard(CheckLevel.GOOD, "Valid JSON", summary(document))
+    } else {
+        VerdictCard(
+            CheckLevel.WARNING,
+            "Valid, with repeated names",
+            "${repeated.take(3).joinToString(", ") { "“$it”" }} ${if (repeated.size == 1) "appears" else "appear"} more than once in the same object. Most programs keep only the last one.",
+        )
     }
 }
 
-// ── JSON Parsing ──────────────────────────────────────────────────────────────
+private fun summary(document: JsonDocument): String {
+    val stats = document.stats
+    val root = when (document.tokens.first().text) {
+        "{" -> "An object"
+        "[" -> "An array"
+        else -> return "A single value."
+    }
+    // The object or array itself isn't one of its values.
+    val values = stats.values - 1
+    return "$root with $values ${if (values == 1) "value" else "values"}, ${stats.depth} ${if (stats.depth == 1) "level" else "levels"} deep."
+}
 
-private fun parseJson(input: String): Any {
-    val trimmed = input.trim()
-    return when {
-        trimmed.startsWith("{") -> JSONObject(trimmed)
-        trimmed.startsWith("[") -> JSONArray(trimmed)
-        else -> throw JSONException("Input must start with '{' or '['")
+@Composable
+private fun Structure(document: JsonDocument) {
+    val stats = document.stats
+    InfoRowsCard(
+        "Contents",
+        listOf(
+            "Objects" to stats.objects,
+            "Arrays" to stats.arrays,
+            "Names" to stats.names,
+            "Strings" to stats.strings,
+            "Numbers" to stats.numbers,
+            "True or false" to stats.booleans,
+            "Null" to stats.nulls,
+        ).map { (label, count) -> label to formatNumber(count.toDouble(), 0) },
+    )
+}
+
+@Composable
+private fun JsonOutputCard(output: JsonOutput, inputLength: Int, onUseAsInput: () -> Unit) {
+    val colors = jsonColors()
+    val shown = remember(output, colors) { highlight(output, colors) }
+    val total = output.text.length
+    SectionCard(
+        title = "Result",
+        trailing = {
+            IconButton(onClick = onUseAsInput) { Icon(Icons.Filled.SwapVert, "Use as input", Modifier.size(20.dp)) }
+            CopyButton(output.text)
+            ShareResultAction(true, iconSize = 20.dp) { output.text }
+        },
+    ) {
+        SelectionContainer {
+            Text(
+                shown,
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp),
+                style = MonoText.Body,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        val sizes = "${formatNumber(inputLength.toDouble(), 0)} characters in, ${formatNumber(total.toDouble(), 0)} out"
+        HintText(if (total > MAX_SHOWN) "$sizes. The first ${MAX_SHOWN / 1000},000 are shown; copy and share give all of it." else sizes)
     }
 }
 
-// ── JSON Statistics ───────────────────────────────────────────────────────────
-
-private data class JsonStats(
-    val rootType: String,
-    val totalKeys: Int,
-    val totalValues: Int,
-    val maxDepth: Int,
-    val stringCount: Int,
-    val numberCount: Int,
-    val booleanCount: Int,
-    val nullCount: Int,
-    val objectCount: Int,
-    val arrayCount: Int
+@Composable
+private fun jsonColors(): Map<JsonTokenType, Color> = mapOf(
+    JsonTokenType.NAME to MaterialTheme.colorScheme.primary,
+    JsonTokenType.STRING to extendedColors.success,
+    JsonTokenType.NUMBER to extendedColors.info,
+    JsonTokenType.BOOLEAN to extendedColors.warning,
+    JsonTokenType.NULL to MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
-private fun analyzeJson(json: Any): JsonStats {
-    var keys = 0; var values = 0; var strings = 0; var numbers = 0
-    var booleans = 0; var nulls = 0; var objects = 0; var arrays = 0
-
-    fun walk(node: Any?, depth: Int): Int {
-        var maxD = depth
-        when (node) {
-            is JSONObject -> {
-                objects++
-                val iter = node.keys()
-                while (iter.hasNext()) {
-                    val key = iter.next()
-                    keys++
-                    val value = node.opt(key)
-                    values++
-                    when (value) {
-                        is JSONObject, is JSONArray -> maxD = maxOf(maxD, walk(value, depth + 1))
-                        is String -> strings++
-                        is Number -> numbers++
-                        is Boolean -> booleans++
-                        JSONObject.NULL -> nulls++
-                    }
-                }
-            }
-            is JSONArray -> {
-                arrays++
-                for (i in 0 until node.length()) {
-                    val value = node.opt(i)
-                    values++
-                    when (value) {
-                        is JSONObject, is JSONArray -> maxD = maxOf(maxD, walk(value, depth + 1))
-                        is String -> strings++
-                        is Number -> numbers++
-                        is Boolean -> booleans++
-                        JSONObject.NULL -> nulls++
-                    }
-                }
-            }
-        }
-        return maxD
+private fun highlight(output: JsonOutput, colors: Map<JsonTokenType, Color>): AnnotatedString = buildAnnotatedString {
+    append(output.text.take(MAX_SHOWN))
+    output.spans.asSequence().takeWhile { it.end <= MAX_SHOWN }.forEach { span ->
+        colors[span.type]?.let { addStyle(SpanStyle(color = it), span.start, span.end) }
     }
-
-    val maxDepth = walk(json, 1)
-    val rootType = if (json is JSONObject) "Object" else "Array"
-
-    return JsonStats(rootType, keys, values, maxDepth, strings, numbers, booleans, nulls, objects, arrays)
-}
-
-// ── Syntax Highlighting ───────────────────────────────────────────────────────
-
-@Composable
-private fun highlightJson(json: String) = buildAnnotatedString {
-    val keyColor = Color(0xFF6A1B9A)      // purple for keys
-    val stringColor = Color(0xFF2E7D32)    // green for string values
-    val numberColor = Color(0xFF0277BD)    // blue for numbers
-    val boolColor = Color(0xFFE65100)      // orange for booleans
-    val nullColor = Color(0xFF757575)      // gray for null
-    val braceColor = Color(0xFF424242)     // dark gray for braces/brackets
-    val punctColor = Color(0xFF9E9E9E)     // light gray for commas/colons
-
-    var i = 0
-    var inString = false
-    var isKey = false
-    var afterColon = false
-
-    while (i < json.length) {
-        val c = json[i]
-        when {
-            c == '"' && (i == 0 || json[i - 1] != '\\') -> {
-                if (!inString) {
-                    // Starting a string - determine if key or value
-                    inString = true
-                    val end = findStringEnd(json, i)
-                    val str = json.substring(i, end + 1)
-
-                    // Heuristic: if after { or , and before :, it's a key
-                    isKey = !afterColon && isLikelyKey(json, i)
-
-                    val color = if (isKey) keyColor else stringColor
-                    withStyle(SpanStyle(color = color, fontWeight = if (isKey) FontWeight.Medium else FontWeight.Normal)) {
-                        append(str)
-                    }
-                    i = end + 1
-                    inString = false
-                    afterColon = false
-                    continue
-                }
-            }
-            c == ':' -> {
-                withStyle(SpanStyle(color = punctColor)) { append(c.toString()) }
-                afterColon = true
-                i++; continue
-            }
-            c == ',' -> {
-                withStyle(SpanStyle(color = punctColor)) { append(c.toString()) }
-                afterColon = false
-                i++; continue
-            }
-            c == '{' || c == '}' || c == '[' || c == ']' -> {
-                withStyle(SpanStyle(color = braceColor, fontWeight = FontWeight.Bold)) { append(c.toString()) }
-                if (c == '{') afterColon = false
-                i++; continue
-            }
-            c.isDigit() || (c == '-' && i + 1 < json.length && json[i + 1].isDigit()) -> {
-                val numEnd = findNumberEnd(json, i)
-                val num = json.substring(i, numEnd)
-                withStyle(SpanStyle(color = numberColor)) { append(num) }
-                afterColon = false
-                i = numEnd; continue
-            }
-            json.startsWith("true", i) -> {
-                withStyle(SpanStyle(color = boolColor, fontWeight = FontWeight.Bold)) { append("true") }
-                afterColon = false; i += 4; continue
-            }
-            json.startsWith("false", i) -> {
-                withStyle(SpanStyle(color = boolColor, fontWeight = FontWeight.Bold)) { append("false") }
-                afterColon = false; i += 5; continue
-            }
-            json.startsWith("null", i) -> {
-                withStyle(SpanStyle(color = nullColor, fontWeight = FontWeight.Bold)) { append("null") }
-                afterColon = false; i += 4; continue
-            }
-            else -> {
-                append(c.toString())
-            }
-        }
-        i++
-    }
-}
-
-private fun findStringEnd(json: String, start: Int): Int {
-    var i = start + 1
-    while (i < json.length) {
-        if (json[i] == '"' && json[i - 1] != '\\') return i
-        i++
-    }
-    return json.length - 1
-}
-
-private fun findNumberEnd(json: String, start: Int): Int {
-    var i = start
-    if (i < json.length && json[i] == '-') i++
-    while (i < json.length && (json[i].isDigit() || json[i] == '.' || json[i] == 'e' || json[i] == 'E' || json[i] == '+' || json[i] == '-')) {
-        if ((json[i] == '+' || json[i] == '-') && i > start && json[i - 1] != 'e' && json[i - 1] != 'E') break
-        i++
-    }
-    return i
-}
-
-private fun isLikelyKey(json: String, quotePos: Int): Boolean {
-    // Look backward past whitespace/newlines for { or ,
-    var j = quotePos - 1
-    while (j >= 0 && (json[j] == ' ' || json[j] == '\n' || json[j] == '\r' || json[j] == '\t')) j--
-    if (j < 0) return true
-    return json[j] == '{' || json[j] == ','
 }

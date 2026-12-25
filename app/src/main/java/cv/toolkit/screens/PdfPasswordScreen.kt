@@ -1,711 +1,249 @@
 package cv.toolkit.screens
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.pdf.PdfRenderer
-import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
-import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
+import cv.toolkit.R
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionTone
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SwitchRow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.math.BigInteger
+import java.security.SecureRandom
 
-private enum class PasswordMode(val label: String) {
-    PROTECT("Add Password"),
-    REMOVE("Remove Password")
-}
+/** What the file needs before it can be changed. */
+private enum class PdfLock { OPEN, RESTRICTED, PASSWORD }
 
-private data class PdfPasswordInfo(
-    val uri: Uri,
-    val name: String,
-    val pageCount: Int,
-    val size: Long,
-    val isEncrypted: Boolean,
-    val thumbnail: Bitmap?
-)
+/** The password opens the file, but isn't the one that may lift its limits. */
+private class NotOwnerException : IOException()
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfPasswordScreen(navController: NavController) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val focus = LocalFocusManager.current
+    val picker = rememberPdfPicker(allowLocked = true)
+    val doc = picker.doc
+    val run = rememberPdfRun()
+    val result = rememberOutput()
 
-    // Init PDFBox
-    LaunchedEffect(Unit) {
-        PDFBoxResourceLoader.init(context)
+    // Passwords are kept out of the saved state on purpose.
+    var password by remember(doc) { mutableStateOf("") }
+    var repeated by remember(doc) { mutableStateOf("") }
+    var passwordError by remember(doc) { mutableStateOf<String?>(null) }
+    var repeatError by remember(doc) { mutableStateOf<String?>(null) }
+    var allowPrinting by rememberSaveable { mutableStateOf(true) }
+    var allowCopying by rememberSaveable { mutableStateOf(true) }
+    var allowChanges by rememberSaveable { mutableStateOf(true) }
+
+    val lock by produceState<PdfLock?>(null, doc) {
+        result.set(null)
+        run.error = null
+        value = null
+        if (doc != null) value = withContext(Dispatchers.IO) { lockOf(context, doc) }
     }
 
-    var pdfInfo by remember { mutableStateOf<PdfPasswordInfo?>(null) }
-    var mode by remember { mutableStateOf(PasswordMode.PROTECT) }
-    var password by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
-    var existingPassword by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
-    var isProcessing by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var successMessage by remember { mutableStateOf<String?>(null) }
-    var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
+    fun edited() {
+        passwordError = null
+        repeatError = null
+        run.error = null
+        result.set(null)
+    }
 
-    // Permissions for protect mode
-    var allowPrinting by remember { mutableStateOf(true) }
-    var allowCopying by remember { mutableStateOf(false) }
-    var allowModifying by remember { mutableStateOf(false) }
-
-    val pdfPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let {
-            scope.launch {
-                isProcessing = true
-                errorMessage = null
-                successMessage = null
-                pendingBytes = null
-                try {
-                    val info = withContext(Dispatchers.IO) {
-                        getPdfPasswordInfo(context, it)
-                    }
-                    pdfInfo = info
-                    mode = if (info.isEncrypted) PasswordMode.REMOVE else PasswordMode.PROTECT
-                    password = ""
-                    confirmPassword = ""
-                    existingPassword = ""
-                } catch (e: Exception) {
-                    snackbarHostState.showSnackbar("Failed to open PDF: ${e.message}")
-                } finally {
-                    isProcessing = false
-                }
-            }
+    fun protect() {
+        val source = doc ?: return
+        passwordError = if (password.isEmpty()) "Enter a password" else null
+        repeatError = if (password != repeated) "The passwords don't match" else null
+        if (passwordError != null || repeatError != null) return
+        focus.clearFocus()
+        val permission = AccessPermission().apply {
+            setCanPrint(allowPrinting)
+            setCanPrintFaithful(allowPrinting)
+            setCanExtractContent(allowCopying)
+            setCanModify(allowChanges)
+            setCanModifyAnnotations(allowChanges)
+            setCanFillInForm(allowChanges)
+            setCanAssembleDocument(allowChanges)
+        }
+        val chosen = password
+        run.start(1) {
+            val file = buildFile(context, "pdf") { protectPdf(context, source, chosen, permission, it) }
+            result.set(ToolOutput(file, "${fileStem(source.name)}_protected.pdf", PDF_MIME, "opens with your password"))
         }
     }
 
-    val saveLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        uri?.let { destUri ->
-            val bytes = pendingBytes
-            if (bytes != null) {
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            context.contentResolver.openOutputStream(destUri)?.use { os ->
-                                os.write(bytes)
-                            }
-                        }
-                        snackbarHostState.showSnackbar("PDF saved successfully")
-                    } catch (e: Exception) {
-                        snackbarHostState.showSnackbar("Failed to save: ${e.message}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun processProtect() {
-        val info = pdfInfo ?: return
+    fun unlock() {
+        val source = doc ?: return
         if (password.isEmpty()) {
-            errorMessage = "Please enter a password"
+            passwordError = "Enter the password"
             return
         }
-        if (password != confirmPassword) {
-            errorMessage = "Passwords do not match"
-            return
-        }
-
-        scope.launch {
-            isProcessing = true
-            errorMessage = null
-            successMessage = null
+        focus.clearFocus()
+        val typed = password
+        val needsOwner = lock == PdfLock.RESTRICTED
+        run.start(1) {
             try {
-                val result = withContext(Dispatchers.IO) {
-                    addPasswordToPdf(
-                        context, info.uri, password,
-                        allowPrinting, allowCopying, allowModifying
-                    )
-                }
-                pendingBytes = result
-                successMessage = "Password protection added"
-                val pdfName = info.name.removeSuffix(".pdf")
-                saveLauncher.launch("${pdfName}_protected.pdf")
-            } catch (e: Exception) {
-                errorMessage = "Failed to protect PDF: ${e.message}"
-            } finally {
-                isProcessing = false
+                val file = buildFile(context, "pdf") { unlockPdf(context, source, typed, needsOwner, it) }
+                result.set(ToolOutput(file, "${fileStem(source.name)}_unlocked.pdf", PDF_MIME, "no password"))
+            } catch (_: InvalidPasswordException) {
+                passwordError = "This password doesn't open the file"
+            } catch (_: NotOwnerException) {
+                passwordError = "This isn't the owner password of the file"
             }
         }
     }
 
-    fun processRemove() {
-        val info = pdfInfo ?: return
-        if (existingPassword.isEmpty()) {
-            errorMessage = "Please enter the current password"
-            return
-        }
-
-        scope.launch {
-            isProcessing = true
-            errorMessage = null
-            successMessage = null
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    removePasswordFromPdf(context, info.uri, existingPassword)
+    ToolPage(stringResource(R.string.pdf_password_title), { navController.popBackStack() }) {
+        PdfPickCard(picker, enabled = !run.running)
+        when (lock) {
+            null -> Unit
+            PdfLock.OPEN -> SectionCard(title = "Add a password") {
+                PasswordField("Password", password, { password = it; edited() }, passwordError, ImeAction.Next)
+                PasswordField("Repeat password", repeated, { repeated = it; edited() }, repeatError, ImeAction.Done) { protect() }
+                Column {
+                    SwitchRow("Allow printing", allowPrinting, { allowPrinting = it; edited() })
+                    SwitchRow("Allow copying text", allowCopying, { allowCopying = it; edited() })
+                    SwitchRow("Allow changes", allowChanges, { allowChanges = it; edited() })
                 }
-                pendingBytes = result
-                successMessage = "Password removed successfully"
-                val pdfName = info.name.removeSuffix(".pdf")
-                saveLauncher.launch("${pdfName}_unlocked.pdf")
-            } catch (e: Exception) {
-                errorMessage = when {
-                    e.message?.contains("password", ignoreCase = true) == true -> "Incorrect password"
-                    else -> "Failed to remove password: ${e.message}"
-                }
-            } finally {
-                isProcessing = false
+                ActionButton(
+                    "Protect",
+                    { protect() },
+                    Modifier.fillMaxWidth(),
+                    tone = if (result.output == null) ActionTone.PRIMARY else ActionTone.SECONDARY,
+                    loading = run.running,
+                )
+            }
+            PdfLock.PASSWORD, PdfLock.RESTRICTED -> SectionCard(title = "Remove the password") {
+                Text(
+                    if (lock == PdfLock.PASSWORD) "This file asks for a password when it is opened."
+                    else "Anyone can open this file, but printing, copying or changes are restricted. Removing that takes the owner password.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                PasswordField(
+                    if (lock == PdfLock.PASSWORD) "Current password" else "Owner password",
+                    password,
+                    { password = it; edited() },
+                    passwordError,
+                    ImeAction.Done,
+                ) { unlock() }
+                ActionButton(
+                    "Remove password",
+                    { unlock() },
+                    Modifier.fillMaxWidth(),
+                    tone = if (result.output == null) ActionTone.PRIMARY else ActionTone.SECONDARY,
+                    loading = run.running,
+                )
             }
         }
+        run.error?.let { ErrorCard(it) }
+        result.output?.let { OutputFileCard(it) }
     }
+}
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("PDF Password") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
+@Composable
+private fun PasswordField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    error: String?,
+    action: ImeAction,
+    onDone: () -> Unit = {},
+) {
+    var visible by remember { mutableStateOf(false) }
+    AppTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    if (visible) "Hide password" else "Show password",
+                    Modifier.size(20.dp),
+                )
+            }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Select PDF button
-                AppButton(
-                    onClick = { pdfPicker.launch("application/pdf") },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isProcessing
-                ) {
-                    Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Select PDF File")
-                }
-
-                // Empty state
-                if (pdfInfo == null && !isProcessing) {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                Icons.Filled.Lock,
-                                contentDescription = null,
-                                modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                "PDF Password Protection",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                "Add or remove password protection from PDF files",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-
-                pdfInfo?.let { info ->
-                    // File info card
-                    AppCard(
-                        
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Filled.PictureAsPdf,
-                                contentDescription = null,
-                                modifier = Modifier.size(40.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    info.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "${info.pageCount} page${if (info.pageCount != 1) "s" else ""} \u2022 ${formatPdfPwdSize(info.size)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            // Encryption status badge
-                            Surface(
-                                color = if (info.isEncrypted)
-                                    MaterialTheme.colorScheme.primaryContainer
-                                else
-                                    MaterialTheme.colorScheme.surfaceVariant,
-                                shape = MaterialTheme.shapes.small
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        if (info.isEncrypted) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        if (info.isEncrypted) "Protected" else "Unprotected",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Mode selector
-                    AppCard(
-                        
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                "Action",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                PasswordMode.entries.forEach { m ->
-                                    AppFilterChip(
-                                        selected = mode == m,
-                                        onClick = {
-                                            mode = m
-                                            errorMessage = null
-                                            successMessage = null
-                                        },
-                                        label = { Text(m.label) },
-                                        leadingIcon = {
-                                            Icon(
-                                                if (m == PasswordMode.PROTECT) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        enabled = !isProcessing
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Password input
-                    if (mode == PasswordMode.PROTECT) {
-                        AppCard(
-                            
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Set Password",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                AppTextField(
-                                    value = password,
-                                    onValueChange = { password = it },
-                                    label = { Text("Password") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                    trailingIcon = {
-                                        IconButton(onClick = { showPassword = !showPassword }) {
-                                            Icon(
-                                                if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                                contentDescription = "Toggle password visibility"
-                                            )
-                                        }
-                                    },
-                                    enabled = !isProcessing
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                AppTextField(
-                                    value = confirmPassword,
-                                    onValueChange = { confirmPassword = it },
-                                    label = { Text("Confirm Password") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                    isError = confirmPassword.isNotEmpty() && password != confirmPassword,
-                                    supportingText = {
-                                        if (confirmPassword.isNotEmpty() && password != confirmPassword) {
-                                            Text("Passwords do not match")
-                                        }
-                                    },
-                                    enabled = !isProcessing
-                                )
-                            }
-                        }
-
-                        // Permissions
-                        AppCard(
-                            
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Permissions",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Allow Printing", style = MaterialTheme.typography.bodyMedium)
-                                    Switch(
-                                        checked = allowPrinting,
-                                        onCheckedChange = { allowPrinting = it },
-                                        enabled = !isProcessing
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Allow Copying", style = MaterialTheme.typography.bodyMedium)
-                                    Switch(
-                                        checked = allowCopying,
-                                        onCheckedChange = { allowCopying = it },
-                                        enabled = !isProcessing
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Allow Modifying", style = MaterialTheme.typography.bodyMedium)
-                                    Switch(
-                                        checked = allowModifying,
-                                        onCheckedChange = { allowModifying = it },
-                                        enabled = !isProcessing
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (mode == PasswordMode.REMOVE) {
-                        AppCard(
-                            
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Enter Current Password",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                AppTextField(
-                                    value = existingPassword,
-                                    onValueChange = { existingPassword = it },
-                                    label = { Text("Current Password") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                    trailingIcon = {
-                                        IconButton(onClick = { showPassword = !showPassword }) {
-                                            Icon(
-                                                if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                                contentDescription = "Toggle password visibility"
-                                            )
-                                        }
-                                    },
-                                    enabled = !isProcessing
-                                )
-                            }
-                        }
-                    }
-
-                    // Error message
-                    if (errorMessage != null) {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Filled.Error,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    errorMessage!!,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-
-                    // Success message
-                    if (successMessage != null) {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    successMessage!!,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-
-                    // Processing indicator
-                    if (isProcessing) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
-                        }
-                    }
-
-                    // Action button
-                    AppButton(
-                        onClick = {
-                            if (mode == PasswordMode.PROTECT) processProtect() else processRemove()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isProcessing
-                    ) {
-                        Icon(
-                            if (mode == PasswordMode.PROTECT) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (mode == PasswordMode.PROTECT) "Protect PDF" else "Remove Password")
-                    }
-                }
-            }
-        }
-    }
+        supportingText = error?.let { { Text(it) } },
+        isError = error != null,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = action),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        singleLine = true,
+    )
 }
 
-private fun getPdfPasswordInfo(context: Context, uri: Uri): PdfPasswordInfo {
-    var name = "Unknown.pdf"
-    var size = 0L
-    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: "Unknown.pdf"
-            if (sizeIndex >= 0) size = cursor.getLong(sizeIndex)
-        }
-    }
+// ─── PDFBox ─────────────────────────────────────────────────────────────────
 
-    // Check encryption with PDFBox
-    var isEncrypted = false
-    var pageCount = 0
-    try {
-        context.contentResolver.openInputStream(uri)?.use { inputStream ->
-            val doc = PDDocument.load(inputStream)
-            isEncrypted = doc.isEncrypted
-            pageCount = doc.numberOfPages
-            doc.close()
-        }
+private fun lockOf(context: Context, doc: PdfDoc): PdfLock {
+    if (doc.locked) return PdfLock.PASSWORD
+    return try {
+        loadWithPdfBox(context, doc.file).use { if (it.isEncrypted) PdfLock.RESTRICTED else PdfLock.OPEN }
+    } catch (_: InvalidPasswordException) {
+        PdfLock.PASSWORD
     } catch (_: Exception) {
-        // If we can't open it, try without password - it might be encrypted
-        isEncrypted = true
+        // The page renderer could read it; protecting reports the problem if PDFBox really can't.
+        PdfLock.OPEN
     }
-
-    // Get thumbnail via PdfRenderer (works for unencrypted PDFs)
-    var thumbnail: Bitmap? = null
-    if (!isEncrypted) {
-        try {
-            val pfd = context.contentResolver.openFileDescriptor(uri, "r")
-            if (pfd != null) {
-                val renderer = PdfRenderer(pfd)
-                if (renderer.pageCount > 0) {
-                    val page = renderer.openPage(0)
-                    val thumbWidth = 120
-                    val thumbHeight = (thumbWidth * page.height.toFloat() / page.width.toFloat()).toInt()
-                    thumbnail = Bitmap.createBitmap(thumbWidth, thumbHeight, Bitmap.Config.ARGB_8888)
-                    thumbnail.eraseColor(android.graphics.Color.WHITE)
-                    page.render(thumbnail, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    page.close()
-                    if (pageCount == 0) pageCount = renderer.pageCount
-                }
-                renderer.close()
-                pfd.close()
-            }
-        } catch (_: Exception) { }
-    }
-
-    return PdfPasswordInfo(uri, name, pageCount, size, isEncrypted, thumbnail)
 }
 
-private fun addPasswordToPdf(
-    context: Context,
-    uri: Uri,
-    password: String,
-    allowPrinting: Boolean,
-    allowCopying: Boolean,
-    allowModifying: Boolean
-): ByteArray {
-    val inputStream = context.contentResolver.openInputStream(uri)
-        ?: throw Exception("Cannot open file")
-
-    val doc = inputStream.use { PDDocument.load(it) }
-
+private fun protectPdf(context: Context, doc: PdfDoc, password: String, permission: AccessPermission, target: File) {
+    // The owner password lifts all limits. With the same password for both, readers would ignore them.
+    val owner = BigInteger(160, SecureRandom()).toString(36)
+    loadWithPdfBox(context, doc.file).use { document ->
+        val policy = StandardProtectionPolicy(owner, password, permission)
+        policy.encryptionKeyLength = 256
+        document.protect(policy)
+        document.save(target)
+    }
+    // A protected file that can't be opened again would be a lost document.
     try {
-        val ap = AccessPermission()
-        ap.setCanPrint(allowPrinting)
-        ap.setCanExtractContent(allowCopying)
-        ap.setCanModify(allowModifying)
-        ap.setCanModifyAnnotations(allowModifying)
-        ap.setCanFillInForm(allowModifying)
-        ap.setCanAssembleDocument(allowModifying)
-        ap.setCanPrintFaithful(allowPrinting)
-
-        val policy = StandardProtectionPolicy(password, password, ap)
-        policy.encryptionKeyLength = 128
-
-        doc.protect(policy)
-
-        val baos = ByteArrayOutputStream()
-        doc.save(baos)
-        return baos.toByteArray()
-    } finally {
-        doc.close()
+        loadWithPdfBox(context, target, password).close()
+    } catch (_: Exception) {
+        throw ToolException("This password can't be used for a PDF. Try one with plain letters and digits.")
     }
 }
 
-private fun removePasswordFromPdf(
-    context: Context,
-    uri: Uri,
-    password: String
-): ByteArray {
-    val inputStream = context.contentResolver.openInputStream(uri)
-        ?: throw Exception("Cannot open file")
-
-    val doc = inputStream.use { PDDocument.load(it, password) }
-
-    try {
-        doc.isAllSecurityToBeRemoved = true
-
-        val baos = ByteArrayOutputStream()
-        doc.save(baos)
-        return baos.toByteArray()
-    } finally {
-        doc.close()
-    }
-}
-
-private fun formatPdfPwdSize(bytes: Long): String {
-    return when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
-        bytes < 1024L * 1024 * 1024 -> String.format("%.1f MB", bytes / (1024.0 * 1024))
-        else -> String.format("%.1f GB", bytes / (1024.0 * 1024 * 1024))
+private fun unlockPdf(context: Context, doc: PdfDoc, password: String, needsOwner: Boolean, target: File) {
+    loadWithPdfBox(context, doc.file, password).use { document ->
+        if (needsOwner && !document.currentAccessPermission.isOwnerPermission) throw NotOwnerException()
+        document.isAllSecurityToBeRemoved = true
+        document.save(target)
     }
 }

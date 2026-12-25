@@ -1,358 +1,176 @@
 package cv.toolkit.screens
 
-import cv.toolkit.ui.components.ChartPoint
-import cv.toolkit.ui.components.ChartLine
-import cv.toolkit.ui.components.SimpleLineChart
-import cv.toolkit.ui.components.StatCard
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.text.NumberFormat
-import java.util.Locale
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
+import cv.toolkit.R
+import cv.toolkit.data.Dated
+import cv.toolkit.data.MALAYSIA
+import cv.toolkit.data.dayLabel
+import cv.toolkit.data.daysBefore
+import cv.toolkit.data.loadCsv
+import cv.toolkit.data.malaysiaNow
+import cv.toolkit.data.openDataFile
+import cv.toolkit.data.placesInOrder
+import cv.toolkit.data.shareText
+import cv.toolkit.data.shortFigure
+import cv.toolkit.data.wholeNumber
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.RiseIs
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.percentChange
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.extendedColors
 
-private data class CovidRecord(
-    val date: String?,
-    val state: String?,
-    val cases_new: Int?,
-    val cases_active: Int?,
-    val cases_import: Int?,
-    val cases_cluster: Int?,
-    val cases_recovered: Int?
+/** One day's report for one state or the whole country. */
+internal data class CovidDay(
+    val date: String,
+    val place: String,
+    val cases: Double,
+    val imported: Double,
+    val recovered: Double?,
+    val active: Double?,
 )
 
-private val STATES = listOf(
-    "Malaysia",
-    "Selangor",
-    "Johor",
-    "Sabah",
-    "Sarawak",
-    "Perak",
-    "Kedah",
-    "Kelantan",
-    "Pulau Pinang",
-    "Pahang",
-    "Terengganu",
-    "Negeri Sembilan",
-    "Melaka",
-    "W.P. Kuala Lumpur",
-    "W.P. Putrajaya",
-    "W.P. Labuan",
-    "Perlis"
-)
+private val columns = listOf("date", "state", "cases_new", "cases_import", "cases_recovered", "cases_active")
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal fun covidDay(cells: List<String>): CovidDay? {
+    val cases = cells[2].toDoubleOrNull() ?: return null
+    return CovidDay(cells[0], cells[1], cases, cells[3].toDoubleOrNull() ?: 0.0, cells[4].toDoubleOrNull(), cells[5].toDoubleOrNull())
+}
+
+/**
+ * Oldest first, without the zeros that stand for "not reported": active cases and recoveries stopped
+ * a few weeks before new cases did, and the file fills the rest with 0. A negative count is an
+ * accounting correction, not a number of people.
+ */
+internal fun reported(days: List<CovidDay>): List<CovidDay> {
+    val sorted = days.sortedBy { it.date }
+    val end = sorted.lastOrNull { (it.active ?: 0.0) != 0.0 || (it.recovered ?: 0.0) != 0.0 }?.date.orEmpty()
+    return sorted.map { day ->
+        if (day.date > end) day.copy(recovered = null, active = null)
+        else day.copy(active = day.active?.takeIf { it >= 0 })
+    }
+}
+
+/** Sums by calendar month, dated on its first day. */
+internal fun monthTotals(days: List<Dated>): List<Dated> =
+    days.groupBy { it.date.take(7) }.toSortedMap().map { (month, same) -> Dated("$month-01", same.sumOf { it.value }) }
+
 @Composable
 fun CovidScreen(navController: NavController) {
-    var selectedState by remember { mutableStateOf(STATES[0]) }
-    var records by remember { mutableStateOf<List<CovidRecord>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var dropdownExpanded by remember { mutableStateOf(false) }
-
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
+    val loader = rememberLoader { refresh ->
+        loadCsv(openDataFile("healthcare/covid_cases"), columns, refresh, ::covidDay)
+            .groupBy { it.place }
+            .mapValues { reported(it.value) }
+            .ifEmpty { throw IllegalStateException("No COVID-19 figures were published. Try again later.") }
     }
-    val gson = remember { Gson() }
-    val scope = rememberCoroutineScope()
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+    var place by rememberSaveable { mutableStateOf(MALAYSIA) }
+    val places = remember(loader.data) { placesInOrder(listOf(MALAYSIA) + loader.data?.keys.orEmpty()) }
+    val days = remember(loader.data, place) { loader.data?.get(place).orEmpty() }
 
-    fun loadData(state: String) {
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            try {
-                val url = buildString {
-                    append("https://api.data.gov.my/data-catalogue?id=covid_cases")
-                    append("&sort=-date")
-                    append("&limit=200")
-                    append("&filter=${state}@state")
-                }
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder().url(url).build()
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                        response.body.string()
-                    }
-                }
-                val type = object : TypeToken<List<CovidRecord>>() {}.type
-                records = gson.fromJson(body, type)
-                if (records.isEmpty()) {
-                    errorMessage = "No data available for $state"
-                }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to fetch data"
-            }
-            isLoading = false
-        }
-    }
+    DataPage(
+        title = stringResource(R.string.covid_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Ministry of Health Malaysia, via data.gov.my. Days are when cases were reported.",
+        filters = { PlaceField(places, place, { place = it }) },
+    ) { byPlace ->
+        val latest = days.lastOrNull() ?: return@DataPage
+        val cases = days.map { Dated(it.date, it.cases) }
+        val total = cases.sumOf { it.value }
 
-    LaunchedEffect(selectedState) {
-        loadData(selectedState)
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("MY COVID-19") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // State selector
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text("State / Region", style = MaterialTheme.typography.labelLarge)
-                            Spacer(Modifier.height(6.dp))
-                            ExposedDropdownMenuBox(
-                                expanded = dropdownExpanded,
-                                onExpandedChange = { dropdownExpanded = it }
-                            ) {
-                                AppTextField(
-                                    value = selectedState,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    trailingIcon = {
-                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                                    singleLine = true
-                                )
-                                ExposedDropdownMenu(
-                                    expanded = dropdownExpanded,
-                                    onDismissRequest = { dropdownExpanded = false }
-                                ) {
-                                    STATES.forEach { state ->
-                                        DropdownMenuItem(
-                                            text = { Text(state) },
-                                            onClick = {
-                                                selectedState = state
-                                                dropdownExpanded = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Loading / Error
-                if (isLoading) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
-                        }
-                    }
-                } else if (errorMessage != null) {
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer
-                            )
-                        ) {
-                            Text(
-                                errorMessage ?: "",
-                                modifier = Modifier.padding(16.dp),
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                    }
-                } else if (records.isNotEmpty()) {
-                    // Summary cards
-                    item {
-                        val latest = records.first()
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(
-                                    "Latest: ${latest.date ?: "N/A"}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    StatCard(
-                                        label = "New Cases",
-                                        value = numberFormat.format(latest.cases_new ?: 0),
-                                        modifier = Modifier.weight(1f),
-                                        valueColor = Color(0xFFE53935)
-                                    )
-                                    StatCard(
-                                        label = "Active",
-                                        value = numberFormat.format(latest.cases_active ?: 0),
-                                        modifier = Modifier.weight(1f),
-                                        valueColor = Color(0xFFFF9800)
-                                    )
-                                    StatCard(
-                                        label = "Recovered",
-                                        value = numberFormat.format(latest.cases_recovered ?: 0),
-                                        modifier = Modifier.weight(1f),
-                                        valueColor = Color(0xFF43A047)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Line chart - daily new cases trend (chronological)
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(
-                                    "Daily New Cases Trend",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(8.dp))
-
-                                val chronological = records.reversed()
-                                val chartPoints = chronological.map { record ->
-                                    ChartPoint(
-                                        label = record.date?.substring(0, 7) ?: "",
-                                        value = (record.cases_new ?: 0).toFloat()
-                                    )
-                                }
-                                val chartLine = ChartLine(
-                                    label = "New Cases",
-                                    points = chartPoints,
-                                    color = Color(0xFFE53935)
-                                )
-                                SimpleLineChart(
-                                    lines = listOf(chartLine),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 4.dp),
-                                    yAxisLabel = "Cases"
-                                )
-                            }
-                        }
-                    }
-
-                    // History header
-                    item {
+        item(key = "hero") {
+            // Reports are uneven from day to day, so the headline is a week.
+            val weeks = cases.asReversed().chunked(7).filter { it.size == 7 }.map { week -> week.sumOf { it.value } }
+            HeroStat(
+                label = "New cases in 7 days",
+                value = wholeNumber(weeks.firstOrNull()),
+                period = "To ${dayLabel(latest.date)}",
+                change = percentChange(weeks.getOrNull(1), weeks.firstOrNull()),
+                changeNote = "since the week before",
+                rise = RiseIs.BAD,
+                history = weeks.take(26).asReversed().map { it.toFloat() },
+                extra = if (latest.date > daysBefore(malaysiaNow(), 60)) null else {
+                    {
                         Text(
-                            "History (${records.size} records)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(vertical = 4.dp)
+                            "Daily reports stopped after ${dayLabel(latest.date)}. These are the last figures published.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-
-                    // Scrollable history cards
-                    items(records) { record ->
-                        val newCases = record.cases_new ?: 0
-                        val cardColor = when {
-                            newCases >= 10000 -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
-                            newCases >= 5000 -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)
-                            newCases >= 1000 -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.2f)
-                            else -> MaterialTheme.colorScheme.surface
-                        }
-
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = cardColor)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        record.date ?: "N/A",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    if (record.cases_import != null && record.cases_import > 0) {
-                                        Text(
-                                            "Imported: ${numberFormat.format(record.cases_import)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        "+${numberFormat.format(newCases)}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFE53935)
-                                    )
-                                    Text(
-                                        "Active: ${numberFormat.format(record.cases_active ?: 0)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFFF9800)
-                                    )
-                                    Text(
-                                        "Recovered: ${numberFormat.format(record.cases_recovered ?: 0)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF43A047)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                },
+            )
+        }
+        item(key = "tiles") {
+            val peak = cases.maxBy { it.value }
+            val active = days.lastOrNull { it.active != null }
+            val recovered = days.lastOrNull { it.recovered != null }
+            val national = byPlace[MALAYSIA].orEmpty().sumOf { it.cases }
+            StatGrid(
+                listOf(
+                    Stat(
+                        "Cases in total", shortFigure(total),
+                        note = if (place == MALAYSIA) "since ${dayLabel(days.first().date)}" else "${shareText(total, national)} of Malaysia",
+                    ),
+                    Stat("Recovered in total", shortFigure(days.sumOf { it.recovered ?: 0.0 }), note = recovered?.let { "to ${dayLabel(it.date)}" }),
+                    Stat("Active cases", wholeNumber(active?.active), note = active?.let { "on ${dayLabel(it.date)}" }),
+                    Stat("Most in one day", wholeNumber(peak.value), note = dayLabel(peak.date)),
+                ),
+            )
+        }
+        item(key = "months") {
+            RangeChartCard(
+                title = "New cases by month",
+                series = listOf(RangeSeries("New cases", extendedColors.chart[0], monthTotals(cases))),
+                ranges = listOf(HistoryRange.ONE_YEAR, HistoryRange.ALL),
+                initial = HistoryRange.ALL,
+                valueFormat = { wholeNumber(it) },
+            )
+        }
+        item(key = "days") {
+            RangeChartCard(
+                title = "New cases by day",
+                series = listOf(RangeSeries("New cases", extendedColors.chart[0], cases)),
+                ranges = listOf(HistoryRange.ONE_MONTH, HistoryRange.THREE_MONTHS, HistoryRange.ONE_YEAR),
+                initial = HistoryRange.THREE_MONTHS,
+                dateLabel = ::dayLabel,
+                valueFormat = { wholeNumber(it) },
+            )
+        }
+        if (place == MALAYSIA) {
+            item(key = "ranking") {
+                val totals = (byPlace - MALAYSIA).mapValues { (_, state) -> state.sumOf { it.cases } }
+                StateRankingCard("Cases by state, in total", totals) { wholeNumber(it) }
             }
-
+        }
+        item(key = "table") {
+            DataTable(
+                title = "By day",
+                columns = listOf("Day", "New cases", "Recovered"),
+                rows = days.takeLast(365).asReversed().map { day ->
+                    val notes = listOfNotNull(
+                        day.active?.let { "${wholeNumber(it)} active" },
+                        day.imported.takeIf { it > 0 }?.let { "${wholeNumber(it)} imported" },
+                    )
+                    DataRow(
+                        dayLabel(day.date),
+                        listOf(wholeNumber(day.cases), wholeNumber(day.recovered)),
+                        note = notes.joinToString(", ").ifEmpty { null },
+                    )
+                },
+            )
         }
     }
 }

@@ -1,162 +1,96 @@
 package cv.toolkit.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.util.Base64
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import cv.toolkit.R
 import com.google.gson.Gson
-import com.google.gson.GsonBuilder
-import com.google.gson.JsonParser
-import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.FormBody
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
-import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
+import cv.toolkit.R
+import cv.toolkit.data.ApiAuth
+import cv.toolkit.data.ApiBody
+import cv.toolkit.data.ApiCollection
+import cv.toolkit.data.BAD_URL
+import cv.toolkit.data.CodecException
+import cv.toolkit.data.HttpAnswer
+import cv.toolkit.data.HttpDraft
+import cv.toolkit.data.NamedValue
+import cv.toolkit.data.SavedApiRequest
+import cv.toolkit.data.allowsBody
+import cv.toolkit.data.buildCurl
+import cv.toolkit.data.describeWebError
+import cv.toolkit.data.headerProblem
+import cv.toolkit.data.parseJson
+import cv.toolkit.data.parseWebUrl
+import cv.toolkit.data.rememberLocalNetworkGate
+import cv.toolkit.data.sendHttp
+import cv.toolkit.data.toDraft
+import cv.toolkit.data.toLists
+import cv.toolkit.data.toPairs
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.AppSlider
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
-import cv.toolkit.ui.components.AppFilterChip
-import cv.toolkit.ui.components.AppSegmentedRow
-import cv.toolkit.ui.components.AppSegment
+import cv.toolkit.ui.components.EmptyState
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.ListRow
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.SearchField
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectField
+import cv.toolkit.ui.components.SwitchRow
+import cv.toolkit.ui.components.copyText
+import cv.toolkit.ui.theme.MonoText
+import java.io.IOException
+import kotlin.math.roundToInt
 
-// ─── Data models ──────────────────────────────────────────────────────────────
+private val apiMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "COPY", "LINK", "PURGE")
 
-private data class SavedApiRequest(
-    val name: String,
-    val method: String,
-    val url: String,
-    val headers: List<List<String>>,
-    val params: List<List<String>> = emptyList(),
-    val body: String = "",
-    val bodyType: String = "json",
-    val authType: String = "none",
-    val authToken: String = "",
-    val authUser: String = "",
-    val authPass: String = "",
-    val authKeyName: String = "",
-    val authKeyValue: String = "",
-    val authKeyIn: String = "header",
-    val timeout: Int = 30,
-    val followRedirects: Boolean = true,
-    val verifySSL: Boolean = true
-)
+private enum class ApiTab(val label: String) { PARAMS("Params"), HEADERS("Headers"), AUTH("Auth"), BODY("Body") }
 
-private data class ApiResponse(
-    val statusCode: Int,
-    val statusMessage: String,
-    val responseTimeMs: Long,
-    val headers: List<Pair<String, String>>,
-    val body: String,
-    val bodySize: Long,
-    val protocol: String
-)
+private enum class ApiDialog { SAVE, SAVED, CURL, SETTINGS, PRESETS, NEW_PRESET }
 
-private const val PREFS_NAME = "api_tester_collection"
-private const val PREFS_KEY_REQUESTS = "saved_requests"
-
-private val httpMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "COPY", "LINK", "PURGE")
-
-private fun methodColor(method: String): Color = when (method) {
-    "GET" -> Color(0xFF4CAF50)
-    "POST" -> Color(0xFFFF9800)
-    "PUT" -> Color(0xFF2196F3)
-    "PATCH" -> Color(0xFF9C27B0)
-    "DELETE" -> Color(0xFFF44336)
-    "HEAD" -> Color(0xFF607D8B)
-    "OPTIONS" -> Color(0xFF009688)
-    else -> Color(0xFF795548)
-}
-
-// ─── Persistence ──────────────────────────────────────────────────────────────
-
-private fun loadSavedRequests(context: Context): List<SavedApiRequest> {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val json = prefs.getString(PREFS_KEY_REQUESTS, null) ?: return emptyList()
-    return try {
-        val type = object : TypeToken<List<SavedApiRequest>>() {}.type
-        Gson().fromJson(json, type)
-    } catch (_: Exception) { emptyList() }
-}
-
-private fun saveSavedRequests(context: Context, requests: List<SavedApiRequest>) {
-    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .edit().putString(PREFS_KEY_REQUESTS, Gson().toJson(requests)).apply()
-}
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-private fun prettyPrintJson(raw: String): String {
-    return try {
-        val el = JsonParser.parseString(raw)
-        GsonBuilder().setPrettyPrinting().create().toJson(el)
-    } catch (_: Exception) { raw }
-}
-
-private fun buildCurlCommand(
-    method: String, url: String,
-    headers: List<Pair<String, String>>,
-    body: String, bodyType: String
-): String {
-    val sb = StringBuilder("curl -X $method")
-    headers.filter { it.first.isNotBlank() }.forEach { (k, v) ->
-        sb.append(" \\\n  -H '${k}: ${v}'")
-    }
-    if (method in listOf("POST", "PUT", "PATCH") && body.isNotBlank()) {
-        val escaped = body.replace("'", "'\\''")
-        if (bodyType == "form") {
-            sb.append(" \\\n  --data-urlencode '$escaped'")
-        } else {
-            sb.append(" \\\n  -d '$escaped'")
-        }
-    }
-    sb.append(" \\\n  '$url'")
-    return sb.toString()
-}
-
-private fun formatBytes(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
-    else -> "%.2f MB".format(bytes / (1024.0 * 1024.0))
-}
-
-private val defaultHeaderPresets = listOf(
+private val builtInPresets = listOf(
     "Content-Type" to "application/json",
     "Content-Type" to "application/x-www-form-urlencoded",
     "Content-Type" to "text/xml",
@@ -174,1130 +108,433 @@ private val defaultHeaderPresets = listOf(
     "X-Custom-Header" to "",
 )
 
-private const val PREFS_KEY_CUSTOM_PRESETS = "custom_header_presets"
+private val apiRequestSaver = Saver<SavedApiRequest, String>(
+    // A very long body would make Android close the app when it saves the page.
+    save = { Gson().toJson(if (it.body.length > 60_000) it.copy(body = "") else it) },
+    restore = { Gson().fromJson(it, SavedApiRequest::class.java) },
+)
 
-private fun loadCustomPresets(context: Context): List<Pair<String, String>> {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val json = prefs.getString(PREFS_KEY_CUSTOM_PRESETS, null) ?: return emptyList()
-    return try {
-        val type = object : TypeToken<List<List<String>>>() {}.type
-        val raw: List<List<String>> = Gson().fromJson(json, type)
-        raw.map { Pair(it.getOrElse(0) { "" }, it.getOrElse(1) { "" }) }
-    } catch (_: Exception) { emptyList() }
-}
-
-private fun saveCustomPresets(context: Context, presets: List<Pair<String, String>>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val raw = presets.map { listOf(it.first, it.second) }
-    prefs.edit().putString(PREFS_KEY_CUSTOM_PRESETS, Gson().toJson(raw)).apply()
-}
-
-// ─── Main Screen ──────────────────────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ApiTesterScreen(navController: NavController) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val snackbarHostState = remember { SnackbarHostState() }
+    val gate = rememberLocalNetworkGate()
+    val run = rememberToolRun()
+    val collection = remember { ApiCollection(context) }
+    var request by rememberSaveable(stateSaver = apiRequestSaver) { mutableStateOf(SavedApiRequest()) }
+    var tab by rememberSaveable { mutableStateOf(ApiTab.PARAMS) }
+    var dialog by remember { mutableStateOf<ApiDialog?>(null) }
+    var addressError by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var answer by remember { mutableStateOf<HttpAnswer?>(null) }
+    var sentMethod by remember { mutableStateOf("") }
 
-    // ── Request state
-    var selectedMethod by remember { mutableStateOf("GET") }
-    var showMethodDropdown by remember { mutableStateOf(false) }
-    var urlInput by remember { mutableStateOf("") }
-    var requestBody by remember { mutableStateOf("") }
-    var bodyType by remember { mutableStateOf("json") } // json, form, raw, xml, none
-    var headers by remember { mutableStateOf(listOf(Pair("", ""))) }
-    var queryParams by remember { mutableStateOf(listOf(Pair("", ""))) }
-
-    // ── Auth state
-    var authType by remember { mutableStateOf("none") } // none, bearer, basic, apikey
-    var authToken by remember { mutableStateOf("") }
-    var authUser by remember { mutableStateOf("") }
-    var authPass by remember { mutableStateOf("") }
-    var authKeyName by remember { mutableStateOf("") }
-    var authKeyValue by remember { mutableStateOf("") }
-    var authKeyIn by remember { mutableStateOf("header") } // header, query
-
-    // ── Settings state
-    var timeout by remember { mutableIntStateOf(30) }
-    var followRedirects by remember { mutableStateOf(true) }
-    var verifySSL by remember { mutableStateOf(true) }
-
-    // ── Tab state: 0=Params, 1=Headers, 2=Auth, 3=Body, 4=Response
-    var selectedTab by remember { mutableIntStateOf(1) }
-
-    // ── Response state
-    var isLoading by remember { mutableStateOf(false) }
-    var apiResponse by remember { mutableStateOf<ApiResponse?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    // ── Dialog state
-    var showSaveDialog by remember { mutableStateOf(false) }
-    var saveRequestName by remember { mutableStateOf("") }
-    var showLoadDialog by remember { mutableStateOf(false) }
-    var savedRequests by remember { mutableStateOf(loadSavedRequests(context)) }
-    var showCurlDialog by remember { mutableStateOf(false) }
-    var showPresetsMenu by remember { mutableStateOf(false) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
-    var showSavePresetDialog by remember { mutableStateOf(false) }
-    var newPresetKey by remember { mutableStateOf("") }
-    var newPresetValue by remember { mutableStateOf("") }
-    var customPresets by remember { mutableStateOf(loadCustomPresets(context)) }
-
-    // ── Build final URL with query params
-    fun buildFinalUrl(): String {
-        var url = urlInput.trim()
-        if (url.isBlank()) return ""
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            url = "https://$url"
-        }
-        val validParams = queryParams.filter { it.first.isNotBlank() }
-        if (validParams.isNotEmpty()) {
-            val separator = if (url.contains("?")) "&" else "?"
-            val paramStr = validParams.joinToString("&") { (k, v) ->
-                "${java.net.URLEncoder.encode(k, "UTF-8")}=${java.net.URLEncoder.encode(v, "UTF-8")}"
-            }
-            url += separator + paramStr
-        }
-        // API Key in query param
-        if (authType == "apikey" && authKeyIn == "query" && authKeyName.isNotBlank()) {
-            val sep = if (url.contains("?")) "&" else "?"
-            url += "${sep}${java.net.URLEncoder.encode(authKeyName, "UTF-8")}=${java.net.URLEncoder.encode(authKeyValue, "UTF-8")}"
-        }
-        return url
+    fun draft(): HttpDraft? {
+        val url = parseWebUrl(request.url)
+        addressError = if (url != null) null else if (request.url.isBlank()) "Enter the address to send it to." else BAD_URL
+        return url?.let { request.toDraft(it) }
     }
 
-    // ── Build all headers including auth
-    fun buildAllHeaders(): List<Pair<String, String>> {
-        val result = headers.filter { it.first.isNotBlank() && it.second.isNotBlank() }.toMutableList()
-        // Auth headers
-        when (authType) {
-            "bearer" -> if (authToken.isNotBlank()) result.add("Authorization" to "Bearer $authToken")
-            "basic" -> {
-                val encoded = Base64.encodeToString("$authUser:$authPass".toByteArray(), Base64.NO_WRAP)
-                result.add("Authorization" to "Basic $encoded")
-            }
-            "apikey" -> if (authKeyIn == "header" && authKeyName.isNotBlank()) {
-                result.add(authKeyName to authKeyValue)
-            }
-        }
-        // Default User-Agent if not set
-        if (result.none { it.first.equals("User-Agent", ignoreCase = true) }) {
-            result.add("User-Agent" to "CVToolkit/1.0")
-        }
-        // Content-Type based on body type if not set
-        if (selectedMethod in listOf("POST", "PUT", "PATCH") && result.none { it.first.equals("Content-Type", ignoreCase = true) }) {
-            when (bodyType) {
-                "json" -> result.add("Content-Type" to "application/json")
-                "form" -> result.add("Content-Type" to "application/x-www-form-urlencoded")
-                "xml" -> result.add("Content-Type" to "text/xml")
-                "graphql" -> result.add("Content-Type" to "application/json")
-                "raw" -> result.add("Content-Type" to "text/plain")
-            }
-        }
-        return result
-    }
-
-    @Suppress("CustomX509TrustManager", "TrustAllX509TrustManager")
-    fun sendRequest() {
-        val finalUrl = buildFinalUrl()
-        if (finalUrl.isBlank()) return
-
-        isLoading = true
-        errorMessage = null
-        apiResponse = null
-
-        val allHeaders = buildAllHeaders()
-        val method = selectedMethod
-        val body = requestBody
-        val currentBodyType = bodyType
-        val currentTimeout = timeout.toLong()
-        val currentFollowRedirects = followRedirects
-        val currentVerifySSL = verifySSL
-
-        scope.launch {
-            try {
-                val response = withContext(Dispatchers.IO) {
-                    val clientBuilder = OkHttpClient.Builder()
-                        .connectTimeout(currentTimeout, TimeUnit.SECONDS)
-                        .readTimeout(currentTimeout, TimeUnit.SECONDS)
-                        .writeTimeout(currentTimeout, TimeUnit.SECONDS)
-                        .followRedirects(currentFollowRedirects)
-                        .followSslRedirects(currentFollowRedirects)
-
-                    if (!currentVerifySSL) {
-                        val trustAll = object : X509TrustManager {
-                            override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                            override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-                        }
-                        val sslContext = SSLContext.getInstance("TLS")
-                        sslContext.init(null, arrayOf<TrustManager>(trustAll), SecureRandom())
-                        clientBuilder.sslSocketFactory(sslContext.socketFactory, trustAll)
-                        clientBuilder.hostnameVerifier { _, _ -> true }
-                    }
-
-                    val client = clientBuilder.build()
-                    val requestBuilder = Request.Builder().url(finalUrl)
-
-                    allHeaders.forEach { (key, value) -> requestBuilder.addHeader(key, value) }
-
-                    val requestBodyObj = when {
-                        method in listOf("POST", "PUT", "PATCH") && currentBodyType == "form" && body.isNotBlank() -> {
-                            val formBuilder = FormBody.Builder()
-                            body.lines().forEach { line ->
-                                val parts = line.split("=", limit = 2)
-                                if (parts.size == 2) formBuilder.add(parts[0].trim(), parts[1].trim())
-                            }
-                            formBuilder.build()
-                        }
-                        method in listOf("POST", "PUT", "PATCH") && body.isNotBlank() -> {
-                            val ct = allHeaders.firstOrNull { it.first.equals("Content-Type", ignoreCase = true) }?.second
-                                ?: "application/json"
-                            body.toRequestBody(ct.toMediaTypeOrNull())
-                        }
-                        method in listOf("POST", "PUT", "PATCH") -> "".toRequestBody(null)
-                        method == "DELETE" && body.isNotBlank() -> {
-                            val ct = allHeaders.firstOrNull { it.first.equals("Content-Type", ignoreCase = true) }?.second
-                                ?: "application/json"
-                            body.toRequestBody(ct.toMediaTypeOrNull())
-                        }
-                        else -> null
-                    }
-
-                    requestBuilder.method(method, requestBodyObj)
-
-                    val startTime = System.currentTimeMillis()
-                    val response = client.newCall(requestBuilder.build()).execute()
-                    val elapsed = System.currentTimeMillis() - startTime
-
-                    val responseHeaders = mutableListOf<Pair<String, String>>()
-                    response.headers.forEach { (name, value) -> responseHeaders.add(name to value) }
-
-                    val responseBodyBytes = response.body.bytes()
-                    val responseBody = String(responseBodyBytes)
-                    val bodySize = responseBodyBytes.size.toLong()
-
-                    ApiResponse(
-                        statusCode = response.code,
-                        statusMessage = response.message.ifEmpty { "OK" },
-                        responseTimeMs = elapsed,
-                        headers = responseHeaders,
-                        body = responseBody,
-                        bodySize = bodySize,
-                        protocol = response.protocol.toString()
-                    )
+    fun send() {
+        val draft = draft() ?: return
+        val url = parseWebUrl(draft.url) ?: return
+        val timeout = request.timeout.coerceIn(1, 300)
+        gate(url.host) { granted ->
+            answer = null
+            problem = if (granted) null else LOCAL_NETWORK_DENIED
+            if (granted) run.start {
+                try {
+                    val received = sendHttp(url, draft, timeout)
+                    sentMethod = draft.method
+                    answer = received
+                } catch (e: IOException) {
+                    problem = describeWebError(e)
+                } catch (e: IllegalArgumentException) {
+                    problem = describeWebError(e)
                 }
-                apiResponse = response
-                selectedTab = 4
-            } catch (e: Exception) {
-                errorMessage = "${e.javaClass.simpleName}: ${e.message}"
-            } finally {
-                isLoading = false
             }
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.api_tester_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                    }
-                },
-                actions = {
-                    // Settings
-                    IconButton(onClick = { showSettingsDialog = true }) {
-                        Icon(Icons.Filled.Settings, "Settings")
-                    }
-                    // cURL
-                    IconButton(onClick = { showCurlDialog = true }) {
-                        Icon(Icons.Filled.Terminal, "cURL")
-                    }
-                    // Load
-                    IconButton(onClick = {
-                        savedRequests = loadSavedRequests(context)
-                        showLoadDialog = true
-                    }) {
-                        Icon(Icons.Filled.FolderOpen, "Load")
-                    }
-                    // Save
-                    IconButton(onClick = {
-                        saveRequestName = ""
-                        showSaveDialog = true
-                    }) {
-                        Icon(Icons.Filled.Save, "Save")
-                    }
-                }
+    fun open(saved: SavedApiRequest) {
+        run.stop()
+        request = saved
+        addressError = null
+        problem = null
+        answer = null
+        dialog = null
+    }
+
+    ToolPage(
+        title = stringResource(R.string.api_tester_title),
+        onBack = { navController.popBackStack() },
+        actions = {
+            ShareResultAction(answer != null) { answer?.let { answerReport(sentMethod, it) }.orEmpty() }
+            IconButton(onClick = { dialog = ApiDialog.SAVED }) { Icon(Icons.Filled.Bookmarks, "Saved requests") }
+            MoreMenu(
+                listOf(
+                    MenuAction("Save request") { dialog = ApiDialog.SAVE },
+                    MenuAction("Show as cURL") { if (draft() != null) dialog = ApiDialog.CURL },
+                    MenuAction("Settings") { dialog = ApiDialog.SETTINGS },
+                    MenuAction("Start over") { open(SavedApiRequest()) },
+                ),
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Spacer(Modifier.height(4.dp))
-
-            // ── Method + URL row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ExposedDropdownMenuBox(
-                    expanded = showMethodDropdown,
-                    onExpandedChange = { showMethodDropdown = it },
-                    modifier = Modifier.width(128.dp)
-                ) {
-                    AppTextField(
-                        value = selectedMethod,
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = showMethodDropdown) },
-                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true),
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = methodColor(selectedMethod)
-                        )
-                    )
-                    ExposedDropdownMenu(
-                        expanded = showMethodDropdown,
-                        onDismissRequest = { showMethodDropdown = false }
-                    ) {
-                        httpMethods.forEach { method ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(method, fontWeight = FontWeight.Bold, color = methodColor(method))
-                                },
-                                onClick = { selectedMethod = method; showMethodDropdown = false }
-                            )
-                        }
-                    }
-                }
-
-                AppTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    placeholder = { Text("https://api.example.com/v1/users") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    trailingIcon = {
-                        if (urlInput.isNotEmpty()) {
-                            IconButton(onClick = { urlInput = "" }) {
-                                Icon(Icons.Filled.Clear, "Clear", Modifier.size(18.dp))
-                            }
-                        }
-                    }
+    ) {
+        SectionCard {
+            SelectField("Method", apiMethods, request.method, { request = request.copy(method = it) })
+            PasteField(
+                value = request.url,
+                onValueChange = {
+                    request = request.copy(url = it)
+                    addressError = null
+                },
+                label = "Web address",
+                placeholder = "https://api.example.com/v1/users",
+                singleLine = true,
+                error = addressError,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+            )
+            PillTabs(ApiTab.entries, tab, { tab = it }, label = { it.label })
+            when (tab) {
+                ApiTab.PARAMS -> NamedValueList(request.params.toPairs(), { request = request.copy(params = it.toLists()) }, "parameter")
+                ApiTab.HEADERS -> NamedValueList(
+                    items = request.headers.toPairs(),
+                    onChange = { request = request.copy(headers = it.toLists()) },
+                    noun = "header",
+                    suggestedNames = headerNames,
+                    suggestedValues = ::headerValues,
+                    problem = ::headerProblem,
+                    moreActions = { ActionButton("Presets", { dialog = ApiDialog.PRESETS }, Modifier.weight(1f), ActionTone.SECONDARY) },
                 )
+                ApiTab.AUTH -> SignInFields(request) { request = it }
+                ApiTab.BODY -> BodyFields(request) { request = it }
             }
-
-            // ── Send button
-            AppButton(
-                onClick = { sendRequest() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = urlInput.isNotBlank() && !isLoading,
-                colors = ButtonDefaults.buttonColors(containerColor = methodColor(selectedMethod))
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                } else {
-                    Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text("Send Request", fontWeight = FontWeight.Bold)
-            }
-
-            // ── Error
-            errorMessage?.let {
-                AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Error, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(it, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            // ── Tabs: Params | Headers | Auth | Body | Response
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selectedTab,
-                modifier = Modifier.fillMaxWidth(),
-                edgePadding = 0.dp,
-                divider = {}
-            ) {
-                val paramCount = queryParams.count { it.first.isNotBlank() }
-                val headerCount = headers.count { it.first.isNotBlank() }
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 },
-                    text = { Text("Params" + if (paramCount > 0) " ($paramCount)" else "") })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 },
-                    text = { Text("Headers" + if (headerCount > 0) " ($headerCount)" else "") })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 },
-                    text = { Text("Auth" + if (authType != "none") " \u2022" else "") })
-                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 },
-                    text = { Text("Body") })
-                Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 },
-                    text = {
-                        if (apiResponse != null) {
-                            val r = apiResponse!!
-                            Text("${r.statusCode} \u2022 ${r.responseTimeMs}ms")
-                        } else Text("Response")
-                    })
-            }
-
-            HorizontalDivider()
-
-            // ── Tab content
-            when (selectedTab) {
-                // ── PARAMS TAB
-                0 -> KeyValueEditor(
-                    items = queryParams,
-                    onItemsChange = { queryParams = it },
-                    keyPlaceholder = "Parameter",
-                    valuePlaceholder = "Value",
-                    addLabel = "Add Parameter",
-                    modifier = Modifier.weight(1f)
-                )
-
-                // ── HEADERS TAB
-                1 -> Column(Modifier.weight(1f)) {
-                    // Presets row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Quick Add:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Box {
-                            AssistChip(
-                                onClick = { showPresetsMenu = true },
-                                label = { Text("Presets") },
-                                leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(16.dp)) }
-                            )
-                            DropdownMenu(expanded = showPresetsMenu, onDismissRequest = { showPresetsMenu = false }) {
-                                // Custom presets first
-                                if (customPresets.isNotEmpty()) {
-                                    DropdownMenuItem(
-                                        text = { Text("MY PRESETS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
-                                        onClick = {},
-                                        enabled = false
-                                    )
-                                    customPresets.forEachIndexed { index, (k, v) ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                    Column(Modifier.weight(1f)) {
-                                                        Text(k, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                                        Text(v.ifEmpty { "(empty)" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                                    }
-                                                    IconButton(
-                                                        onClick = {
-                                                            customPresets = customPresets.toMutableList().also { it.removeAt(index) }
-                                                            saveCustomPresets(context, customPresets)
-                                                        },
-                                                        modifier = Modifier.size(24.dp)
-                                                    ) {
-                                                        Icon(Icons.Filled.Close, "Remove", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
-                                                    }
-                                                }
-                                            },
-                                            onClick = {
-                                                headers = headers + Pair(k, v)
-                                                showPresetsMenu = false
-                                            }
-                                        )
-                                    }
-                                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                }
-                                // Default presets
-                                DropdownMenuItem(
-                                    text = { Text("BUILT-IN", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                    onClick = {},
-                                    enabled = false
-                                )
-                                defaultHeaderPresets.forEach { (k, v) ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(k, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                                if (v.isNotBlank()) Text(v, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                            }
-                                        },
-                                        onClick = {
-                                            headers = headers + Pair(k, v)
-                                            showPresetsMenu = false
-                                        }
-                                    )
-                                }
-                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                // Save custom preset option
-                                DropdownMenuItem(
-                                    text = {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Icon(Icons.Filled.BookmarkAdd, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                                            Text("Save Custom Preset...", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    },
-                                    onClick = {
-                                        showPresetsMenu = false
-                                        newPresetKey = ""
-                                        newPresetValue = ""
-                                        showSavePresetDialog = true
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    KeyValueEditor(
-                        items = headers,
-                        onItemsChange = { headers = it },
-                        keyPlaceholder = "Header Name",
-                        valuePlaceholder = "Header Value",
-                        addLabel = "Add Header",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // ── AUTH TAB
-                2 -> AppCard(
-                    modifier = Modifier.fillMaxWidth().weight(1f)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text("Authorization", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-
-                        AppSegmentedRow(Modifier.fillMaxWidth()) {
-                            listOf("none" to "None", "bearer" to "Bearer", "basic" to "Basic", "apikey" to "API Key").forEachIndexed { index, (tag, label) ->
-                                AppSegment(
-                                    selected = authType == tag,
-                                    onClick = { authType = tag }
-                                ) { Text(label, style = MaterialTheme.typography.labelSmall) }
-                            }
-                        }
-
-                        when (authType) {
-                            "bearer" -> {
-                                AppTextField(
-                                    value = authToken,
-                                    onValueChange = { authToken = it },
-                                    label = { Text("Token") },
-                                    placeholder = { Text("Enter Bearer token") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                    minLines = 3
-                                )
-                                Text(
-                                    "Will be sent as: Authorization: Bearer <token>",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            "basic" -> {
-                                AppTextField(
-                                    value = authUser,
-                                    onValueChange = { authUser = it },
-                                    label = { Text("Username") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true
-                                )
-                                AppTextField(
-                                    value = authPass,
-                                    onValueChange = { authPass = it },
-                                    label = { Text("Password") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true
-                                )
-                                Text(
-                                    "Will be sent as: Authorization: Basic <base64(user:pass)>",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            "apikey" -> {
-                                AppTextField(
-                                    value = authKeyName,
-                                    onValueChange = { authKeyName = it },
-                                    label = { Text("Key Name") },
-                                    placeholder = { Text("e.g. X-API-Key") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true
-                                )
-                                AppTextField(
-                                    value = authKeyValue,
-                                    onValueChange = { authKeyValue = it },
-                                    label = { Text("Key Value") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Send in:", style = MaterialTheme.typography.labelMedium)
-                                    Spacer(Modifier.width(12.dp))
-                                    AppFilterChip(selected = authKeyIn == "header", onClick = { authKeyIn = "header" }, label = { Text("Header") })
-                                    Spacer(Modifier.width(8.dp))
-                                    AppFilterChip(selected = authKeyIn == "query", onClick = { authKeyIn = "query" }, label = { Text("Query Param") })
-                                }
-                            }
-                            else -> {
-                                Text("No authorization", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-
-                // ── BODY / PAYLOAD TAB
-                3 -> AppCard(
-                    modifier = Modifier.fillMaxWidth().weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("Request Payload", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(8.dp))
-                        // Body type selector
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                "none" to "None", "json" to "JSON", "form" to "Form Data",
-                                "graphql" to "GraphQL", "raw" to "Raw", "xml" to "XML"
-                            ).forEach { (tag, label) ->
-                                AppFilterChip(
-                                    selected = bodyType == tag,
-                                    onClick = { bodyType = tag },
-                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-
-                        when (bodyType) {
-                            "none" -> {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(Icons.Filled.Block, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
-                                        Spacer(Modifier.height(8.dp))
-                                        Text("No payload for this request", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                            "form" -> {
-                                // Form data as key-value pairs editor
-                                Text("Form fields (key=value per line, or use editor below):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(4.dp))
-                                AppTextField(
-                                    value = requestBody,
-                                    onValueChange = { requestBody = it },
-                                    placeholder = { Text("username=admin\npassword=secret\nemail=user@example.com\nremember=true", style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)) },
-                                    modifier = Modifier.fillMaxSize(),
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, lineHeight = 20.sp),
-                                    label = { Text("Form Fields (key=value)") }
-                                )
-                            }
-                            "graphql" -> {
-                                AppTextField(
-                                    value = requestBody,
-                                    onValueChange = { requestBody = it },
-                                    placeholder = {
-                                        Text(
-                                            "{\n  \"query\": \"query { users { id name email } }\",\n  \"variables\": {}\n}",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, lineHeight = 20.sp),
-                                    label = { Text("GraphQL Query (JSON)") }
-                                )
-                            }
-                            else -> {
-                                val (placeholder, label) = when (bodyType) {
-                                    "json" -> "{\n  \"key\": \"value\",\n  \"name\": \"example\",\n  \"items\": [1, 2, 3]\n}" to "JSON Payload"
-                                    "xml" -> "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root>\n  <item id=\"1\">value</item>\n</root>" to "XML Payload"
-                                    else -> "Enter request body / payload..." to "Raw Payload"
-                                }
-                                AppTextField(
-                                    value = requestBody,
-                                    onValueChange = { requestBody = it },
-                                    placeholder = { Text(placeholder, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)) },
-                                    modifier = Modifier.fillMaxSize(),
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, lineHeight = 20.sp),
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // ── RESPONSE TAB
-                4 -> {
-                    if (apiResponse != null) {
-                        val response = apiResponse!!
-                        // Status bar
-                        AppCard(
-                            colors = CardDefaults.cardColors(
-                                containerColor = when {
-                                    response.statusCode in 200..299 -> Color(0xFF4CAF50).copy(alpha = 0.15f)
-                                    response.statusCode in 300..399 -> Color(0xFFFF9800).copy(alpha = 0.15f)
-                                    else -> Color(0xFFF44336).copy(alpha = 0.15f)
-                                }
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(
-                                        shape = MaterialTheme.shapes.small,
-                                        color = when {
-                                            response.statusCode in 200..299 -> Color(0xFF4CAF50)
-                                            response.statusCode in 300..399 -> Color(0xFFFF9800)
-                                            else -> Color(0xFFF44336)
-                                        }
-                                    ) {
-                                        Text(
-                                            "${response.statusCode}",
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                    }
-                                    Column {
-                                        Text(response.statusMessage, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text(response.protocol.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("${response.responseTimeMs}ms", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                    Text(formatBytes(response.bodySize), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-
-                        // Response sub-tabs
-                        var responseSubTab by remember { mutableIntStateOf(0) }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AppFilterChip(selected = responseSubTab == 0, onClick = { responseSubTab = 0 }, label = { Text("Body") })
-                            AppFilterChip(selected = responseSubTab == 1, onClick = { responseSubTab = 1 }, label = { Text("Headers (${response.headers.size})") })
-                        }
-
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth().weight(1f)
-                        ) {
-                            when (responseSubTab) {
-                                0 -> {
-                                    Column {
-                                        // Action bar
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                                            horizontalArrangement = Arrangement.End,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            TextButton(onClick = {
-                                                clipboard.setPrimaryClip(ClipData.newPlainText("response", response.body))
-                                                scope.launch { snackbarHostState.showSnackbar("Response copied") }
-                                            }) {
-                                                Icon(Icons.Filled.ContentCopy, null, Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("Copy", style = MaterialTheme.typography.labelSmall)
-                                            }
-                                        }
-                                        SelectionContainer {
-                                            Text(
-                                                text = prettyPrintJson(response.body).ifEmpty { "(empty response)" },
-                                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, lineHeight = 18.sp),
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                                                    .verticalScroll(rememberScrollState())
-                                                    .horizontalScroll(rememberScrollState())
-                                            )
-                                        }
-                                    }
-                                }
-                                1 -> {
-                                    LazyColumn(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        items(response.headers) { (key, value) ->
-                                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-                                                Text(
-                                                    key,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.width(130.dp)
-                                                )
-                                                Text(
-                                                    value,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    modifier = Modifier.weight(1f),
-                                                    maxLines = 3,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else if (isLoading) {
-                        AppCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                CircularProgressIndicator()
-                                Spacer(Modifier.height(16.dp))
-                                Text("Sending request...", style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    } else {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                        ) {
-                            Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                Icon(Icons.Filled.Api, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-                                Spacer(Modifier.height(16.dp))
-                                Text("No response yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                                Spacer(Modifier.height(4.dp))
-                                Text("Enter a URL and hit Send", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
-
+            summary(request)?.let { HintText(it) }
+            RunButton("Send", run.isRunning, ::send, run::stop)
         }
+        problem?.let { ErrorCard(it) }
+        answer?.let { AnswerCards(it) }
     }
 
-    // ── Save Dialog
-    if (showSaveDialog) {
-        AlertDialog(
-            onDismissRequest = { showSaveDialog = false },
-            title = { Text("Save Request") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Save the current request configuration to your collection.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AppTextField(
-                        value = saveRequestName,
-                        onValueChange = { saveRequestName = it },
-                        label = { Text("Request Name") },
-                        placeholder = { Text("e.g. Get Users, Create Post") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    if (urlInput.isNotBlank()) {
-                        Text(
-                            "$selectedMethod $urlInput",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = methodColor(selectedMethod),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+    val close = { dialog = null }
+    when (dialog) {
+        ApiDialog.SAVE -> SaveRequestDialog(request, collection, close)
+        ApiDialog.SAVED -> SavedRequestsSheet(collection, ::open, close)
+        ApiDialog.CURL -> CurlDialog(remember { parseWebUrl(request.url)?.let { buildCurl(request.toDraft(it)) }.orEmpty() }, close)
+        ApiDialog.SETTINGS -> RequestSettingsDialog(request, { request = it }, close)
+        ApiDialog.PRESETS -> PresetsSheet(
+            collection = collection,
+            onPick = {
+                request = request.copy(headers = request.headers.plusElement(listOf(it.first, it.second)))
+                dialog = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (saveRequestName.isNotBlank()) {
-                            val request = SavedApiRequest(
-                                name = saveRequestName.trim(),
-                                method = selectedMethod,
-                                url = urlInput,
-                                headers = headers.filter { it.first.isNotBlank() }.map { listOf(it.first, it.second) },
-                                params = queryParams.filter { it.first.isNotBlank() }.map { listOf(it.first, it.second) },
-                                body = requestBody,
-                                bodyType = bodyType,
-                                authType = authType,
-                                authToken = authToken,
-                                authUser = authUser,
-                                authPass = authPass,
-                                authKeyName = authKeyName,
-                                authKeyValue = authKeyValue,
-                                authKeyIn = authKeyIn,
-                                timeout = timeout,
-                                followRedirects = followRedirects,
-                                verifySSL = verifySSL
-                            )
-                            val current = loadSavedRequests(context).toMutableList()
-                            current.add(request)
-                            saveSavedRequests(context, current)
-                            savedRequests = current
-                            showSaveDialog = false
-                            scope.launch { snackbarHostState.showSnackbar("Request saved") }
-                        }
-                    },
-                    enabled = saveRequestName.isNotBlank()
-                ) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showSaveDialog = false }) { Text("Cancel") } }
+            onNew = { dialog = ApiDialog.NEW_PRESET },
+            onDismiss = close,
         )
-    }
-
-    // ── Load Dialog
-    if (showLoadDialog) {
-        AlertDialog(
-            onDismissRequest = { showLoadDialog = false },
-            title = { Text("Saved Requests (${savedRequests.size})") },
-            text = {
-                if (savedRequests.isEmpty()) {
-                    Text("No saved requests yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 400.dp)) {
-                        items(savedRequests) { request ->
-                            AppCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(request.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(shape = MaterialTheme.shapes.extraSmall, color = methodColor(request.method).copy(alpha = 0.2f)) {
-                                                Text(request.method, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = methodColor(request.method))
-                                            }
-                                            Text(request.url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                    Row {
-                                        IconButton(onClick = {
-                                            selectedMethod = request.method
-                                            urlInput = request.url
-                                            headers = if (request.headers.isNotEmpty()) request.headers.map { Pair(it.getOrElse(0) { "" }, it.getOrElse(1) { "" }) } else listOf(Pair("", ""))
-                                            queryParams = if (request.params.isNotEmpty()) request.params.map { Pair(it.getOrElse(0) { "" }, it.getOrElse(1) { "" }) } else listOf(Pair("", ""))
-                                            requestBody = request.body
-                                            bodyType = request.bodyType
-                                            authType = request.authType
-                                            authToken = request.authToken
-                                            authUser = request.authUser
-                                            authPass = request.authPass
-                                            authKeyName = request.authKeyName
-                                            authKeyValue = request.authKeyValue
-                                            authKeyIn = request.authKeyIn
-                                            timeout = request.timeout
-                                            followRedirects = request.followRedirects
-                                            verifySSL = request.verifySSL
-                                            selectedTab = 1
-                                            showLoadDialog = false
-                                        }, modifier = Modifier.size(32.dp)) {
-                                            Icon(Icons.Filled.FileOpen, "Load", Modifier.size(18.dp))
-                                        }
-                                        IconButton(onClick = {
-                                            val updated = savedRequests.toMutableList().also { it.remove(request) }
-                                            saveSavedRequests(context, updated)
-                                            savedRequests = updated
-                                        }, modifier = Modifier.size(32.dp)) {
-                                            Icon(Icons.Filled.Delete, "Delete", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        ApiDialog.NEW_PRESET -> NamedValueDialog(
+            title = "New preset",
+            initial = "" to "",
+            onSave = {
+                collection.presets += it
+                dialog = ApiDialog.PRESETS
             },
-            confirmButton = { TextButton(onClick = { showLoadDialog = false }) { Text("Close") } }
+            onDismiss = close,
+            suggestedNames = headerNames,
+            suggestedValues = ::headerValues,
+            problem = ::headerProblem,
         )
-    }
-
-    // ── cURL Dialog
-    if (showCurlDialog) {
-        val curlCmd = buildCurlCommand(selectedMethod, buildFinalUrl(), buildAllHeaders(), requestBody, bodyType)
-        AlertDialog(
-            onDismissRequest = { showCurlDialog = false },
-            title = { Text("cURL Command") },
-            text = {
-                SelectionContainer {
-                    Text(
-                        curlCmd,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, lineHeight = 18.sp),
-                        modifier = Modifier.verticalScroll(rememberScrollState())
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("curl", curlCmd))
-                    scope.launch { snackbarHostState.showSnackbar("cURL copied") }
-                    showCurlDialog = false
-                }) { Text("Copy") }
-            },
-            dismissButton = { TextButton(onClick = { showCurlDialog = false }) { Text("Close") } }
-        )
-    }
-
-    // ── Save Custom Preset Dialog
-    if (showSavePresetDialog) {
-        AlertDialog(
-            onDismissRequest = { showSavePresetDialog = false },
-            title = { Text("Save Custom Header Preset") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "Save a custom header as a preset for quick access.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    AppTextField(
-                        value = newPresetKey,
-                        onValueChange = { newPresetKey = it },
-                        label = { Text("Header Name") },
-                        placeholder = { Text("e.g. X-Api-Key, Authorization") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                    )
-                    AppTextField(
-                        value = newPresetValue,
-                        onValueChange = { newPresetValue = it },
-                        label = { Text("Default Value (optional)") },
-                        placeholder = { Text("e.g. Bearer token123...") },
-                        modifier = Modifier.fillMaxWidth(),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        minLines = 2
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (newPresetKey.isNotBlank()) {
-                            customPresets = customPresets + Pair(newPresetKey.trim(), newPresetValue.trim())
-                            saveCustomPresets(context, customPresets)
-                            showSavePresetDialog = false
-                            scope.launch { snackbarHostState.showSnackbar("Preset saved") }
-                        }
-                    },
-                    enabled = newPresetKey.isNotBlank()
-                ) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showSavePresetDialog = false }) { Text("Cancel") } }
-        )
-    }
-
-    // ── Settings Dialog
-    if (showSettingsDialog) {
-        AlertDialog(
-            onDismissRequest = { showSettingsDialog = false },
-            title = { Text("Request Settings") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Timeout
-                    AppTextField(
-                        value = timeout.toString(),
-                        onValueChange = { timeout = it.filter { c -> c.isDigit() }.toIntOrNull() ?: 30 },
-                        label = { Text("Timeout (seconds)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    // Follow Redirects
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Text("Follow Redirects", style = MaterialTheme.typography.bodyMedium)
-                            Text("Automatically follow 3xx redirects", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = followRedirects, onCheckedChange = { followRedirects = it })
-                    }
-                    // SSL Verification
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Verify SSL", style = MaterialTheme.typography.bodyMedium)
-                            Text("Validate server certificates", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = verifySSL, onCheckedChange = { verifySSL = it })
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showSettingsDialog = false }) { Text("Done") } }
-        )
+        null -> Unit
     }
 }
 
-// ── Reusable Key-Value Editor ─────────────────────────────────────────────────
+/** What will go along with the address, because the tabs show only one part at a time. */
+private fun summary(request: SavedApiRequest): String? {
+    fun count(number: Int, noun: String) = when (number) {
+        0 -> null
+        1 -> "1 $noun"
+        else -> "$number ${noun}s"
+    }
+    val parts = listOfNotNull(
+        count(request.params.toPairs().size, "parameter"),
+        count(request.headers.toPairs().size, "header"),
+        when (request.auth) {
+            ApiAuth.NONE -> null
+            ApiAuth.API_KEY -> "API key"
+            else -> request.auth.label.lowercase()
+        },
+        if (allowsBody(request.method) && request.bodyKind != ApiBody.NONE && request.body.isNotBlank()) "${request.bodyKind.label} body" else null,
+    )
+    return if (parts.isEmpty()) null else "Sends " + parts.joinToString(", ")
+}
 
 @Composable
-private fun KeyValueEditor(
-    items: List<Pair<String, String>>,
-    onItemsChange: (List<Pair<String, String>>) -> Unit,
-    keyPlaceholder: String,
-    valuePlaceholder: String,
-    addLabel: String,
-    modifier: Modifier = Modifier
-) {
-    AppCard(
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(items.indices.toList()) { index ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppTextField(
-                            value = items[index].first,
-                            onValueChange = { newKey ->
-                                onItemsChange(items.toMutableList().also { it[index] = Pair(newKey, it[index].second) })
-                            },
-                            placeholder = { Text(keyPlaceholder, style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                        )
-                        AppTextField(
-                            value = items[index].second,
-                            onValueChange = { newValue ->
-                                onItemsChange(items.toMutableList().also { it[index] = Pair(it[index].first, newValue) })
-                            },
-                            placeholder = { Text(valuePlaceholder, style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                        )
-                        IconButton(
-                            onClick = {
-                                val newList = items.toMutableList().also { it.removeAt(index) }
-                                onItemsChange(newList.ifEmpty { listOf(Pair("", "")) })
-                            },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(Icons.Filled.Close, "Remove", Modifier.size(16.dp))
-                        }
-                    }
-                }
+private fun SignInFields(request: SavedApiRequest, onChange: (SavedApiRequest) -> Unit) {
+    SelectField("Sign in with", ApiAuth.entries, request.auth, { onChange(request.copy(authType = it.id)) }, optionLabel = { it.label })
+    when (request.auth) {
+        ApiAuth.NONE -> Unit
+        ApiAuth.BEARER -> SecretField("Token", request.authToken, "Sent as Authorization: Bearer") { onChange(request.copy(authToken = it)) }
+        ApiAuth.BASIC -> {
+            PlainField("User name", request.authUser) { onChange(request.copy(authUser = it)) }
+            SecretField("Password", request.authPass) { onChange(request.copy(authPass = it)) }
+        }
+        ApiAuth.API_KEY -> {
+            PlainField("Key name", request.authKeyName, "X-API-Key") { onChange(request.copy(authKeyName = it)) }
+            SecretField("Key", request.authKeyValue) { onChange(request.copy(authKeyValue = it)) }
+            PillTabs(
+                listOf("header", "query"),
+                request.authKeyIn,
+                { onChange(request.copy(authKeyIn = it)) },
+                label = { if (it == "query") "In the address" else "In a header" },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlainField(label: String, value: String, placeholder: String? = null, onChange: (String) -> Unit) {
+    AppTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+    )
+}
+
+@Composable
+private fun SecretField(label: String, value: String, hint: String? = null, onChange: (String) -> Unit) {
+    var visible by remember { mutableStateOf(false) }
+    AppTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, if (visible) "Hide" else "Show", Modifier.size(20.dp))
             }
-            Spacer(Modifier.height(6.dp))
-            AppSecondaryButton(
-                onClick = { onItemsChange(items + Pair("", "")) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(addLabel)
+        },
+        supportingText = hint?.let { { Text(it) } },
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+    )
+}
+
+@Composable
+private fun BodyFields(request: SavedApiRequest, onChange: (SavedApiRequest) -> Unit) {
+    if (!allowsBody(request.method)) {
+        HintText("${request.method} requests have no body. Choose POST or another method to add one.")
+        return
+    }
+    SelectField("Type", ApiBody.entries, request.bodyKind, { onChange(request.copy(bodyType = it.id)) }, optionLabel = { it.label })
+    if (request.bodyKind == ApiBody.NONE) return
+    val hint = remember(request.body, request.bodyKind) {
+        when (request.bodyKind) {
+            ApiBody.JSON -> jsonHint(request.body)
+            ApiBody.FORM -> "One name=value per line"
+            ApiBody.GRAPHQL -> "A query, or JSON with query and variables"
+            else -> null
+        }
+    }
+    PasteField(
+        value = request.body,
+        onValueChange = { onChange(request.copy(body = it)) },
+        label = if (request.bodyKind == ApiBody.FORM) "Fields" else "Body",
+        placeholder = when (request.bodyKind) {
+            ApiBody.JSON -> "{\n  \"name\": \"example\"\n}"
+            ApiBody.FORM -> "username=admin\nremember=true"
+            ApiBody.GRAPHQL -> "query { users { id name } }"
+            ApiBody.XML -> "<item id=\"1\">value</item>"
+            else -> "Text to send"
+        },
+        mono = true,
+        minLines = 6,
+        maxLines = 14,
+        hint = hint,
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+    )
+}
+
+/** Broken JSON may be what someone wants to test, so this is a note and not an error. */
+private fun jsonHint(body: String): String? {
+    if (body.isBlank() || body.length > 60_000) return null
+    return try {
+        parseJson(body)
+        "Valid JSON"
+    } catch (e: CodecException) {
+        "Not valid yet: ${e.message}"
+    }
+}
+
+@Composable
+private fun SaveRequestDialog(request: SavedApiRequest, collection: ApiCollection, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val saved = remember { collection.requests }
+    var name by remember { mutableStateOf(request.name) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val exists = saved.any { it.name == name.trim() }
+    fun save() {
+        if (name.isBlank()) {
+            error = "Enter a name."
+            return
+        }
+        val named = request.copy(name = name.trim())
+        collection.requests = if (exists) saved.map { if (it.name == named.name) named else it } else saved + named
+        context.toast("Request saved")
+        onDismiss()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Save request") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Name") },
+                    placeholder = { Text("Get users") },
+                    supportingText = (error ?: if (exists) "Replaces the request with this name" else null)?.let { { Text(it) } },
+                    isError = error != null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
+                )
+                if (request.auth != ApiAuth.NONE) HintText("The sign-in details are saved with it, on this phone only.")
+            }
+        },
+        confirmButton = { TextButton(onClick = ::save) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SavedRequestsSheet(collection: ApiCollection, onOpen: (SavedApiRequest) -> Unit, onDismiss: () -> Unit) {
+    var saved by remember { mutableStateOf(collection.requests) }
+    var query by remember { mutableStateOf("") }
+    val shown = saved.filter { it.name.contains(query.trim(), ignoreCase = true) || it.url.contains(query.trim(), ignoreCase = true) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        SheetTitle("Saved requests")
+        if (saved.isEmpty()) {
+            EmptyState(Icons.Filled.Bookmarks, "Nothing saved yet", message = "Save a request from the menu to send it again later.")
+        }
+        if (saved.size > 12) SearchField(query, { query = it }, "Search by name or address", Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp))
+        LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 16.dp)) {
+            items(shown) { item ->
+                ListRow(
+                    title = item.name,
+                    onClick = { onOpen(item) },
+                    subtitle = "${item.method} ${item.url}",
+                    trailing = {
+                        IconButton(onClick = {
+                            saved = saved - item
+                            collection.requests = saved
+                        }) { Icon(Icons.Filled.Delete, "Delete ${item.name}", Modifier.size(20.dp)) }
+                    },
+                )
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PresetsSheet(collection: ApiCollection, onPick: (NamedValue) -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
+    var own by remember { mutableStateOf(collection.presets) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        SheetTitle("Header presets")
+        ActionButton("New preset", onNew, Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 8.dp), ActionTone.SECONDARY)
+        LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 16.dp)) {
+            if (own.isNotEmpty()) item { PresetHeading("Yours") }
+            items(own) { preset ->
+                ListRow(
+                    title = preset.first,
+                    onClick = { onPick(preset) },
+                    subtitle = preset.second.ifBlank { "No value yet" },
+                    trailing = {
+                        IconButton(onClick = {
+                            own = own - preset
+                            collection.presets = own
+                        }) { Icon(Icons.Filled.Close, "Remove ${preset.first}", Modifier.size(20.dp)) }
+                    },
+                )
+            }
+            item { PresetHeading("Common") }
+            items(builtInPresets) { preset ->
+                ListRow(preset.first, { onPick(preset) }, subtitle = preset.second.ifBlank { "No value yet" })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetTitle(text: String) {
+    Text(text, Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
+}
+
+@Composable
+private fun PresetHeading(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 14.dp, top = 12.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun CurlDialog(command: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("cURL command") },
+        text = {
+            SelectionContainer {
+                Text(command, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), style = MonoText.Body)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                context.copyText(command)
+                onDismiss()
+            }) { Text("Copy") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun RequestSettingsDialog(request: SavedApiRequest, onChange: (SavedApiRequest) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Settings") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppSlider(
+                    label = "Give up after",
+                    value = request.timeout.toFloat().coerceIn(5f, 120f),
+                    onValueChange = { onChange(request.copy(timeout = (it / 5).roundToInt() * 5)) },
+                    valueText = "${request.timeout} s",
+                    valueRange = 5f..120f,
+                    steps = 22,
+                )
+                SwitchRow("Follow redirects", request.followRedirects, { onChange(request.copy(followRedirects = it)) })
+                SwitchRow(
+                    "Check certificates",
+                    request.verifySSL,
+                    { onChange(request.copy(verifySSL = it)) },
+                    subtitle = "Turn off only for your own test servers",
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }

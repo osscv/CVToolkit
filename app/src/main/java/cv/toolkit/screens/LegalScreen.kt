@@ -35,7 +35,8 @@ fun LegalScreen(document: LegalDocument, onBack: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     ToolScaffold(title = stringResource(document.title), onBack = onBack) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
             Arrangement.spacedBy(14.dp),
         ) {
             AppCard(Modifier.fillMaxWidth()) {

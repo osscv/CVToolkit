@@ -1,360 +1,177 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.navigation.NavController
-import kotlinx.coroutines.launch
+import cv.toolkit.R
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.AppSlider
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectField
+import cv.toolkit.ui.components.SwitchRow
+import cv.toolkit.ui.theme.MonoText
 import java.nio.ByteBuffer
 import java.security.MessageDigest
-import java.util.*
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSegmentedRow
-import cv.toolkit.ui.components.AppSegment
+import java.security.SecureRandom
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.roundToInt
 
-enum class UuidVersion(val label: String, val description: String) {
-    V1("UUID v1", "Time-based (MAC address)"),
-    V4("UUID v4", "Random (most common)"),
-    V5("UUID v5", "Name-based (SHA-1)")
+private enum class UuidKind(val label: String) {
+    RANDOM("Random (v4)"),
+    ORDERED("Time-ordered (v7)"),
+    TIME("Time-based (v1)"),
+    NAME("Name-based (v5)"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class UuidNamespace(val label: String, val id: String?) {
+    DNS("Domain name (DNS)", "6ba7b810-9dad-11d1-80b4-00c04fd430c8"),
+    URL("Web address (URL)", "6ba7b811-9dad-11d1-80b4-00c04fd430c8"),
+    OID("Object identifier (OID)", "6ba7b812-9dad-11d1-80b4-00c04fd430c8"),
+    X500("X.500 name", "6ba7b814-9dad-11d1-80b4-00c04fd430c8"),
+    CUSTOM("Own namespace", null),
+}
+
+private const val MAX_UUIDS = 20
+
 @Composable
 fun UuidGeneratorScreen(navController: NavController) {
-    var selectedVersion by remember { mutableStateOf(UuidVersion.V4) }
-    var generatedUuids by remember { mutableStateOf(listOf<String>()) }
-    var uuidCount by remember { mutableFloatStateOf(1f) }
-    var uppercase by remember { mutableStateOf(false) }
-    var noDashes by remember { mutableStateOf(false) }
-    var namespace by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+    var kind by rememberSaveable { mutableStateOf(UuidKind.RANDOM) }
+    var count by rememberSaveable { mutableIntStateOf(1) }
+    var made by rememberSaveable { mutableStateOf(makeUuids(UuidKind.RANDOM, 1)) }
+    var uppercase by rememberSaveable { mutableStateOf(false) }
+    var noDashes by rememberSaveable { mutableStateOf(false) }
+    var namespace by rememberSaveable { mutableStateOf(UuidNamespace.DNS) }
+    var ownNamespace by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
 
-    fun generateUuids() {
-        val count = uuidCount.toInt()
-        generatedUuids = (1..count).map {
-            var uuid = when (selectedVersion) {
-                UuidVersion.V1 -> generateUuidV1()
-                UuidVersion.V4 -> UUID.randomUUID().toString()
-                UuidVersion.V5 -> {
-                    val ns = if (namespace.isBlank()) UUID.randomUUID() else try {
-                        UUID.fromString(namespace)
-                    } catch (_: Exception) {
-                        UUID.nameUUIDFromBytes(namespace.toByteArray())
-                    }
-                    val n = name.ifBlank { System.currentTimeMillis().toString() }
-                    generateUuidV5(ns, n)
-                }
-            }
-            if (noDashes) uuid = uuid.replace("-", "")
-            if (uppercase) uuid = uuid.uppercase() else uuid.lowercase()
-            uuid
-        }
+    val values = if (kind == UuidKind.NAME) {
+        val space = namespace.id ?: ownNamespace.trim()
+        if (space.isEmpty() || name.isEmpty()) emptyList() else listOf(uuidV5(namespaceOf(space), name).toString())
+    } else {
+        made
     }
+    val styled = values.map { styledUuid(it, uppercase, noDashes) }
 
-    // Generate initial UUIDs
-    LaunchedEffect(Unit) {
-        generateUuids()
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("UUID Generator") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Version selector
-            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
-                UuidVersion.entries.forEachIndexed { index, version ->
-                    AppSegment(
-                        selected = selectedVersion == version,
-                        onClick = { selectedVersion = version }
-                    ) {
-                        Text(version.label, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-
-            // Version description
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Filled.Info,
-                        null,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        selectedVersion.description,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-
-            // UUID v5 specific inputs
-            if (selectedVersion == UuidVersion.V5) {
-                AppTextField(
-                    value = namespace,
-                    onValueChange = { namespace = it },
-                    label = { Text("Namespace (UUID or string)") },
-                    placeholder = { Text("Optional - leave blank for random") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                AppTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name") },
-                    placeholder = { Text("Enter name to hash") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-            }
-
-            // Options
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Count", style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            "${uuidCount.toInt()}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = uuidCount,
-                        onValueChange = { uuidCount = it },
-                        valueRange = 1f..20f,
-                        steps = 18,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = uppercase, onCheckedChange = { uppercase = it })
-                            Text("UPPERCASE", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = noDashes, onCheckedChange = { noDashes = it })
-                            Text("No Dashes", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-
-            // Generate button
-            AppButton(
-                onClick = { generateUuids() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Generate UUID${if (uuidCount > 1) "s" else ""}")
-            }
-
-            // Generated UUIDs
-            AppCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Generated UUID${if (generatedUuids.size > 1) "s" else ""}",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                        if (generatedUuids.size == 1) {
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        clipboard.setClipEntry(
-                                            androidx.compose.ui.platform.ClipEntry(
-                                                android.content.ClipData.newPlainText("uuid", generatedUuids[0])
-                                            )
-                                        )
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(20.dp))
-                            }
-                        } else {
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        clipboard.setClipEntry(
-                                            androidx.compose.ui.platform.ClipEntry(
-                                                android.content.ClipData.newPlainText("uuids", generatedUuids.joinToString("\n"))
-                                            )
-                                        )
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Filled.ContentCopy, "Copy All", modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
-                    HorizontalDivider()
-                    Spacer(Modifier.height(8.dp))
-
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(generatedUuids) { uuid ->
-                            UuidItem(
-                                uuid = uuid,
-                                showCopyButton = generatedUuids.size > 1,
-                                onCopy = {
-                                    scope.launch {
-                                        clipboard.setClipEntry(
-                                            androidx.compose.ui.platform.ClipEntry(
-                                                android.content.ClipData.newPlainText("uuid", uuid)
-                                            )
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-        }
-    }
-}
-
-@Composable
-private fun UuidItem(
-    uuid: String,
-    showCopyButton: Boolean,
-    onCopy: () -> Unit
-) {
-    AppCard(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+    ListPage(
+        stringResource(R.string.uuid_generator_title),
+        { navController.popBackStack() },
+        actions = { ShareResultAction(styled.isNotEmpty()) { resultReport("UUIDs", listOf("" to styled.joinToString("\n"))) } },
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                uuid,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f)
-            )
-            if (showCopyButton) {
-                IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(18.dp))
+        section("input") {
+            SectionCard {
+                ChipSelector(UuidKind.entries, kind, {
+                    kind = it
+                    made = makeUuids(it, count)
+                }) { it.label }
+                if (kind == UuidKind.NAME) {
+                    SelectField("Namespace", UuidNamespace.entries, namespace, { namespace = it }, Modifier.fillMaxWidth()) { it.label }
+                    if (namespace == UuidNamespace.CUSTOM) {
+                        AppTextField(
+                            value = ownNamespace,
+                            onValueChange = { ownNamespace = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            textStyle = MonoText.Body,
+                            label = { Text("Namespace UUID or text") },
+                            placeholder = { Text("6ba7b810-9dad-11d1-80b4-00c04fd430c8") },
+                            supportingText = { Text("Text that isn't a UUID is turned into one first") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                        )
+                    }
+                    AppTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Name") },
+                        placeholder = { Text(if (namespace == UuidNamespace.URL) "https://example.com/page" else "example.com") },
+                        supportingText = { Text("The same name always gives the same UUID") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    )
+                } else {
+                    AppSlider(
+                        "How many",
+                        count.toFloat(),
+                        { count = it.roundToInt() },
+                        "$count",
+                        valueRange = 1f..MAX_UUIDS.toFloat(),
+                        steps = MAX_UUIDS - 2,
+                    )
+                }
+                Column {
+                    SwitchRow("Capital letters", uppercase, { uppercase = it })
+                    SwitchRow("Without dashes", noDashes, { noDashes = it })
+                }
+                if (kind != UuidKind.NAME) {
+                    ActionButton("Generate", { made = makeUuids(kind, count) }, Modifier.fillMaxWidth())
                 }
             }
         }
+        valueRows(countOf(styled.size, "UUID"), styled)
     }
 }
 
-private fun generateUuidV1(): String {
-    val timestamp = System.currentTimeMillis()
-    val gregorianOffset = 122192928000000000L
-    val uuidTime = (timestamp * 10000) + gregorianOffset
-
-    val timeLow = (uuidTime and 0xFFFFFFFFL).toInt()
-    val timeMid = ((uuidTime shr 32) and 0xFFFFL).toInt()
-    val timeHiAndVersion = (((uuidTime shr 48) and 0x0FFFL) or 0x1000L).toInt()
-
-    val random = java.security.SecureRandom()
-    val clockSeq = random.nextInt(0x3FFF) or 0x8000
-    val node = ByteArray(6)
-    random.nextBytes(node)
-    node[0] = (node[0].toInt() or 0x01).toByte()
-
-    return String.format(
-        "%08x-%04x-%04x-%04x-%02x%02x%02x%02x%02x%02x",
-        timeLow,
-        timeMid,
-        timeHiAndVersion,
-        clockSeq,
-        node[0].toInt() and 0xFF,
-        node[1].toInt() and 0xFF,
-        node[2].toInt() and 0xFF,
-        node[3].toInt() and 0xFF,
-        node[4].toInt() and 0xFF,
-        node[5].toInt() and 0xFF
-    )
+internal fun styledUuid(uuid: String, uppercase: Boolean, noDashes: Boolean): String {
+    val text = if (noDashes) uuid.replace("-", "") else uuid
+    return if (uppercase) text.uppercase(Locale.ROOT) else text.lowercase(Locale.ROOT)
 }
 
-private fun generateUuidV5(namespace: UUID, name: String): String {
-    val md = MessageDigest.getInstance("SHA-1")
+private val uuidRandom = SecureRandom()
 
-    val nsBytes = ByteBuffer.allocate(16)
-        .putLong(namespace.mostSignificantBits)
-        .putLong(namespace.leastSignificantBits)
-        .array()
-
-    md.update(nsBytes)
-    md.update(name.toByteArray(Charsets.UTF_8))
-
-    val hash = md.digest()
-
-    hash[6] = ((hash[6].toInt() and 0x0F) or 0x50).toByte()
-    hash[8] = ((hash[8].toInt() and 0x3F) or 0x80).toByte()
-
-    val msb = ByteBuffer.wrap(hash, 0, 8).long
-    val lsb = ByteBuffer.wrap(hash, 8, 8).long
-
-    return UUID(msb, lsb).toString()
+private fun makeUuids(kind: UuidKind, count: Int): List<String> {
+    val now = System.currentTimeMillis()
+    return when (kind) {
+        UuidKind.RANDOM -> List(count) { UUID.randomUUID().toString() }
+        UuidKind.ORDERED -> List(count) { uuidV7(now, uuidRandom.nextLong(), uuidRandom.nextLong()) }.sorted().map { it.toString() }
+        UuidKind.TIME -> {
+            // A random node instead of the phone's hardware address, which the standard allows
+            // when its multicast bit is set.
+            val node = (uuidRandom.nextLong() and 0xFFFFFFFFFFFFL) or 0x010000000000L
+            val clock = uuidRandom.nextInt(0x4000)
+            List(count) { uuidV1(now, it, clock, node).toString() }
+        }
+        UuidKind.NAME -> emptyList()
+    }
 }
+
+// 100-nanosecond steps between 15 Oct 1582, where UUID time starts, and 1 Jan 1970.
+private const val UUID_EPOCH_OFFSET = 0x01B21DD213814000L
+
+/** [step] keeps UUIDs made in the same millisecond apart. */
+internal fun uuidV1(millis: Long, step: Int, clock: Int, node: Long): UUID {
+    val ticks = millis * 10_000 + step + UUID_EPOCH_OFFSET
+    val high = (ticks shl 32) or ((ticks ushr 32 and 0xFFFF) shl 16) or 0x1000 or (ticks ushr 48 and 0x0FFF)
+    val low = Long.MIN_VALUE or ((clock and 0x3FFF).toLong() shl 48) or (node and 0xFFFFFFFFFFFFL)
+    return UUID(high, low)
+}
+
+internal fun uuidV7(millis: Long, randomA: Long, randomB: Long): UUID =
+    UUID((millis shl 16) or 0x7000 or (randomA and 0x0FFF), Long.MIN_VALUE or (randomB and 0x3FFFFFFFFFFFFFFFL))
+
+internal fun uuidV5(namespace: UUID, name: String): UUID {
+    val sha = MessageDigest.getInstance("SHA-1")
+    sha.update(ByteBuffer.allocate(16).putLong(namespace.mostSignificantBits).putLong(namespace.leastSignificantBits).array())
+    val hash = ByteBuffer.wrap(sha.digest(name.toByteArray()))
+    val high = (hash.getLong() and 0xF000L.inv()) or 0x5000L
+    val low = (hash.getLong() and 0x3FFFFFFFFFFFFFFFL) or Long.MIN_VALUE
+    return UUID(high, low)
+}
+
+private val uuidPattern = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+internal fun namespaceOf(text: String): UUID =
+    if (uuidPattern.matches(text)) UUID.fromString(text) else UUID.nameUUIDFromBytes(text.toByteArray())

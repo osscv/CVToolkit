@@ -1,381 +1,163 @@
 package cv.toolkit.screens
 
-import cv.toolkit.ui.components.ChartPoint
-import cv.toolkit.ui.components.ChartLine
-import cv.toolkit.ui.components.SimpleLineChart
-import cv.toolkit.ui.components.StatCard
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import com.google.gson.Gson
-import com.google.gson.annotations.SerializedName
-import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.text.NumberFormat
-import java.util.Locale
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import cv.toolkit.R
+import cv.toolkit.data.Dated
+import cv.toolkit.data.fixedNumber
+import cv.toolkit.data.loadCsv
+import cv.toolkit.data.monthLabel
+import cv.toolkit.data.monthsBefore
+import cv.toolkit.data.pointsText
+import cv.toolkit.data.roundTo
+import cv.toolkit.data.shortFigure
+import cv.toolkit.data.statisticsFile
+import cv.toolkit.data.wholeNumber
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.RiseIs
+import cv.toolkit.ui.components.SelectField
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.percentChange
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.extendedColors
 
-// --- Data model ---
-
-private data class LfsRecord(
-    @SerializedName("date") val date: String,
-    @SerializedName("lf") val lf: Double,
-    @SerializedName("lf_employed") val lfEmployed: Double,
-    @SerializedName("lf_unemployed") val lfUnemployed: Double,
-    @SerializedName("u_rate") val uRate: Double,
-    @SerializedName("p_rate") val pRate: Double
+/** One month of the labour force survey: people, and rates in percent. */
+internal data class LabourMonth(
+    val date: String,
+    val labourForce: Double?,
+    val employed: Double?,
+    val unemployed: Double?,
+    val outside: Double?,
+    val participation: Double?,
+    val employmentRatio: Double?,
+    val unemployment: Double?,
 )
 
-private const val API_URL =
-    "https://api.data.gov.my/data-catalogue?id=lfs_month&sort=-date&limit=120"
+private val columns = listOf("date", "lf", "lf_employed", "lf_unemployed", "lf_outside", "p_rate", "ep_ratio", "u_rate")
 
-private fun formatThousands(value: Double, nf: NumberFormat): String {
-    return if (value >= 1000.0) {
-        String.format("%.2f million", value / 1000.0)
-    } else {
-        "${nf.format(value.toLong())}k"
-    }
+/** The file counts people in thousands. */
+internal fun labourMonth(cells: List<String>): LabourMonth? {
+    if (cells[0].length < 7) return null
+    fun people(i: Int) = cells[i].toDoubleOrNull()?.let { Math.round(it * 1000).toDouble() }
+    fun rate(i: Int) = cells[i].toDoubleOrNull()
+    return LabourMonth(cells[0], people(1), people(2), people(3), people(4), rate(5), rate(6), rate(7))
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun percent(value: Double?): String = value?.let { "${fixedNumber(it, 1)}%" } ?: "–"
+
+private fun List<LabourMonth>.series(value: (LabourMonth) -> Double?): List<Dated> =
+    mapNotNull { month -> value(month)?.let { Dated(month.date, it) } }
+
+private val ranges = listOf(HistoryRange.ONE_YEAR, HistoryRange.FIVE_YEARS, HistoryRange.ALL)
+
 @Composable
 fun LabourMarketScreen(navController: NavController) {
-    var records by remember { mutableStateOf<List<LfsRecord>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
+    val loader = rememberLoader { refresh ->
+        loadCsv(statisticsFile("labour/lfs_month"), columns, refresh, ::labourMonth)
+            .sortedBy { it.date }
+            .ifEmpty { throw IllegalStateException("No labour figures were published. Try again later.") }
     }
-    val gson = remember { Gson() }
-    val scope = rememberCoroutineScope()
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+    var chosenMonth by rememberSaveable { mutableStateOf<String?>(null) }
+    val dates = remember(loader.data) { loader.data.orEmpty().map { it.date }.asReversed() }
+    val date = chosenMonth?.takeIf { it in dates } ?: dates.firstOrNull()
 
-    fun loadData() {
-        if (isLoading) return
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            try {
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder().url(API_URL).build()
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                        response.body.string()
-                    }
-                }
-                val type = object : TypeToken<List<LfsRecord>>() {}.type
-                records = gson.fromJson(body, type)
-                if (records.isEmpty()) {
-                    errorMessage = "No data available"
-                }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to fetch data"
-            }
-            isLoading = false
-        }
-    }
-
-    LaunchedEffect(Unit) { loadData() }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("MY Labour Market") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
+    DataPage(
+        title = stringResource(R.string.labour_market_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Department of Statistics Malaysia, Labour Force Survey. " +
+            "Months from January 2025 use the 2020 census, so they don't compare exactly with earlier ones.",
+        filters = {
+            SelectField("Month", dates, date, { chosenMonth = it }, placeholder = "–", optionLabel = { monthLabel(it) })
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        when {
-            isLoading && records.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-            errorMessage != null && records.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            errorMessage ?: "Error",
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        AppButton(onClick = { loadData() }) { Text("Retry") }
-                    }
-                }
-            }
-            else -> {
-                LabourMarketContent(
-                    records = records,
-                    numberFormat = numberFormat,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues)
-                )
-            }
-        }
-    }
-}
+    ) { rows ->
+        val current = rows.find { it.date == date } ?: return@DataPage
+        val yearAgo = rows.find { it.date == monthsBefore(current.date, 12) }
+        val since = yearAgo?.let { "since ${monthLabel(it.date)}" }
 
-@Composable
-private fun LabourMarketContent(
-    records: List<LfsRecord>,
-    numberFormat: NumberFormat,
-    modifier: Modifier = Modifier
-) {
-    val latest = records.first()
-    val chronological = remember(records) { records.sortedBy { it.date } }
-
-    val uRateColor = when {
-        latest.uRate < 4.0 -> Color(0xFF2E7D32)
-        latest.uRate < 5.0 -> Color(0xFFF9A825)
-        else -> Color(0xFFC62828)
-    }
-
-    // Chart data - unemployment rate
-    val uRatePoints = remember(chronological) {
-        chronological.map { item ->
-            ChartPoint(
-                label = item.date.substring(2, 7), // YY-MM
-                value = item.uRate.toFloat()
+        item(key = "hero") {
+            val change = yearAgo?.unemployment?.let { old -> current.unemployment?.let { roundTo(it - old, 1) } }
+            HeroStat(
+                label = "Unemployment rate",
+                value = percent(current.unemployment),
+                period = monthLabel(current.date),
+                change = change,
+                changeText = change?.let { pointsText(it, 1) },
+                changeNote = since,
+                rise = RiseIs.BAD,
+                history = rows.filter { it.date <= current.date }.takeLast(25).mapNotNull { it.unemployment?.toFloat() },
             )
         }
-    }
-    val uRateLine = ChartLine(
-        label = "Unemployment %",
-        points = uRatePoints,
-        color = Color(0xFFC62828)
-    )
-
-    // Chart data - labour force composition
-    val employedPoints = remember(chronological) {
-        chronological.map { item ->
-            ChartPoint(
-                label = item.date.substring(2, 7),
-                value = item.lfEmployed.toFloat()
+        item(key = "tiles") {
+            fun people(label: String, rise: RiseIs, value: (LabourMonth) -> Double?) = Stat(
+                label,
+                value(current)?.let(::shortFigure) ?: "–",
+                note = since,
+                change = percentChange(yearAgo?.let(value), value(current)),
+                rise = rise,
+            )
+            StatGrid(
+                listOf(
+                    people("Employed", RiseIs.GOOD) { it.employed },
+                    people("Unemployed", RiseIs.BAD) { it.unemployed },
+                    people("Labour force", RiseIs.NEUTRAL) { it.labourForce },
+                    people("Outside the labour force", RiseIs.NEUTRAL) { it.outside },
+                    Stat("Participation rate", percent(current.participation), note = "working or looking, ages 15 to 64"),
+                    Stat("Employment ratio", percent(current.employmentRatio), note = "with a job, ages 15 to 64"),
+                ),
             )
         }
-    }
-    val unemployedPoints = remember(chronological) {
-        chronological.map { item ->
-            ChartPoint(
-                label = item.date.substring(2, 7),
-                value = item.lfUnemployed.toFloat()
+        item(key = "unemployment") {
+            RangeChartCard(
+                title = "Unemployment rate over time",
+                series = listOf(RangeSeries("Unemployment", extendedColors.chart[0], rows.series { it.unemployment })),
+                ranges = ranges,
+                unit = "% of the labour force",
+                initial = HistoryRange.ALL,
+                valueFormat = { percent(it) },
             )
         }
-    }
-    val lfLines = listOf(
-        ChartLine(
-            label = "Employed",
-            points = employedPoints,
-            color = Color(0xFF2E7D32)
-        ),
-        ChartLine(
-            label = "Unemployed",
-            points = unemployedPoints,
-            color = Color(0xFFC62828)
-        )
-    )
-
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // Summary cards
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StatCard(
-                    label = "Unemployment Rate",
-                    value = String.format("%.1f%%", latest.uRate),
-                    subtitle = latest.date,
-                    valueColor = uRateColor,
-                    modifier = Modifier.weight(1f)
-                )
-                StatCard(
-                    label = "Labour Force",
-                    value = formatThousands(latest.lf, numberFormat),
-                    subtitle = latest.date,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StatCard(
-                    label = "Employed",
-                    value = formatThousands(latest.lfEmployed, numberFormat),
-                    subtitle = "Participation: ${String.format("%.1f%%", latest.pRate)}",
-                    valueColor = Color(0xFF2E7D32),
-                    modifier = Modifier.weight(1f)
-                )
-                StatCard(
-                    label = "Unemployed",
-                    value = formatThousands(latest.lfUnemployed, numberFormat),
-                    subtitle = latest.date,
-                    valueColor = Color(0xFFC62828),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // Unemployment rate chart
-        item {
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Unemployment Rate Trend",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    SimpleLineChart(
-                        lines = listOf(uRateLine),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(200.dp),
-                        yAxisLabel = "%"
-                    )
-                }
-            }
-        }
-
-        // Labour force chart
-        item {
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Labour Force (thousands)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    SimpleLineChart(
-                        lines = lfLines,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(200.dp),
-                        yAxisLabel = "'000"
-                    )
-                }
-            }
-        }
-
-        // History header
-        item {
-            Text(
-                "Monthly History",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(vertical = 4.dp)
+        // Employed and unemployed differ thirtyfold: on one axis the smaller would look flat.
+        item(key = "employed") {
+            RangeChartCard(
+                title = "People employed",
+                series = listOf(RangeSeries("Employed", extendedColors.chart[0], rows.series { it.employed })),
+                ranges = ranges,
+                initial = HistoryRange.ALL,
+                valueFormat = { wholeNumber(it) },
             )
         }
-
-        // Monthly records
-        items(records, key = { it.date }) { record ->
-            LfsMonthCard(record, numberFormat)
+        item(key = "unemployed") {
+            RangeChartCard(
+                title = "People unemployed",
+                series = listOf(RangeSeries("Unemployed", extendedColors.chart[0], rows.series { it.unemployed })),
+                ranges = ranges,
+                initial = HistoryRange.ALL,
+                valueFormat = { wholeNumber(it) },
+            )
         }
-    }
-}
-
-@Composable
-private fun LfsMonthCard(record: LfsRecord, numberFormat: NumberFormat) {
-    val uRateColor = when {
-        record.uRate < 4.0 -> Color(0xFF2E7D32)
-        record.uRate < 5.0 -> Color(0xFFF9A825)
-        else -> Color(0xFFC62828)
-    }
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    record.date,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "Employed: ${formatThousands(record.lfEmployed, numberFormat)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    "Unemployed: ${formatThousands(record.lfUnemployed, numberFormat)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    String.format("%.1f%%", record.uRate),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = uRateColor
-                )
-                Text(
-                    "unemployment",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        item(key = "table") {
+            DataTable(
+                title = "By month",
+                columns = listOf("Month", "Rate", "Employed"),
+                rows = rows.asReversed().map { row ->
+                    DataRow(
+                        monthLabel(row.date),
+                        listOf(percent(row.unemployment), row.employed?.let(::shortFigure) ?: "–"),
+                        note = "${wholeNumber(row.unemployed)} unemployed",
+                    )
+                },
+            )
         }
     }
 }

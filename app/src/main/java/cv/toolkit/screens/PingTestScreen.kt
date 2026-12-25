@@ -1,434 +1,333 @@
 package cv.toolkit.screens
 
-import android.app.Activity
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.runtime.mutableStateListOf
+import android.os.SystemClock
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import kotlinx.coroutines.*
-import java.net.InetAddress
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.data.rememberLocalNetworkGate
+import cv.toolkit.navigation.Screen
+import cv.toolkit.network.PingResult
+import cv.toolkit.network.PingStats
+import cv.toolkit.network.formatCount
+import cv.toolkit.network.formatLatency
+import cv.toolkit.network.formatLoss
+import cv.toolkit.network.hostOf
+import cv.toolkit.network.ping
+import cv.toolkit.network.pingVerdict
+import cv.toolkit.network.replyMs
+import cv.toolkit.network.resolveHost
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.HostActionsSheet
+import cv.toolkit.ui.components.HostField
+import cv.toolkit.ui.components.HostHistory
+import cv.toolkit.ui.components.ProgressBar
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectField
+import cv.toolkit.ui.components.latencyColor
+import cv.toolkit.ui.components.rememberHostInput
+import cv.toolkit.ui.theme.NumberText
+import cv.toolkit.ui.theme.extendedColors
+import cv.toolkit.ui.theme.findActivity
+import kotlinx.coroutines.delay
 
-data class PingResult(val seq: Int, val time: Long, val success: Boolean)
+private const val UNLIMITED = 0
+private const val CUSTOM = -1
+private const val DEFAULT_SIZE = 56
+private const val KEPT_ROWS = 100
 
-// Ping count modes similar to CMD ping command
-enum class PingCountMode(val label: String, val count: Int) {
-    FOUR("4 times", 4),           // Default Windows ping
-    TEN("10 times", 10),
-    TWENTY("20 times", 20),
-    UNLIMITED("Unlimited (-t)", -1),  // Like ping -t
-    CUSTOM("Custom", 0)
-}
+private val counts = listOf(4, 10, 20, UNLIMITED, CUSTOM)
+private val sizes = listOf(32, DEFAULT_SIZE, 128, 512, 1024, 1472, CUSTOM)
+private val popularTargets =
+    listOf("google.com", "facebook.com", "youtube.com", "bing.com", "amazon.com", "apple.com", "huawei.com")
 
-// Packet size options (in bytes, excluding ICMP header)
-enum class PacketSizeMode(val label: String, val size: Int) {
-    DEFAULT("32 bytes", 32),      // Windows default
-    SMALL("56 bytes", 56),        // Linux default
-    MEDIUM("128 bytes", 128),
-    LARGE("512 bytes", 512),
-    JUMBO("1024 bytes", 1024),
-    MAX("1472 bytes", 1472),      // Max without fragmentation (MTU 1500 - IP header 20 - ICMP header 8)
-    CUSTOM("Custom", 0)
-}
+/** What was sent. A null [count] keeps going until stopped. */
+private data class PingPlan(val host: String, val count: Int?, val size: Int, val startedAt: Long)
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** [reason] says why there was no reply, when that is known. */
+private data class PingRow(val number: Int, val latencyMs: Double?, val reason: String?)
+
 @Composable
 fun PingTestScreen(navController: NavController) {
     val context = LocalContext.current
-    val activity = context as? Activity
-    var target by remember { mutableStateOf("") }
-    var isPinging by remember { mutableStateOf(false) }
-    val results = remember { mutableStateListOf<PingResult>() }
-    var resolvedIp by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val gate = rememberLocalNetworkGate()
+    val runner = rememberRunner()
+    val listState = rememberLazyListState()
 
-    // Ping count options
-    var selectedMode by remember { mutableStateOf(PingCountMode.FOUR) }
-    var customCount by remember { mutableStateOf("") }
-    var showCustomDialog by remember { mutableStateOf(false) }
-    var pingJob by remember { mutableStateOf<Job?>(null) }
+    val input = rememberHostInput()
+    var count by rememberSaveable { mutableIntStateOf(4) }
+    var customCount by rememberSaveable { mutableStateOf("50") }
+    var size by rememberSaveable { mutableIntStateOf(DEFAULT_SIZE) }
+    var customSize by rememberSaveable { mutableStateOf("256") }
+    var checked by remember { mutableStateOf(false) }
 
-    // Packet size options
-    var selectedPacketSize by remember { mutableStateOf(PacketSizeMode.DEFAULT) }
-    var customPacketSize by remember { mutableStateOf("") }
-    var showPacketSizeDialog by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(true) }
+    var plan by remember { mutableStateOf<PingPlan?>(null) }
+    var address by remember { mutableStateOf<String?>(null) }
+    var stats by remember { mutableStateOf(PingStats()) }
+    var rows by remember { mutableStateOf<List<PingRow>>(emptyList()) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var runs by remember { mutableIntStateOf(0) }
+    var sheetHost by remember { mutableStateOf<String?>(null) }
 
-    val popularTargets = listOf(
-        "google.com", "facebook.com", "youtube.com", "bing.com",
-        "amazon.com", "apple.com", "huawei.com"
-    )
+    val host = hostOf(input.text)
+    val hostError = if (host.isEmpty()) "Enter a host or IP address" else null
+    val chosenCount = if (count == CUSTOM) customCount.toIntOrNull() else count
+    val countError = if (count == CUSTOM && chosenCount !in 1..1000) "Enter 1 to 1000" else null
+    val chosenSize = if (size == CUSTOM) customSize.toIntOrNull() else size
+    val sizeError = if (size == CUSTOM && chosenSize !in 1..65500) "Enter 1 to 65500" else null
 
-    fun stopPing() {
-        isPinging = false
-        pingJob?.cancel()
-        pingJob = null
-        // Track usage for interstitial ad (every 5 pings)
-        activity?.let { AdMobManager.trackPingUsage(it) }
-    }
-
-    fun startPing() {
-        if (target.isBlank()) return
-        isPinging = true
-        results.clear()
-        resolvedIp = ""
-
-        // Determine ping count based on selected mode
-        val pingCount = when (selectedMode) {
-            PingCountMode.CUSTOM -> customCount.toIntOrNull() ?: 4
-            PingCountMode.UNLIMITED -> Int.MAX_VALUE  // Effectively unlimited
-            else -> selectedMode.count
+    fun send() {
+        checked = true
+        if (hostError != null || countError != null || sizeError != null || chosenCount == null || chosenSize == null) {
+            editing = true
+            return
         }
-
-        // Determine packet size
-        val packetSize = when (selectedPacketSize) {
-            PacketSizeMode.CUSTOM -> customPacketSize.toIntOrNull() ?: 32
-            else -> selectedPacketSize.size
-        }
-
-        pingJob = scope.launch(Dispatchers.IO) {
-            resolvedIp = try {
-                InetAddress.getByName(target).hostAddress ?: ""
-            } catch (_: Exception) { "" }
-
-            var seq = 0
-            while (seq < pingCount && isPinging) {
-                val result = try {
-                    // Use native ping command with packet size
-                    val start = System.currentTimeMillis()
-                    val process = Runtime.getRuntime().exec(
-                        arrayOf("ping", "-c", "1", "-W", "3", "-s", "$packetSize", target)
-                    )
-                    val output = process.inputStream.bufferedReader().readText()
-                    process.waitFor()
-                    val elapsed = System.currentTimeMillis() - start
-
-                    // Extract RTT from ping output
-                    val rttMatch = Regex("time[=<]\\s*([\\d.]+)").find(output)
-                    val rttTime = rttMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.toLong() ?: elapsed
-
-                    val success = process.exitValue() == 0 && output.contains("time=")
-                    PingResult(seq + 1, if (success) rttTime else -1, success)
-                } catch (_: Exception) {
-                    // Fallback to Java-based ping (doesn't support packet size)
-                    val start = System.currentTimeMillis()
-                    val reachable = try {
-                        InetAddress.getByName(target).isReachable(3000)
-                    } catch (_: Exception) { false }
-                    val time = System.currentTimeMillis() - start
-                    PingResult(seq + 1, if (reachable) time else -1, reachable)
+        focus.clearFocus()
+        val next = PingPlan(host, chosenCount.takeIf { it != UNLIMITED }, chosenSize, System.currentTimeMillis())
+        gate(host) { granted ->
+            problem = if (granted) null else LOCAL_NETWORK_DENIED
+            if (!granted) return@gate
+            HostHistory.get(context).add(host)
+            plan = next
+            address = null
+            stats = PingStats()
+            rows = emptyList()
+            editing = false
+            runs++
+            val activity = context.findActivity()
+            runner.start(onEnd = { activity?.let { AdMobManager.trackPingUsage(it) } }) {
+                val target = resolveHost(next.host)
+                if (target == null) {
+                    problem = "Can't find “${next.host}”. Check the spelling and your connection."
+                    editing = true
+                    return@start
                 }
-                results.add(result)
-                seq++
-                if (seq < pingCount && isPinging) {
-                    delay(1000)
+                address = target.hostAddress
+                var number = 0
+                while (next.count == null || number < next.count) {
+                    val start = SystemClock.elapsedRealtime()
+                    val result = ping(target, packetSize = next.size)
+                    number++
+                    stats = stats.record(result.replyMs)
+                    rows = (listOf(PingRow(number, result.replyMs, lossReason(result))) + rows).take(KEPT_ROWS)
+                    if (number != next.count) delay((1000 - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(0))
                 }
             }
-            isPinging = false
-            // Track usage for interstitial ad (every 5 pings)
-            activity?.let { AdMobManager.trackPingUsage(it) }
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.ping_test_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                    }
-                }
-            )
+    LaunchedEffect(Unit) { if (input.startNow) send() }
+    LaunchedEffect(runs) { if (runs > 0) listState.scrollToItem(0) }
+
+    // Read here and not inside the list, whose items can still be drawn once after a reset.
+    val shownPlan = plan
+    val shownStats = stats
+    val shownRows = rows
+    val ip = address
+    ListPage(
+        title = stringResource(R.string.ping_test_title),
+        onBack = { navController.popBackStack() },
+        state = listState,
+        actions = {
+            ShareResultAction(enabled = shownStats.sent > 0) { report(shownPlan, ip, shownStats, shownRows) }
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            AppTextField(
-                value = target,
-                onValueChange = { target = it },
-                label = { Text("IP or Domain") },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !isPinging,
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Language, null) }
-            )
-
-            Text("Popular Targets", style = MaterialTheme.typography.labelMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(popularTargets) { t ->
-                    AppFilterChip(
-                        selected = target == t,
-                        onClick = { target = t },
-                        label = { Text(t) },
-                        enabled = !isPinging
+    ) {
+        section("input") {
+            SectionCard(Modifier.animateContentSize()) {
+                if (editing || shownPlan == null) {
+                    HostField(
+                        value = input.text,
+                        onValueChange = {
+                            input.text = it
+                            problem = null
+                        },
+                        onGo = ::send,
+                        suggestions = popularTargets,
+                        error = hostError?.takeIf { checked },
                     )
-                }
-            }
-
-            // Ping count mode selector
-            Text("Ping Count", style = MaterialTheme.typography.labelMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(PingCountMode.entries.toList()) { mode ->
-                    AppFilterChip(
-                        selected = selectedMode == mode,
-                        onClick = {
-                            if (mode == PingCountMode.CUSTOM) {
-                                showCustomDialog = true
-                            }
-                            selectedMode = mode
-                        },
-                        label = {
-                            Text(
-                                if (mode == PingCountMode.CUSTOM && customCount.isNotEmpty())
-                                    "$customCount times"
-                                else
-                                    mode.label
-                            )
-                        },
-                        enabled = !isPinging
-                    )
-                }
-            }
-
-            // Packet size selector
-            Text("Packet Size", style = MaterialTheme.typography.labelMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(PacketSizeMode.entries.toList()) { sizeMode ->
-                    AppFilterChip(
-                        selected = selectedPacketSize == sizeMode,
-                        onClick = {
-                            if (sizeMode == PacketSizeMode.CUSTOM) {
-                                showPacketSizeDialog = true
-                            }
-                            selectedPacketSize = sizeMode
-                        },
-                        label = {
-                            Text(
-                                if (sizeMode == PacketSizeMode.CUSTOM && customPacketSize.isNotEmpty())
-                                    "$customPacketSize bytes"
-                                else
-                                    sizeMode.label
-                            )
-                        },
-                        enabled = !isPinging
-                    )
-                }
-            }
-
-            AppButton(
-                onClick = { if (isPinging) stopPing() else startPing() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = target.isNotBlank() || isPinging
-            ) {
-                Icon(if (isPinging) Icons.Filled.Stop else Icons.Filled.NetworkPing, null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (isPinging) "Stop" else "Start Ping")
-            }
-
-            if (resolvedIp.isNotEmpty()) {
-                Text("Resolved IP: $resolvedIp", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-
-            if (results.isNotEmpty()) {
-                val successful = results.count { it.success }
-                val avgTime = results.filter { it.success }.map { it.time }.average().takeIf { !it.isNaN() }?.toLong() ?: 0
-                val minTime = results.filter { it.success }.minOfOrNull { it.time } ?: 0
-                val maxTime = results.filter { it.success }.maxOfOrNull { it.time } ?: 0
-
-                AppCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        StatItem("Sent", "${results.size}")
-                        StatItem("Success", "$successful")
-                        StatItem("Loss", "${((results.size - successful) * 100) / results.size}%")
-                        StatItem("Avg", "${avgTime}ms")
-                        StatItem("Min", "${minTime}ms")
-                        StatItem("Max", "${maxTime}ms")
+                    SelectField("Packets", counts, count, { count = it }, Modifier.fillMaxWidth(), optionLabel = ::countLabel)
+                    if (count == CUSTOM) {
+                        NumberField(
+                            label = "Number of packets",
+                            value = customCount,
+                            onValueChange = { customCount = it },
+                            onGo = ::send,
+                            hint = "1 to 1000",
+                            error = countError?.takeIf { checked },
+                        )
                     }
-                }
-            }
-
-            Text("Results", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                items(results) { result ->
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                if (result.success) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
-                                null,
-                                tint = if (result.success) Color(0xFF4CAF50) else Color(0xFFF44336)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text("Seq ${result.seq}", modifier = Modifier.weight(1f))
-                            Text(
-                                if (result.success) "${result.time}ms" else "Timeout",
-                                fontWeight = FontWeight.Medium,
-                                color = if (result.success) MaterialTheme.colorScheme.onSurface else Color(0xFFF44336)
-                            )
-                        }
+                    SelectField(
+                        label = "Packet size",
+                        options = sizes,
+                        selected = size,
+                        onSelect = { size = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        optionLabel = { if (it == CUSTOM) "Custom" else "${formatCount(it)} bytes" },
+                    )
+                    if (size == CUSTOM) {
+                        NumberField(
+                            label = "Bytes per packet",
+                            value = customSize,
+                            onValueChange = { customSize = it },
+                            onGo = ::send,
+                            hint = "1 to 65500. Above 1472 a packet is split up on most networks.",
+                            error = sizeError?.takeIf { checked },
+                        )
                     }
+                } else {
+                    RunSummary(
+                        title = shownPlan.host,
+                        detail = describePlan(shownPlan, shownStats.sent, runner.running),
+                        onEdit = if (runner.running) null else ({ editing = true }),
+                    )
+                }
+                RunButton(
+                    text = if (editing || shownPlan == null) "Ping" else "Ping again",
+                    running = runner.running,
+                    onRun = ::send,
+                    onStop = runner::stop,
+                    icon = Icons.Filled.PlayArrow,
+                )
+            }
+        }
+        problem?.let { message -> section("problem") { ErrorCard(message) } }
+        if (ip != null) {
+            section("figures") {
+                SectionCard(title = "Whole run", trailing = { VerdictBadge(pingVerdict(shownStats)) }) {
+                    PingFigures(shownStats)
+                    RowDivider()
+                    AddressRow("Address", ip, { sheetHost = ip })
                 }
             }
         }
-    }
-
-    // Custom ping count dialog
-    if (showCustomDialog) {
-        var tempCount by remember { mutableStateOf(customCount.ifEmpty { "10" }) }
-        AlertDialog(
-            onDismissRequest = {
-                showCustomDialog = false
-                if (customCount.isEmpty()) {
-                    selectedMode = PingCountMode.FOUR
-                }
-            },
-            title = { Text("Custom Ping Count") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter the number of ping requests (1-1000):")
-                    AppTextField(
-                        value = tempCount,
-                        onValueChange = { value ->
-                            if (value.isEmpty() || value.all { it.isDigit() }) {
-                                tempCount = value
-                            }
-                        },
-                        label = { Text("Count") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+        if (shownStats.sent > 1) {
+            section("graph") {
+                SectionCard(title = "Latency") {
+                    val samples = shownRows.asReversed().map { PingSample(it.number.toFloat(), it.latencyMs) }
+                    PingGraph(
+                        lines = listOf(PingLine("Latency", samples, extendedColors.chart[0])),
+                        fromX = samples.first().x,
+                        toX = samples.last().x,
+                        startLabel = "Packet ${formatCount(shownRows.last().number)}",
+                        endLabel = formatCount(shownRows.first().number),
+                        lostColor = extendedColors.danger,
                     )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val count = tempCount.toIntOrNull()
-                        if (count != null && count in 1..1000) {
-                            customCount = tempCount
-                            showCustomDialog = false
-                        }
-                    }
-                ) {
-                    Text("OK")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showCustomDialog = false
-                        if (customCount.isEmpty()) {
-                            selectedMode = PingCountMode.FOUR
-                        }
-                    }
-                ) {
-                    Text("Cancel")
+                    HintText(if (shownStats.lost > 0) "Milliseconds per packet. A cross is a lost packet." else "Milliseconds per packet.")
                 }
             }
+        }
+        if (shownRows.isNotEmpty()) {
+            val slowest = shownRows.maxOf { it.latencyMs ?: 0.0 }.coerceAtLeast(1.0)
+            cardRows(
+                key = "replies",
+                rows = shownRows,
+                rowKey = { it.number },
+                header = {
+                    Text("Packets", style = MaterialTheme.typography.titleMedium)
+                    if (shownStats.sent > KEPT_ROWS) HintText("The last $KEPT_ROWS. The figures above cover all ${formatCount(shownStats.sent)}.")
+                },
+            ) { PacketRow(it, slowest) }
+        }
+    }
+
+    sheetHost?.let { HostActionsSheet(it, { sheetHost = null }, name = plan?.host, current = Screen.PingTest) }
+}
+
+@Composable
+private fun PacketRow(row: PingRow, slowest: Double) {
+    HostRow {
+        Text(
+            formatCount(row.number),
+            Modifier.widthIn(min = 40.dp),
+            style = NumberText.Small,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-
-    // Custom packet size dialog
-    if (showPacketSizeDialog) {
-        var tempSize by remember { mutableStateOf(customPacketSize.ifEmpty { "64" }) }
-        AlertDialog(
-            onDismissRequest = {
-                showPacketSizeDialog = false
-                if (customPacketSize.isEmpty()) {
-                    selectedPacketSize = PacketSizeMode.DEFAULT
-                }
-            },
-            title = { Text("Custom Packet Size") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter packet size in bytes (1-65500):")
-                    Text(
-                        "Note: Sizes > 1472 bytes may cause fragmentation",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    AppTextField(
-                        value = tempSize,
-                        onValueChange = { value ->
-                            if (value.isEmpty() || value.all { it.isDigit() }) {
-                                tempSize = value
-                            }
-                        },
-                        label = { Text("Size (bytes)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val size = tempSize.toIntOrNull()
-                        if (size != null && size in 1..65500) {
-                            customPacketSize = tempSize
-                            showPacketSizeDialog = false
-                        }
-                    }
-                ) {
-                    Text("OK")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showPacketSizeDialog = false
-                        if (customPacketSize.isEmpty()) {
-                            selectedPacketSize = PacketSizeMode.DEFAULT
-                        }
-                    }
-                ) {
-                    Text("Cancel")
-                }
-            }
+        Spacer(Modifier.width(8.dp))
+        if (row.latencyMs == null) {
+            Text(
+                row.reason.orEmpty(),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            ProgressBar((row.latencyMs / slowest).toFloat(), Modifier.weight(1f), latencyColor(row.latencyMs), 6.dp)
+        }
+        Text(
+            row.latencyMs?.let(::formatLatency) ?: "Lost",
+            Modifier.widthIn(min = 84.dp),
+            style = NumberText.Small,
+            textAlign = TextAlign.End,
         )
     }
 }
 
-@Composable
-private fun StatItem(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontWeight = FontWeight.Bold)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun countLabel(count: Int): String = when (count) {
+    UNLIMITED -> "Until stopped"
+    CUSTOM -> "Custom"
+    else -> "$count packets"
+}
+
+private fun lossReason(result: PingResult): String? = when (result) {
+    is PingResult.Reply -> null
+    is PingResult.Unreachable -> result.from?.let { "Unreachable, says $it" } ?: "Not reachable from this network"
+    is PingResult.TtlExceeded -> "Too many hops, says ${result.from}"
+    PingResult.Timeout -> "No reply in 3 seconds"
+    PingResult.UnknownHost -> "Host not found"
+}
+
+private fun describePlan(plan: PingPlan, sent: Int, running: Boolean): String {
+    val packets = when {
+        plan.count == null && running -> "Until stopped"
+        running -> "${formatCount(sent)} of ${countOf(plan.count ?: 0, "packet")}"
+        else -> countOf(sent, "packet") + " sent"
     }
+    return "$packets · ${formatCount(plan.size)} bytes each"
+}
+
+private fun report(plan: PingPlan?, address: String?, stats: PingStats, rows: List<PingRow>): String {
+    if (plan == null) return ""
+    val figures = resultReport(
+        heading = "Ping ${plan.host}",
+        rows = listOf(
+            "Address" to address,
+            "Packet size" to "${formatCount(plan.size)} bytes",
+            "Sent" to formatCount(stats.sent),
+            "Received" to formatCount(stats.received),
+            "Lost" to "${formatCount(stats.lost)} (${formatLoss(stats)})",
+            "Average" to formatLatency(stats.averageMs),
+            "Minimum" to formatLatency(stats.minMs),
+            "Maximum" to formatLatency(stats.maxMs),
+            "Jitter" to formatLatency(stats.jitterMs),
+        ),
+        time = plan.startedAt,
+    )
+    val packets = rows.asReversed().joinToString("\n") { "${it.number}: ${it.latencyMs?.let(::formatLatency) ?: "lost"}" }
+    return "$figures\n\n$packets"
 }

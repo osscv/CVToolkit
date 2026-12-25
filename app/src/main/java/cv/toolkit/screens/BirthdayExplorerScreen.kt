@@ -1,492 +1,276 @@
 package cv.toolkit.screens
 
-import cv.toolkit.ui.components.ChartPoint
-import cv.toolkit.ui.components.SimpleBarChart
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+import cv.toolkit.R
+import cv.toolkit.data.Age
+import cv.toolkit.data.BirthCalendar
+import cv.toolkit.data.CivilDay
+import cv.toolkit.data.ageOn
+import cv.toolkit.data.dayLabel
+import cv.toolkit.data.daysToBirthday
+import cv.toolkit.data.fixedNumber
+import cv.toolkit.data.loadCsv
+import cv.toolkit.data.loadOrNull
+import cv.toolkit.data.openDataFile
+import cv.toolkit.data.statisticsFile
+import cv.toolkit.data.weekdayName
+import cv.toolkit.data.wholeNumber
+import cv.toolkit.data.yearLabel
+import cv.toolkit.data.yearOf
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.EmptyState
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.InfoRow
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.percentChange
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.extendedColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.text.NumberFormat
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
-import java.util.Locale
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppSecondaryButton
+import java.util.Calendar
+import java.util.GregorianCalendar
 
-private data class BirthRecord(
-    val date: String?,
-    val state: String?,
-    val births: Int?
+private const val DAY_MILLIS = 86_400_000L
+
+private class BirthdayData(
+    val calendar: BirthCalendar,
+    /** Births per 1,000 people, by year; the statistics department starts in 2000. */
+    val rates: Map<Int, Double>,
 )
 
-private data class AnnualBirthStat(
-    val date: String?,
-    val abs: Long?,
-    val rate: Double?
-)
+private suspend fun loadBirths(refresh: Boolean): BirthdayData = coroutineScope {
+    val rates = async {
+        loadOrNull {
+            loadCsv(statisticsFile("demography/birth"), listOf("date", "rate"), refresh) { (date, rate) ->
+                val year = yearOf(date)
+                val value = rate.toDoubleOrNull()
+                if (year == null || value == null) null else year to value
+            }.toMap()
+        }
+    }
+    val days = loadCsv(openDataFile("demography/births"), listOf("date", "births"), refresh) { (date, births) ->
+        val day = CivilDay.parse(date)
+        val count = births.toIntOrNull()
+        if (day == null || count == null) null else day to count
+    }
+    val calendar = withContext(Dispatchers.Default) { BirthCalendar(days) }
+    BirthdayData(calendar, rates.await().orEmpty())
+}
+
+// Not Calendar.getInstance(), which counts Buddhist years on phones set to Thai.
+private fun today(): CivilDay = GregorianCalendar().let {
+    CivilDay(it.get(Calendar.YEAR), it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH))
+}
+
+private fun counted(count: Int, noun: String): String = "${wholeNumber(count.toDouble())} $noun${if (count == 1) "" else "s"}"
+
+internal fun ageNote(age: Age): String = "and ${counted(age.months, "month")}, ${counted(age.days, "day")}"
+
+@Composable
+fun BirthdayExplorerScreen(navController: NavController) {
+    val loader = rememberLoader { refresh -> loadBirths(refresh) }
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val born = remember(chosen) { chosen?.let { CivilDay.parse(it) } }
+    val now = remember { today() }
+
+    if (picking) {
+        BirthdayPicker(
+            selected = born ?: CivilDay(2000, 1, 1),
+            first = CivilDay(1920, 1, 1),
+            last = now,
+            onPick = { chosen = it.toString() },
+            onDismiss = { picking = false },
+        )
+    }
+
+    DataPage(
+        title = stringResource(R.string.birthday_explorer_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "National Registration Department and Department of Statistics Malaysia, via data.gov.my. Counts births registered in Malaysia.",
+        filters = if (born == null) null else {
+            { DateField("Birthday", dayLabel(born.toString())) { picking = true } }
+        },
+    ) { data ->
+        if (born == null) {
+            item(key = "empty") {
+                EmptyState(
+                    icon = Icons.Filled.Cake,
+                    title = "Pick a birthday",
+                    message = "See how many babies were born in Malaysia on that day, in any year since 1920.",
+                    action = { ActionButton("Choose a date", { picking = true }) },
+                )
+            }
+            return@DataPage
+        }
+        val births = data.calendar.on(born)
+        val year = data.calendar.inYear(born.year)
+        val fullYear = year.takeIf { it.size == born.daysInYear }
+        val anniversary = dayLabel(born.toString()).substringBeforeLast(' ')
+        val sameDay = data.calendar.sameDay(born.month, born.day)
+
+        item(key = "hero") {
+            if (births != null) {
+                HeroStat(
+                    label = "Babies born in Malaysia that day",
+                    value = wholeNumber(births.toDouble()),
+                    period = weekdayName(born.toString()),
+                    change = percentChange(year.average(), births.toDouble()),
+                    changeNote = "against an average day in ${born.year}",
+                )
+            } else {
+                SectionCard(title = "No count for this day") {
+                    Text(
+                        "Daily births are published up to ${dayLabel(data.calendar.last.toString())}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        item(key = "tiles") {
+            StatGrid(
+                buildList {
+                    ageOn(now, born)?.let { age ->
+                        add(Stat("Age today", counted(age.years, "year"), note = ageNote(age)))
+                        add(Stat("Days since birth", wholeNumber((now.epochDay - born.epochDay).toDouble())))
+                    }
+                    if (births != null && fullYear != null) {
+                        val rank = fullYear.count { it > births } + 1
+                        add(Stat("Rank in ${born.year}", "$rank", note = "of ${born.daysInYear} days, most births first"))
+                        add(Stat("Born in ${born.year}", wholeNumber(fullYear.sum().toDouble()), note = "${wholeNumber(fullYear.average())} a day"))
+                    }
+                    data.rates[born.year]?.let { add(Stat("Birth rate in ${born.year}", fixedNumber(it, 1), note = "per 1,000 people")) }
+                    val wait = daysToBirthday(now, born)
+                    add(
+                        Stat(
+                            "Next birthday", if (wait == 0) "Today" else counted(wait, "day"),
+                            note = weekdayName(CivilDay.ofEpochDay(now.epochDay + wait).toString()),
+                        ),
+                    )
+                },
+            )
+        }
+        item(key = "date") {
+            SectionCard(title = "About the date") {
+                Column {
+                    InfoRow("Day of the week", weekdayName(born.toString()))
+                    RowDivider()
+                    InfoRow("Day of the year", "${born.dayOfYear} of ${born.daysInYear}")
+                    RowDivider()
+                    InfoRow("Week of the year", "${born.isoWeek}")
+                }
+            }
+        }
+        if (sameDay.isNotEmpty()) {
+            item(key = "same-day") {
+                RangeChartCard(
+                    title = "Births on $anniversary, year by year",
+                    series = listOf(RangeSeries("Births", extendedColors.chart[0], sameDay)),
+                    ranges = listOf(HistoryRange.TEN_YEARS, HistoryRange.THIRTY_YEARS, HistoryRange.ALL),
+                    initial = HistoryRange.ALL,
+                    dateLabel = ::yearLabel,
+                    valueFormat = { wholeNumber(it) },
+                )
+            }
+            item(key = "table") {
+                DataTable(
+                    title = "$anniversary in other years",
+                    columns = listOf("Year", "Births"),
+                    rows = sameDay.asReversed().map { DataRow(yearLabel(it.date), listOf(wholeNumber(it.value)), note = weekdayName(it.date)) },
+                )
+            }
+        }
+    }
+}
+
+/** Looks like a `SelectField`, but opens a calendar. */
+@Composable
+private fun DateField(label: String, value: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = "$label: $value" },
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.titleSmall)
+            }
+            Icon(Icons.Filled.CalendarMonth, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BirthdayExplorerScreen(navController: NavController) {
-    var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
-    var showDatePicker by remember { mutableStateOf(false) }
-
-    var birthData by remember { mutableStateOf<BirthRecord?>(null) }
-    var yearStat by remember { mutableStateOf<AnnualBirthStat?>(null) }
-    var sameDayAcrossYears by remember { mutableStateOf<List<BirthRecord>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var hasSearched by remember { mutableStateOf(false) }
-
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
-    val gson = remember { Gson() }
-    val scope = rememberCoroutineScope()
-    val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH) }
-    val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH) }
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
-
-    fun searchBirthday(date: LocalDate) {
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            birthData = null
-            yearStat = null
-            sameDayAcrossYears = emptyList()
-            hasSearched = true
-            try {
-                val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
-                val yearStr = "${date.year}-01-01"
-                val monthDay = date.format(DateTimeFormatter.ofPattern("-MM-dd"))
-
-                val (dailyBody, annualBody, sameDayBody) = withContext(Dispatchers.IO) {
-                    val dailyDeferred = async {
-                        val request = Request.Builder()
-                            .url("https://api.data.gov.my/data-catalogue?id=births&filter=$dateStr@date,Malaysia@state&limit=1")
-                            .build()
-                        client.newCall(request).execute().use { r ->
-                            if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
-                            r.body.string()
-                        }
-                    }
-                    val annualDeferred = async {
-                        val request = Request.Builder()
-                            .url("https://api.data.gov.my/data-catalogue?id=births_annual&filter=$yearStr@date&limit=1")
-                            .build()
-                        client.newCall(request).execute().use { r ->
-                            if (!r.isSuccessful) ""
-                            else r.body.string()
-                        }
-                    }
-                    // Fetch same month-day across recent years for comparison
-                    val sameDayDeferred = async {
-                        val years = (2013..2022).map { "$it$monthDay" }
-                        val results = mutableListOf<BirthRecord>()
-                        for (y in years) {
-                            try {
-                                val request = Request.Builder()
-                                    .url("https://api.data.gov.my/data-catalogue?id=births&filter=$y@date,Malaysia@state&limit=1")
-                                    .build()
-                                val resp = client.newCall(request).execute().use { r ->
-                                    if (r.isSuccessful) r.body.string() else "[]"
-                                }
-                                val type = object : TypeToken<List<BirthRecord>>() {}.type
-                                val recs: List<BirthRecord> = gson.fromJson(resp, type)
-                                results.addAll(recs)
-                            } catch (_: Exception) { }
-                        }
-                        results
-                    }
-                    Triple(dailyDeferred.await(), annualDeferred.await(), sameDayDeferred.await())
-                }
-
-                val type = object : TypeToken<List<BirthRecord>>() {}.type
-                val records: List<BirthRecord> = gson.fromJson(dailyBody, type)
-                birthData = records.firstOrNull()
-
-                if (annualBody.isNotEmpty()) {
-                    val annualType = object : TypeToken<List<AnnualBirthStat>>() {}.type
-                    val annualRecords: List<AnnualBirthStat> = gson.fromJson(annualBody, annualType)
-                    yearStat = annualRecords.firstOrNull()
-                }
-
-                sameDayAcrossYears = sameDayBody.sortedBy { it.date }
-
-                if (birthData == null) {
-                    errorMessage = "No birth data available for this date. Data covers 1920-2022."
-                }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to fetch data"
+private fun BirthdayPicker(selected: CivilDay, first: CivilDay, last: CivilDay, onPick: (CivilDay) -> Unit, onDismiss: () -> Unit) {
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = selected.epochDay * DAY_MILLIS,
+        yearRange = first.year..last.year,
+        selectableDates = remember(last) {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= last.epochDay * DAY_MILLIS
+                override fun isSelectableYear(year: Int): Boolean = year in first.year..last.year
             }
-            isLoading = false
-        }
-    }
-
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = (selectedDate ?: LocalDate.of(2000, 1, 1))
-                .atStartOfDay(java.time.ZoneOffset.UTC)
-                .toInstant()
-                .toEpochMilli()
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    datePickerState.selectedDateMillis?.let { millis ->
-                        val date = java.time.Instant.ofEpochMilli(millis)
-                            .atZone(java.time.ZoneOffset.UTC)
-                            .toLocalDate()
-                        selectedDate = date
-                        searchBirthday(date)
-                    }
-                    showDatePicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Birthday Explorer") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Info card
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.Info, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Discover how many Malaysians share your birthday! Data from JPN (1920-2022).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-
-                // Date picker card
-                AppCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Select your birthday", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(8.dp))
-                        AppSecondaryButton(
-                            onClick = { showDatePicker = true },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Filled.CalendarMonth, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (selectedDate != null) selectedDate!!.format(dateFormatter)
-                                else "Choose a date"
-                            )
-                        }
-                    }
-                }
-
-                // Loading
-                AnimatedVisibility(visible = isLoading) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                    }
-                }
-
-                // Error
-                errorMessage?.let { error ->
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                    ) {
-                        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Warning, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
-                            Spacer(Modifier.width(8.dp))
-                            Text(error, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-
-                // Result
-                if (birthData != null && errorMessage == null && selectedDate != null) {
-                    val record = birthData!!
-                    val date = selectedDate!!
-
-                    // Birth count card
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(Icons.Filled.Cake, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                numberFormat.format(record.births ?: 0),
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                "babies were born on this date",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-
-                    // Age card
-                    val today = LocalDate.now()
-                    if (date.isBefore(today) || date.isEqual(today)) {
-                        val years = ChronoUnit.YEARS.between(date, today)
-                        val afterYears = date.plusYears(years)
-                        val months = ChronoUnit.MONTHS.between(afterYears, today)
-                        val afterMonths = afterYears.plusMonths(months)
-                        val days = ChronoUnit.DAYS.between(afterMonths, today)
-
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text("Your Age", style = MaterialTheme.typography.labelLarge)
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AgeUnit("$years", "Years")
-                                    AgeUnit("$months", "Months")
-                                    AgeUnit("$days", "Days")
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                val totalDays = ChronoUnit.DAYS.between(date, today)
-                                Text(
-                                    "That's ${numberFormat.format(totalDays)} days!",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    // Year summary card
-                    if (yearStat != null) {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    "Year ${date.year} Summary",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            numberFormat.format(yearStat!!.abs ?: 0),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
-                                        Text(
-                                            "Total Births",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            "%.1f".format(yearStat!!.rate ?: 0.0),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
-                                        Text(
-                                            "per 1,000 population",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                val dailyAvg = (yearStat!!.abs ?: 0) / 365
-                                Text(
-                                    "Daily average: ~${numberFormat.format(dailyAvg)} births/day",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.6f)
-                                )
-                            }
-                        }
-                    }
-
-                    // Same day across years chart
-                    if (sameDayAcrossYears.size >= 2) {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Births on ${date.format(monthFormatter)} ${date.dayOfMonth} Across Years",
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                val barData = sameDayAcrossYears.mapNotNull { r ->
-                                    r.date?.let { d ->
-                                        ChartPoint(d.substring(0, 4), (r.births ?: 0).toFloat())
-                                    }
-                                }
-                                SimpleBarChart(
-                                    data = barData,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    barColor = MaterialTheme.colorScheme.primary,
-                                    maxBars = 10,
-                                    yAxisLabel = "Births"
-                                )
-                            }
-                        }
-                    }
-
-                    // Date details
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Date Details", style = MaterialTheme.typography.labelLarge)
-                            Spacer(Modifier.height(8.dp))
-                            DetailRow("Date", date.format(dateFormatter))
-                            DetailRow("Day of Week", date.dayOfWeek.name.lowercase()
-                                .replaceFirstChar { it.uppercase() })
-                            DetailRow("Day of Year", "${date.dayOfYear} / ${if (date.isLeapYear) 366 else 365}")
-                            DetailRow("Week of Year", "${(date.dayOfYear + 6) / 7}")
-                        }
-                    }
-                }
-
-                if (!hasSearched) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                Icons.Filled.Cake,
-                                null,
-                                Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "Pick a date to explore",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
-                        }
-                    }
-                }
-            }
-
-        }
-    }
-}
-
-@Composable
-private fun AgeUnit(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            value,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun DetailRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    state.selectedDateMillis?.let { onPick(CivilDay.ofEpochDay(it.floorDiv(DAY_MILLIS).toInt())) }
+                    onDismiss()
+                },
+            ) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        DatePicker(state)
     }
 }

@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.TransactionTooLargeException
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -25,16 +26,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -49,13 +55,25 @@ import cv.toolkit.ui.theme.NumberText
 /** Copies [text]. Android 13 and newer show their own confirmation, so only older ones get a toast. */
 fun Context.copyText(text: String, label: String = "CV Toolkit") {
     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+    tooLongIsNoCrash {
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+    }
 }
 
 fun Context.shareText(text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-    startActivity(Intent.createChooser(send, null))
+    tooLongIsNoCrash { startActivity(Intent.createChooser(send, null)) }
+}
+
+/** Android hands text to other apps in a parcel of about 1 MB and throws when it doesn't fit. */
+private inline fun Context.tooLongIsNoCrash(send: () -> Unit) {
+    try {
+        send()
+    } catch (e: RuntimeException) {
+        val tooLong = generateSequence<Throwable>(e) { it.cause }.any { it is TransactionTooLargeException }
+        Toast.makeText(this, if (tooLong) "This text is too long to copy or share" else "That didn't work. Try again.", Toast.LENGTH_SHORT).show()
+    }
 }
 
 @Composable
@@ -67,7 +85,7 @@ fun CopyButton(text: String, modifier: Modifier = Modifier, description: String 
 }
 
 /** Slider with its name on the left and current value on the right. */
-@Suppress("DEPRECATION")
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppSlider(
     label: String,
@@ -85,17 +103,31 @@ fun AppSlider(
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Text(valueText, style = NumberText.Small, color = MaterialTheme.colorScheme.primary)
         }
+        // The value is written above, so a dot for every step would only add noise.
+        val colors = SliderDefaults.colors(
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent,
+            disabledActiveTickColor = Color.Transparent,
+            disabledInactiveTickColor = Color.Transparent,
+        )
+        // From minus to plus: fill from zero in the middle, so "unchanged" looks unchanged.
+        val centered = valueRange.start < 0f && valueRange.start == -valueRange.endInclusive
+        val state = remember(valueRange, steps) { SliderState(value, steps, valueRange) }
+        state.value = value
         Slider(
-            value = value,
+            state = state,
             onValueChange = onValueChange,
             modifier = Modifier.semantics {
                 contentDescription = label
                 stateDescription = valueText
             },
             enabled = enabled,
-            valueRange = valueRange,
-            steps = steps,
             onValueChangeFinished = onValueChangeFinished,
+            colors = colors,
+            track = {
+                if (centered) SliderDefaults.CenteredTrack(it, enabled = enabled, colors = colors)
+                else SliderDefaults.Track(it, enabled = enabled, colors = colors)
+            },
         )
     }
 }

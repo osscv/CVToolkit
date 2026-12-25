@@ -33,7 +33,7 @@
     <string name="ssl_checker_title">SSL/TLS Denetleyici</string>
     <string name="ssl_checker_desc">Sertifika Detaylar\u0131 ve Zincir</string>
     <string name="cdn_latency_title">Bulut &amp; CDN Gecikme</string>
-    <string name="cdn_latency_desc">14 Sa\u011Flay\u0131c\u0131, 311+ B\u00F6lge</string>
+    <string name="cdn_latency_desc">14 Sa\u011Flay\u0131c\u0131, 310 B\u00F6lge</string>
 
     <!-- Utility Tools -->
     <string name="ip_calc_title">IP Hesaplay\u0131c\u0131</string>
@@ -163,15 +163,11 @@
     <string name="system_default">Sistem Varsay\u0131lan\u0131</string>
 
     <!-- IP Lookup -->
-    <string name="lookup_my_ip">IP\'mi Ara</string>
     <string name="lookup_custom_ip">\u00D6zel IP Ara</string>
-    <string name="enter_ip_address">IP Adresini Girin</string>
     <string name="lookup">Ara</string>
     <string name="loading">Y\u00FCkleniyor\u2026</string>
     <string name="error_occurred">Bir hata olu\u015Ftu</string>
     <string name="back">Geri</string>
-    <string name="coming_soon">Yak\u0131nda</string>
-    <string name="feature_in_development">Bu \u00F6zellik geli\u015Ftirme a\u015Famas\u0131nda</string>
 
     <!-- Home, navigation and settings -->
     <string name="nav_home">Ana sayfa</string>
@@ -241,4 +237,13 @@
     <string name="terms_of_use">Kullanım koşulları</string>
     <string name="disclaimer">Sorumluluk reddi</string>
     <string name="sources_licences">Veri kaynakları ve lisanslar</string>
+    <string name="topic_population">Nüfus ve toplum</string>
+    <string name="topic_economy">Ekonomi ve finans</string>
+    <string name="topic_transport">Ulaşım</string>
+    <string name="topic_health">Sağlık</string>
+    <string name="topic_environment">Çevre ve enerji</string>
+    <string name="topic_safety">Güvenlik</string>
+    <string name="topic_weather">Hava ve çevre</string>
+    <string name="topic_ip">Fikri mülkiyet</string>
+    <string name="topic_catalogues">Kataloglar</string>
 </resources>

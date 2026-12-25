@@ -1,479 +1,134 @@
 package cv.toolkit.screens
 
-import android.app.ActivityManager
-import android.app.usage.StorageStatsManager
-import android.content.Context
-import android.os.Build
-import android.os.Environment
-import android.os.StatFs
-import android.os.storage.StorageManager
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import android.provider.Settings
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import java.io.File
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
+import cv.toolkit.device.FactGroup
+import cv.toolkit.device.InternalStorage
+import cv.toolkit.device.SharedFolder
+import cv.toolkit.device.Space
+import cv.toolkit.device.StorageReading
+import cv.toolkit.device.readStorage
+import cv.toolkit.device.visibleBytes
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.DonutChart
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.LoadingState
+import cv.toolkit.ui.components.ProgressBar
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.theme.extendedColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-private data class StorageCategory(
-    val name: String,
-    val size: Long,
-    val icon: ImageVector,
-    val color: Color
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StorageAnalyzerScreen(navController: NavController) {
     val context = LocalContext.current
-    val storageData = remember { getStorageData(context) }
-    val ramData = remember { getRamData(context) }
+    var reading by remember { mutableStateOf<StorageReading?>(null) }
+    val visible = remember { mutableStateMapOf<SharedFolder, Long>() }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.storage_analyzer_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                // Internal Storage Ring Chart
-                item {
-                    StorageRingCard(
-                        title = "Internal Storage",
-                        total = storageData.totalInternal,
-                        used = storageData.usedInternal,
-                        categories = storageData.categories
-                    )
-                }
+    // Again on return from the settings, where people go to free space.
+    WhileVisible { reading = withContext(Dispatchers.IO) { readStorage(context) } }
+    LaunchedEffect(Unit) { for (folder in SharedFolder.entries) visible[folder] = visibleBytes(folder) }
 
-                // Category breakdown
-                item {
-                    Text(
-                        "Storage Breakdown",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-
-                items(storageData.categories) { cat ->
-                    StorageCategoryCard(cat, storageData.totalInternal)
-                }
-
-                // External storage if available
-                if (storageData.hasExternalStorage) {
-                    item {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "External Storage",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Total", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatSize(storageData.totalExternal), fontWeight = FontWeight.Medium)
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Used", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatSize(storageData.usedExternal), fontWeight = FontWeight.Medium)
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Free", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(formatSize(storageData.totalExternal - storageData.usedExternal), fontWeight = FontWeight.Medium)
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                LinearProgressIndicator(
-                                    progress = { if (storageData.totalExternal > 0) storageData.usedExternal.toFloat() / storageData.totalExternal else 0f },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp),
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // RAM section
-                item {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Memory (RAM)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Total RAM", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(formatSize(ramData.total), fontWeight = FontWeight.Medium)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Used RAM", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(formatSize(ramData.used), fontWeight = FontWeight.Medium)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Available RAM", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(formatSize(ramData.available), fontWeight = FontWeight.Medium)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Low Memory Threshold", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(formatSize(ramData.threshold), fontWeight = FontWeight.Medium)
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            LinearProgressIndicator(
-                                progress = { if (ramData.total > 0) ramData.used.toFloat() / ramData.total else 0f },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp),
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "${(ramData.used * 100 / ramData.total)}% used",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.End
-                            )
-                        }
-                    }
-                }
-            }
+    ToolPage(
+        title = stringResource(R.string.storage_analyzer_title),
+        onBack = { navController.popBackStack() },
+        actions = { ShareResultAction(reading != null) { factsReport("Storage and memory", reading?.let(::storageFacts).orEmpty()) } },
+    ) {
+        val storage = reading
+        if (storage == null) {
+            LoadingState()
+            return@ToolPage
         }
+        if (storage.internal == null) ErrorCard("The phone doesn't tell how full its storage is.") else InternalCard(storage.internal)
+        SectionCard(title = "What takes the space?") {
+            Text("Only Android itself may see how much each app, photo and video takes.", style = MaterialTheme.typography.bodyMedium)
+            ActionButton("Open storage settings", { context.openSettingsPage(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) }, Modifier.fillMaxWidth(), ActionTone.SECONDARY)
+        }
+        for (volume in storage.volumes) SpaceCard(volume.name, volume.space, freeLabel = "Free")
+        storage.memory?.let { SpaceCard("Memory (RAM)", it, freeLabel = "Available") }
+        for (group in ownFacts(storage, visible)) InfoRowsCard(group.title, group.facts)
     }
 }
 
 @Composable
-private fun StorageRingCard(
-    title: String,
-    total: Long,
-    used: Long,
-    categories: List<StorageCategory>
-) {
-    val usedPercent = if (total > 0) (used * 100 / total).toInt() else 0
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(16.dp))
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(160.dp)
-            ) {
-                val trackColor = MaterialTheme.colorScheme.surfaceVariant
-                Canvas(modifier = Modifier.size(160.dp)) {
-                    val strokeWidth = 24f
-                    val radius = (size.minDimension - strokeWidth) / 2
-                    val topLeft = Offset(
-                        (size.width - radius * 2) / 2,
-                        (size.height - radius * 2) / 2
-                    )
-                    val arcSize = Size(radius * 2, radius * 2)
-
-                    // Background track
-                    drawArc(
-                        color = trackColor,
-                        startAngle = -90f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth)
-                    )
-
-                    // Category arcs
-                    var startAngle = -90f
-                    categories.forEach { cat ->
-                        val sweep = if (total > 0) (cat.size.toFloat() / total) * 360f else 0f
-                        if (sweep > 0.5f) {
-                            drawArc(
-                                color = cat.color,
-                                startAngle = startAngle,
-                                sweepAngle = sweep,
-                                useCenter = false,
-                                topLeft = topLeft,
-                                size = arcSize,
-                                style = Stroke(width = strokeWidth)
-                            )
-                        }
-                        startAngle += sweep
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "$usedPercent%",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "used",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(formatSize(total), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Used", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(formatSize(used), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Free", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(formatSize(total - used), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
+private fun InternalCard(storage: InternalStorage) {
+    SectionCard(title = "Internal storage") {
+        DonutChart(
+            listOf(
+                ChartPoint("Apps and files", storage.used.toFloat()),
+                ChartPoint("System", storage.system.toFloat()),
+                ChartPoint("Free", storage.free.toFloat()),
+            ),
+            centerLabel = "used",
+            centerValue = "${storage.takenPercent}%",
+            valueFormat = { formatByteSize(it.toLong()) },
+        )
+        Text(
+            when {
+                storage.takenPercent >= 95 -> "Almost full. Updates and photos may fail until you free some space."
+                storage.takenPercent >= 85 -> "Getting full, ${formatByteSize(storage.free)} of ${formatByteSize(storage.total)} left."
+                else -> "Plenty of room, ${formatByteSize(storage.free)} of ${formatByteSize(storage.total)} left."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
 @Composable
-private fun StorageCategoryCard(cat: StorageCategory, total: Long) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                modifier = Modifier.size(40.dp),
-                shape = MaterialTheme.shapes.small,
-                color = cat.color.copy(alpha = 0.15f)
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Icon(cat.icon, null, tint = cat.color, modifier = Modifier.size(20.dp))
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(cat.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(4.dp))
-                LinearProgressIndicator(
-                    progress = { if (total > 0) cat.size.toFloat() / total else 0f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp),
-                    color = cat.color,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                formatSize(cat.size),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-        }
+private fun SpaceCard(title: String, space: Space, freeLabel: String) {
+    SectionCard(title = title) {
+        val color = if (space.usedPercent >= 95) extendedColors.danger else if (space.usedPercent >= 85) extendedColors.warning else extendedColors.chart[0]
+        ProgressBar(space.usedPercent / 100f, color = color)
+        InfoRows(spaceRows(space, freeLabel))
     }
 }
 
-private data class StorageData(
-    val totalInternal: Long,
-    val usedInternal: Long,
-    val hasExternalStorage: Boolean,
-    val totalExternal: Long,
-    val usedExternal: Long,
-    val categories: List<StorageCategory>
+private fun spaceRows(space: Space, freeLabel: String): List<Pair<String, String?>> = listOf(
+    "Used" to "${formatByteSize(space.used)} (${space.usedPercent}%)",
+    freeLabel to formatByteSize(space.free),
+    "Total" to formatByteSize(space.total),
+    "Low below" to space.lowBelow?.let(::formatByteSize),
 )
 
-private data class RamData(
-    val total: Long,
-    val available: Long,
-    val used: Long,
-    val threshold: Long
+private fun ownFacts(storage: StorageReading, visible: Map<SharedFolder, Long>): List<FactGroup> = listOf(
+    FactGroup("Shared files this app can see", SharedFolder.entries.map { folder -> folder.label to visible[folder]?.takeIf { it > 0 }?.let(::formatByteSize) }),
+    FactGroup(
+        "This app",
+        listOf(
+            "App" to storage.own?.app?.let(::formatByteSize),
+            "Data" to storage.own?.data?.let(::formatByteSize),
+            "Cache" to storage.own?.cache?.let(::formatByteSize),
+        ),
+    ),
 )
 
-private fun getStorageData(context: Context): StorageData {
-    val internalStat = StatFs(Environment.getDataDirectory().path)
-    val totalInternal = internalStat.totalBytes
-    val freeInternal = internalStat.availableBytes
-    val usedInternal = totalInternal - freeInternal
-
-    // Check external storage
-    val externalDirs = context.getExternalFilesDirs(null)
-    var hasExternal = false
-    var totalExternal = 0L
-    var usedExternal = 0L
-    if (externalDirs.size > 1 && externalDirs[1] != null) {
-        try {
-            val extStat = StatFs(externalDirs[1].path)
-            totalExternal = extStat.totalBytes
-            usedExternal = totalExternal - extStat.availableBytes
-            hasExternal = true
-        } catch (_: Exception) { }
-    }
-
-    // Estimate storage categories by scanning known directories
-    val categories = mutableListOf<StorageCategory>()
-
-    val appSize = estimateDirectorySize(context.dataDir)
-    categories.add(StorageCategory("Apps & Data", appSize, Icons.Filled.Apps, Color(0xFF4285F4)))
-
-    val dcim = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM)
-    val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-    val photoSize = estimateDirectorySize(dcim) + estimateDirectorySize(pictures)
-    categories.add(StorageCategory("Photos", photoSize, Icons.Filled.Photo, Color(0xFF34A853)))
-
-    val movies = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-    val videoSize = estimateDirectorySize(movies)
-    categories.add(StorageCategory("Videos", videoSize, Icons.Filled.Videocam, Color(0xFFEA4335)))
-
-    val music = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-    val audioSize = estimateDirectorySize(music)
-    categories.add(StorageCategory("Audio", audioSize, Icons.Filled.MusicNote, Color(0xFFFBBC05)))
-
-    val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-    val downloadSize = estimateDirectorySize(downloads)
-    categories.add(StorageCategory("Downloads", downloadSize, Icons.Filled.Download, Color(0xFF9C27B0)))
-
-    val documents = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-    val docSize = estimateDirectorySize(documents)
-    categories.add(StorageCategory("Documents", docSize, Icons.Filled.Description, Color(0xFFFF9800)))
-
-    val categorizedSize = appSize + photoSize + videoSize + audioSize + downloadSize + docSize
-    val systemAndOther = usedInternal - categorizedSize
-    if (systemAndOther > 0) {
-        categories.add(StorageCategory("System & Other", systemAndOther, Icons.Filled.Android, Color(0xFF607D8B)))
-    }
-
-    return StorageData(
-        totalInternal = totalInternal,
-        usedInternal = usedInternal,
-        hasExternalStorage = hasExternal,
-        totalExternal = totalExternal,
-        usedExternal = usedExternal,
-        categories = categories.sortedByDescending { it.size }
-    )
-}
-
-private fun getRamData(context: Context): RamData {
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    val memInfo = ActivityManager.MemoryInfo()
-    am.getMemoryInfo(memInfo)
-    return RamData(
-        total = memInfo.totalMem,
-        available = memInfo.availMem,
-        used = memInfo.totalMem - memInfo.availMem,
-        threshold = memInfo.threshold
-    )
-}
-
-private fun estimateDirectorySize(dir: File?): Long {
-    if (dir == null || !dir.exists()) return 0
-    return try {
-        var size = 0L
-        val files = dir.listFiles() ?: return 0
-        for (file in files) {
-            size += if (file.isDirectory) estimateDirectorySize(file) else file.length()
-            if (size > 100L * 1024 * 1024 * 1024) break // Safety limit
-        }
-        size
-    } catch (_: Exception) { 0 }
-}
-
-private fun formatSize(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val units = arrayOf("B", "KB", "MB", "GB", "TB")
-    var size = bytes.toDouble()
-    var unitIndex = 0
-    while (size >= 1024 && unitIndex < units.size - 1) {
-        size /= 1024
-        unitIndex++
-    }
-    return "%.1f %s".format(size, units[unitIndex])
-}
+private fun storageFacts(storage: StorageReading): List<FactGroup> = listOfNotNull(
+    storage.internal?.let {
+        FactGroup(
+            "Internal storage",
+            listOf(
+                "Apps and files" to formatByteSize(it.used),
+                "System" to formatByteSize(it.system),
+                "Free" to formatByteSize(it.free),
+                "Total" to formatByteSize(it.total),
+            ),
+        )
+    },
+) + storage.volumes.map { FactGroup(it.name, spaceRows(it.space, "Free")) } +
+    listOfNotNull(storage.memory?.let { FactGroup("Memory (RAM)", spaceRows(it, "Available")) })

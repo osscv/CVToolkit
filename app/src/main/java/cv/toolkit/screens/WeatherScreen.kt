@@ -1,336 +1,193 @@
 package cv.toolkit.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Thunderstorm
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.navigation.NavController
-import com.google.gson.Gson
-import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.R
+import cv.toolkit.data.Earthquake
+import cv.toolkit.data.ForecastDay
+import cv.toolkit.data.MalaysiaSky
+import cv.toolkit.data.OpenData
+import cv.toolkit.data.WeatherWarning
+import cv.toolkit.data.currentWarnings
+import cv.toolkit.data.dateTimeLabel
+import cv.toolkit.data.dayLabel
+import cv.toolkit.data.distanceText
+import cv.toolkit.data.fixedNumber
+import cv.toolkit.data.forecastFor
+import cv.toolkit.data.forecastPlaces
+import cv.toolkit.data.isAllClear
+import cv.toolkit.data.malaysiaNow
+import cv.toolkit.data.malaysiaSkyOf
+import cv.toolkit.data.placeKind
+import cv.toolkit.data.positionText
+import cv.toolkit.data.sentenceCase
+import cv.toolkit.data.warningParagraphs
+import cv.toolkit.data.warningsNaming
+import cv.toolkit.data.weatherText
+import cv.toolkit.data.weatherWhen
+import cv.toolkit.data.weekdayName
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionTone
 import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.EmptyState
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.InfoRow
+import cv.toolkit.ui.components.Loader
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectField
+import cv.toolkit.ui.components.StatusBadge
+import cv.toolkit.ui.components.formatNumber
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.NumberText
+import cv.toolkit.ui.theme.extendedColors
 
-// --- Data models ---
+private const val WEATHER_URL = "https://api.data.gov.my/weather"
+private const val WEATHER_SOURCE = "MET Malaysia, via data.gov.my"
+private const val KUALA_LUMPUR = "Ds058"
 
-private data class ForecastLocation(
-    @SerializedName("location_id") val locationId: String?,
-    @SerializedName("location_name") val locationName: String?
-)
+private enum class WeatherTab(val label: String) { FORECAST("Forecast"), WARNINGS("Warnings"), EARTHQUAKES("Quakes") }
 
-private data class ForecastItem(
-    @SerializedName("location") val location: ForecastLocation?,
-    @SerializedName("date") val date: String?,
-    @SerializedName("morning_forecast") val morningForecast: String?,
-    @SerializedName("afternoon_forecast") val afternoonForecast: String?,
-    @SerializedName("night_forecast") val nightForecast: String?,
-    @SerializedName("summary_forecast") val summaryForecast: String?,
-    @SerializedName("summary_when") val summaryWhen: String?,
-    @SerializedName("min_temp") val minTemp: Int?,
-    @SerializedName("max_temp") val maxTemp: Int?
-)
-
-private data class WarningIssue(
-    @SerializedName("issued") val issued: String?,
-    @SerializedName("title_bm") val titleBm: String?,
-    @SerializedName("title_en") val titleEn: String?
-)
-
-private data class WarningItem(
-    @SerializedName("warning_issue") val warningIssue: WarningIssue?,
-    @SerializedName("valid_from") val validFrom: String?,
-    @SerializedName("valid_to") val validTo: String?,
-    @SerializedName("heading_en") val headingEn: String?,
-    @SerializedName("text_en") val textEn: String?,
-    @SerializedName("instruction_en") val instructionEn: String?,
-    @SerializedName("heading_bm") val headingBm: String?,
-    @SerializedName("text_bm") val textBm: String?,
-    @SerializedName("instruction_bm") val instructionBm: String?
-)
-
-private data class EarthquakeItem(
-    @SerializedName("utcdatetime") val utcDatetime: String?,
-    @SerializedName("localdatetime") val localDatetime: String?,
-    @SerializedName("lat") val lat: Double?,
-    @SerializedName("lon") val lon: Double?,
-    @SerializedName("depth") val depth: Double?,
-    @SerializedName("location") val location: String?,
-    @SerializedName("location_original") val locationOriginal: String?,
-    @SerializedName("magdefault") val magnitude: Double?,
-    @SerializedName("magtypedefault") val magnitudeType: String?,
-    @SerializedName("status") val status: String?
-)
-
-private const val BASE_URL = "https://api.data.gov.my"
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeatherScreen(navController: NavController) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabTitles = listOf("Forecast", "Warnings", "Earthquakes")
-
-    // Forecast state
-    var forecasts by remember { mutableStateOf<List<ForecastItem>>(emptyList()) }
-    var forecastLoading by remember { mutableStateOf(false) }
-    var forecastError by remember { mutableStateOf<String?>(null) }
-    var forecastLoaded by remember { mutableStateOf(false) }
-
-    // Warning state
-    var warnings by remember { mutableStateOf<List<WarningItem>>(emptyList()) }
-    var warningLoading by remember { mutableStateOf(false) }
-    var warningError by remember { mutableStateOf<String?>(null) }
-    var warningLoaded by remember { mutableStateOf(false) }
-
-    // Earthquake state
-    var earthquakes by remember { mutableStateOf<List<EarthquakeItem>>(emptyList()) }
-    var earthquakeLoading by remember { mutableStateOf(false) }
-    var earthquakeError by remember { mutableStateOf<String?>(null) }
-    var earthquakeLoaded by remember { mutableStateOf(false) }
-
-    // Search state for forecast
-    var searchQuery by remember { mutableStateOf("") }
-
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
+    var tab by rememberSaveable { mutableStateOf(WeatherTab.FORECAST) }
+    val forecast = rememberLoader { refresh ->
+        OpenData.json<List<ForecastDay>>(
+            "$WEATHER_URL/forecast/?limit=5000", object : TypeToken<List<ForecastDay>>() {}.type, refresh,
+        ).ifEmpty { throw IllegalStateException("No forecast was published. Try again later.") }
     }
-    val gson = remember { Gson() }
-    val scope = rememberCoroutineScope()
-
-    fun loadForecasts() {
-        if (forecastLoading) return
-        scope.launch {
-            forecastLoading = true
-            forecastError = null
-            try {
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url("$BASE_URL/weather/forecast?limit=500")
-                        .build()
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                        response.body.string()
-                    }
-                }
-                val type = object : TypeToken<List<ForecastItem>>() {}.type
-                forecasts = gson.fromJson(body, type)
-                forecastLoaded = true
-            } catch (e: Exception) {
-                forecastError = e.message ?: "Failed to load forecasts"
-            }
-            forecastLoading = false
-        }
+    val warnings = rememberLoader { refresh ->
+        OpenData.json<List<WeatherWarning>>(
+            "$WEATHER_URL/warning/?limit=100", object : TypeToken<List<WeatherWarning>>() {}.type, refresh,
+        )
     }
-
-    fun loadWarnings() {
-        if (warningLoading) return
-        scope.launch {
-            warningLoading = true
-            warningError = null
-            try {
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url("$BASE_URL/weather/warning")
-                        .build()
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                        response.body.string()
-                    }
-                }
-                val type = object : TypeToken<List<WarningItem>>() {}.type
-                warnings = gson.fromJson(body, type)
-                warningLoaded = true
-            } catch (e: Exception) {
-                warningError = e.message ?: "Failed to load warnings"
-            }
-            warningLoading = false
-        }
+    val onBack: () -> Unit = { navController.popBackStack() }
+    val tabs: @Composable () -> Unit = {
+        PillTabs(WeatherTab.entries, tab, { tab = it }, Modifier.fillMaxWidth()) { it.label }
     }
-
-    fun loadEarthquakes() {
-        if (earthquakeLoading) return
-        scope.launch {
-            earthquakeLoading = true
-            earthquakeError = null
-            try {
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url("$BASE_URL/weather/warning/earthquake?limit=50")
-                        .build()
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                        response.body.string()
-                    }
-                }
-                val type = object : TypeToken<List<EarthquakeItem>>() {}.type
-                earthquakes = gson.fromJson(body, type)
-                earthquakeLoaded = true
-            } catch (e: Exception) {
-                earthquakeError = e.message ?: "Failed to load earthquakes"
-            }
-            earthquakeLoading = false
-        }
+    when (tab) {
+        WeatherTab.FORECAST -> ForecastPage(forecast, warnings, onBack, tabs) { tab = WeatherTab.WARNINGS }
+        WeatherTab.WARNINGS -> WarningsPage(warnings, onBack, tabs)
+        WeatherTab.EARTHQUAKES -> EarthquakesPage(onBack, tabs)
     }
+}
 
-    // Load data for the selected tab
-    LaunchedEffect(selectedTab) {
-        when (selectedTab) {
-            0 -> if (!forecastLoaded && !forecastLoading) loadForecasts()
-            1 -> if (!warningLoaded && !warningLoading) loadWarnings()
-            2 -> if (!earthquakeLoaded && !earthquakeLoading) loadEarthquakes()
-        }
-    }
+// ─── Forecast ───────────────────────────────────────────────────────────────
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("MY Weather") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
+@Composable
+private fun ForecastPage(
+    loader: Loader<List<ForecastDay>>,
+    warnings: Loader<List<WeatherWarning>>,
+    onBack: () -> Unit,
+    tabs: @Composable () -> Unit,
+    onWarnings: () -> Unit,
+) {
+    val prefs = LocalContext.current.let { context -> remember { context.getSharedPreferences("weather", Context.MODE_PRIVATE) } }
+    var placeId by rememberSaveable { mutableStateOf(prefs.getString("place", null) ?: KUALA_LUMPUR) }
+    var openDate by rememberSaveable { mutableStateOf<String?>(null) }
+    val places = remember(loader.data) { forecastPlaces(loader.data.orEmpty()) }
+    val place = places.find { it.id == placeId } ?: places.find { it.id == KUALA_LUMPUR } ?: places.firstOrNull()
+
+    DataPage(
+        title = stringResource(R.string.weather_title),
+        onBack = onBack,
+        loader = loader,
+        source = WEATHER_SOURCE,
+        filters = {
+            tabs()
+            SelectField(
+                label = "Location",
+                options = places,
+                selected = place,
+                onSelect = { chosen ->
+                    placeId = chosen.id.orEmpty()
+                    prefs.edit { putString("place", chosen.id) }
+                },
+                placeholder = if (loader.loading) "Loading places" else "No places loaded",
+                optionSupporting = { placeKind(it.id) },
+                optionLabel = { it.name.orEmpty() },
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
-                tabTitles.forEachIndexed { index, title ->
-                    Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        text = { Text(title) }
-                    )
-                }
+    ) { all ->
+        val now = malaysiaNow()
+        val days = forecastFor(all, place?.id.orEmpty(), now.take(10))
+        val active = warnings.data?.let { currentWarnings(it, now) }.orEmpty()
+        if (active.isNotEmpty()) {
+            item(key = "warnings") { WarningBanner(active, place?.name.orEmpty(), onWarnings) }
+        } else if (warnings.error != null && warnings.data == null) {
+            item(key = "warnings") {
+                NoticeCard("Weather warnings didn't load", "Open Warnings to try again.", danger = false, onWarnings)
             }
-
-            Column(modifier = Modifier.weight(1f)) {
-                when (selectedTab) {
-                    0 -> ForecastTab(
-                        forecasts = forecasts,
-                        isLoading = forecastLoading,
-                        error = forecastError,
-                        searchQuery = searchQuery,
-                        onSearchChange = { searchQuery = it },
-                        onRetry = { forecastLoaded = false; loadForecasts() }
-                    )
-                    1 -> WarningTab(
-                        warnings = warnings,
-                        isLoading = warningLoading,
-                        error = warningError,
-                        onRetry = { warningLoaded = false; loadWarnings() }
-                    )
-                    2 -> EarthquakeTab(
-                        earthquakes = earthquakes,
-                        isLoading = earthquakeLoading,
-                        error = earthquakeError,
-                        onRetry = { earthquakeLoaded = false; loadEarthquakes() }
-                    )
-                }
-            }
-
         }
-    }
-}
-
-@Composable
-private fun ForecastTab(
-    forecasts: List<ForecastItem>,
-    isLoading: Boolean,
-    error: String?,
-    searchQuery: String,
-    onSearchChange: (String) -> Unit,
-    onRetry: () -> Unit
-) {
-    val filtered = remember(forecasts, searchQuery) {
-        if (searchQuery.isBlank()) forecasts
-        else forecasts.filter {
-            it.location?.locationName?.contains(searchQuery, ignoreCase = true) == true
+        val first = days.firstOrNull()
+        if (first == null) {
+            item(key = "empty") {
+                EmptyState(Icons.Filled.CloudOff, "No forecast for ${place?.name ?: "this place"}", message = "Choose a place nearby.")
+            }
+            return@DataPage
         }
-    }
-
-    // Group by location
-    val grouped = remember(filtered) {
-        filtered.groupBy { it.location?.locationName ?: "Unknown" }
-            .toSortedMap()
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        AppTextField(
-            value = searchQuery,
-            onValueChange = onSearchChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            placeholder = { Text("Search location...") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchChange("") }) {
-                        Icon(Icons.Filled.Clear, "Clear")
-                    }
-                }
-            },
-            singleLine = true,
-            shape = MaterialTheme.shapes.extraLarge
-        )
-
-        when {
-            isLoading -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            }
-            error != null -> ErrorCard(error, onRetry)
-            grouped.isEmpty() -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No forecasts found", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    grouped.forEach { (locationName, items) ->
-                        item(key = "header_$locationName") {
-                            Text(
-                                locationName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                            )
-                        }
-                        items(items, key = { "${it.location?.locationId}_${it.date}" }) { forecast ->
-                            ForecastCard(forecast)
+        item(key = "today") { FirstDayCard(first, isToday = first.date == now.take(10)) }
+        val coming = days.drop(1)
+        if (coming.isNotEmpty()) {
+            item(key = "coming") {
+                SectionCard(title = "Coming days") {
+                    Column {
+                        coming.forEachIndexed { i, day ->
+                            if (i > 0) RowDivider(Modifier.padding(start = 38.dp))
+                            ComingDay(day, open = openDate == day.date) { openDate = day.date.takeIf { it != openDate } }
                         }
                     }
                 }
@@ -339,57 +196,75 @@ private fun ForecastTab(
     }
 }
 
+private fun skyIcon(sky: MalaysiaSky, night: Boolean = false): ImageVector = when (sky) {
+    MalaysiaSky.CLEAR -> if (night) Icons.Filled.NightsStay else Icons.Filled.WbSunny
+    MalaysiaSky.RAIN -> Icons.Filled.WaterDrop
+    MalaysiaSky.STORM -> Icons.Filled.Thunderstorm
+    MalaysiaSky.WIND -> Icons.Filled.Air
+    MalaysiaSky.HAZE -> Icons.Filled.BlurOn
+    MalaysiaSky.UNKNOWN -> Icons.Filled.Cloud
+}
+
 @Composable
-private fun ForecastCard(item: ForecastItem) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+private fun skyTint(sky: MalaysiaSky): Color = when (sky) {
+    MalaysiaSky.CLEAR -> extendedColors.chart[1]
+    MalaysiaSky.RAIN -> extendedColors.info
+    MalaysiaSky.STORM -> MaterialTheme.colorScheme.primary
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+private fun temperatures(day: ForecastDay): String = when {
+    day.minTemp == null && day.maxTemp == null -> "–"
+    day.minTemp == null || day.maxTemp == null || day.minTemp == day.maxTemp -> "${day.maxTemp ?: day.minTemp}"
+    else -> "${day.minTemp}–${day.maxTemp}"
+}
+
+private fun partsOf(day: ForecastDay): List<Pair<String, String?>> =
+    listOf("Morning" to day.morning, "Afternoon" to day.afternoon, "Night" to day.night)
+
+@Composable
+private fun FirstDayCard(day: ForecastDay, isToday: Boolean) {
+    val date = dayLabel(day.date.orEmpty())
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    item.date ?: "-",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
+                    if (isToday) "Today, $date" else "${weekdayName(day.date.orEmpty())}, $date",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (item.minTemp != null && item.maxTemp != null) {
+                Row {
+                    Text(temperatures(day), Modifier.alignByBaseline(), style = NumberText.Hero, maxLines = 1)
                     Text(
-                        "${item.minTemp}°C - ${item.maxTemp}°C",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+                        "°C",
+                        Modifier.alignByBaseline().padding(start = 4.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Text(
+                    listOfNotNull(weatherText(day.summary), weatherWhen(day.summaryWhen)?.lowercase()).joinToString(", "),
+                    style = MaterialTheme.typography.titleSmall,
+                )
             }
-
-            Spacer(Modifier.height(8.dp))
-
-            if (item.summaryForecast != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.WbSunny, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(12.dp))
+            Icon(skyIcon(malaysiaSkyOf(day.summary)), null, Modifier.size(56.dp), tint = skyTint(malaysiaSkyOf(day.summary)))
+        }
+        Column {
+            partsOf(day).forEach { (part, forecast) ->
+                RowDivider()
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val sky = malaysiaSkyOf(forecast)
+                    Icon(skyIcon(sky, night = part == "Night"), null, Modifier.size(24.dp), tint = skyTint(sky))
+                    Spacer(Modifier.width(14.dp))
+                    Text(part, Modifier.weight(0.42f), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "${item.summaryForecast}${if (item.summaryWhen != null) " (${item.summaryWhen})" else ""}",
-                        style = MaterialTheme.typography.bodyMedium
+                        weatherText(forecast),
+                        Modifier.weight(0.58f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
                     )
-                }
-                Spacer(Modifier.height(4.dp))
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item.morningForecast?.let { forecast ->
-                    ForecastChip("AM", forecast, Modifier.weight(1f))
-                }
-                item.afternoonForecast?.let { forecast ->
-                    ForecastChip("PM", forecast, Modifier.weight(1f))
-                }
-                item.nightForecast?.let { forecast ->
-                    ForecastChip("Night", forecast, Modifier.weight(1f))
                 }
             }
         }
@@ -397,240 +272,211 @@ private fun ForecastCard(item: ForecastItem) {
 }
 
 @Composable
-private fun ForecastChip(period: String, forecast: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.small
+private fun ComingDay(day: ForecastDay, open: Boolean, onToggle: () -> Unit) {
+    val sky = malaysiaSkyOf(day.summary)
+    ExpandableRow(
+        open = open,
+        onToggle = onToggle,
+        // The year is left out: these are the next few days.
+        title = "${weekdayName(day.date.orEmpty())}, ${dayLabel(day.date.orEmpty()).substringBeforeLast(' ')}",
+        lines = listOf(weatherText(day.summary)),
+        leading = { Icon(skyIcon(sky), null, Modifier.size(24.dp), tint = skyTint(sky)) },
+        value = "${temperatures(day)}°C",
     ) {
-        Column(modifier = Modifier.padding(6.dp)) {
-            Text(period, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-            Text(
-                forecast,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+        partsOf(day).forEach { (part, forecast) -> InfoRow(part, weatherText(forecast)) }
+    }
+}
+
+/** Row that opens to show more about itself. */
+@Composable
+private fun ExpandableRow(
+    open: Boolean,
+    onToggle: () -> Unit,
+    title: String,
+    lines: List<String>,
+    leading: @Composable () -> Unit,
+    value: String? = null,
+    details: @Composable ColumnScope.() -> Unit,
+) {
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClickLabel = if (open) "Hide details" else "Show details", role = Role.Button, onClick = onToggle)
+                .heightIn(min = 56.dp)
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading()
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                lines.forEach {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (value != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(value, style = NumberText.Small, maxLines = 1)
+            }
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                null,
+                Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (open) Column(Modifier.padding(bottom = 10.dp), content = details)
+    }
+}
+
+// ─── Warnings ───────────────────────────────────────────────────────────────
+
+private fun titleOf(warning: WeatherWarning): String = sentenceCase(warning.issue?.title ?: warning.heading ?: "Weather warning")
+
+@Composable
+private fun WarningBanner(warnings: List<WeatherWarning>, place: String, onClick: () -> Unit) {
+    val here = if (place.isEmpty()) emptyList() else warningsNaming(place, warnings)
+    val title = when {
+        here.isNotEmpty() -> "$place is named in a weather warning"
+        warnings.size == 1 -> "1 weather warning in Malaysia"
+        else -> "${warnings.size} weather warnings in Malaysia"
+    }
+    NoticeCard(title, here.ifEmpty { warnings }.map(::titleOf).distinct().joinToString(". "), danger = true, onClick)
+}
+
+@Composable
+private fun NoticeCard(title: String, message: String, danger: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val ink = if (danger) scheme.onErrorContainer else scheme.onSurface
+    AppCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = if (danger) scheme.errorContainer else scheme.surface, contentColor = ink),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Warning, null, Modifier.size(24.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(message, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun WarningsPage(loader: Loader<List<WeatherWarning>>, onBack: () -> Unit, tabs: @Composable () -> Unit) {
+    DataPage(title = stringResource(R.string.weather_title), onBack = onBack, loader = loader, source = WEATHER_SOURCE, filters = tabs) { rows ->
+        val now = malaysiaNow()
+        val active = currentWarnings(rows, now)
+        if (active.isEmpty()) {
+            item(key = "none") {
+                EmptyState(Icons.Filled.CheckCircle, "No weather warnings", message = "Nothing is in force in Malaysia right now.")
+            }
+        }
+        active.forEachIndexed { i, warning ->
+            item(key = "warning-$i") { WarningCard(warning, now) }
+        }
+        val allClear = rows.firstOrNull { it.isAllClear() && !it.text.isNullOrBlank() }?.text
+        if (allClear != null) {
+            item(key = "cyclones") {
+                SectionCard(title = "Tropical cyclones") {
+                    Text(allClear, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WarningCard(warning: WeatherWarning, now: String) {
+    val upcoming = warning.validFrom != null && warning.validFrom > now
+    val paragraphs = remember(warning) { warningParagraphs(warning.text.orEmpty()) }
+    val long = paragraphs.size > 1 || (paragraphs.firstOrNull()?.length ?: 0) > 280
+    var open by rememberSaveable(warning.issue?.issued, warning.heading) { mutableStateOf(false) }
+    SectionCard(
+        title = titleOf(warning),
+        trailing = {
+            Spacer(Modifier.width(8.dp))
+            if (upcoming) StatusBadge("Upcoming", extendedColors.warning) else StatusBadge("In force", extendedColors.danger)
+        },
+    ) {
+        if (long && !open) {
+            Text(paragraphs.joinToString(" "), style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        } else {
+            paragraphs.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+        if (!warning.instruction.isNullOrBlank()) Text(warning.instruction, style = MaterialTheme.typography.titleSmall)
+        val times = listOf("From" to warning.validFrom, "Until" to warning.validTo, "Issued" to warning.issue?.issued)
+            .mapNotNull { (label, time) -> time?.let { label to dateTimeLabel(it) } }
+        Column {
+            times.forEachIndexed { i, (label, time) ->
+                if (i > 0) RowDivider()
+                InfoRow(label, time)
+            }
+        }
+        if (long) {
+            ActionButton(
+                if (open) "Show less" else "Read all",
+                onClick = { open = !open },
+                modifier = Modifier.fillMaxWidth(),
+                tone = ActionTone.SECONDARY,
             )
         }
     }
 }
 
-@Composable
-private fun WarningTab(
-    warnings: List<WarningItem>,
-    isLoading: Boolean,
-    error: String?,
-    onRetry: () -> Unit
-) {
-    when {
-        isLoading -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
-        error != null -> ErrorCard(error, onRetry)
-        warnings.isEmpty() -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Filled.CheckCircle, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(8.dp))
-                    Text("No active warnings", style = MaterialTheme.typography.titleMedium)
-                }
-            }
-        }
-        else -> {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(warnings, key = { "${it.warningIssue?.issued}_${it.headingEn}" }) { warning ->
-                    WarningCard(warning)
-                }
-            }
-        }
-    }
-}
+// ─── Earthquakes ────────────────────────────────────────────────────────────
 
 @Composable
-private fun WarningCard(item: WarningItem) {
-    val isNoAdvisory = item.headingEn?.contains("No Advisory", ignoreCase = true) == true
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isNoAdvisory)
-                MaterialTheme.colorScheme.surface
-            else
-                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
-        )
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    if (isNoAdvisory) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-                    null,
-                    Modifier.size(20.dp),
-                    tint = if (isNoAdvisory) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.error
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    item.warningIssue?.titleEn ?: item.headingEn ?: "Warning",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            item.textEn?.let { text ->
-                Text(text, style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(4.dp))
-            }
-
-            item.instructionEn?.let { instruction ->
-                Text(
-                    instruction,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-                Spacer(Modifier.height(4.dp))
-            }
-
-            if (item.validFrom != null || item.validTo != null) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    item.validFrom?.let {
-                        Text("From: ${it.replace("T", " ")}", style = MaterialTheme.typography.labelSmall)
-                    }
-                    item.validTo?.let {
-                        Text("To: ${it.replace("T", " ")}", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-
-            item.warningIssue?.issued?.let { issued ->
-                Text(
-                    "Issued: ${issued.replace("T", " ")}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+private fun EarthquakesPage(onBack: () -> Unit, tabs: @Composable () -> Unit) {
+    val loader = rememberLoader { refresh ->
+        // Without the sort the service starts with its oldest records, from 2023.
+        OpenData.json<List<Earthquake>>(
+            "$WEATHER_URL/warning/earthquake/?sort=-localdatetime&limit=50", object : TypeToken<List<Earthquake>>() {}.type, refresh,
+        ).filter { it.time != null && it.magnitude != null }.sortedByDescending { it.time }
     }
-}
+    var shown by rememberSaveable { mutableIntStateOf(10) }
+    var openTime by rememberSaveable { mutableStateOf<String?>(null) }
 
-@Composable
-private fun EarthquakeTab(
-    earthquakes: List<EarthquakeItem>,
-    isLoading: Boolean,
-    error: String?,
-    onRetry: () -> Unit
-) {
-    when {
-        isLoading -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+    DataPage(title = stringResource(R.string.weather_title), onBack = onBack, loader = loader, source = WEATHER_SOURCE, filters = tabs) { quakes ->
+        val latest = quakes.firstOrNull()
+        if (latest == null) {
+            item(key = "none") { EmptyState(Icons.Filled.Public, "No earthquakes on record") }
+            return@DataPage
         }
-        error != null -> ErrorCard(error, onRetry)
-        earthquakes.isEmpty() -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No earthquake data", style = MaterialTheme.typography.titleMedium)
-            }
+        item(key = "latest") {
+            HeroStat(
+                label = "Latest: ${placeOf(latest)}",
+                value = fixedNumber(latest.magnitude ?: 0.0, 1),
+                unit = "magnitude",
+                period = dayLabel(latest.time.orEmpty()),
+                extra = { Column { QuakeDetails(latest, withDistance = true) } },
+            )
         }
-        else -> {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(earthquakes, key = { "${it.utcDatetime}_${it.lat}_${it.lon}" }) { quake ->
-                    EarthquakeCard(quake)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EarthquakeCard(item: EarthquakeItem) {
-    val magnitudeColor = when {
-        (item.magnitude ?: 0.0) >= 7.0 -> MaterialTheme.colorScheme.error
-        (item.magnitude ?: 0.0) >= 5.0 -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.primary
-    }
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(modifier = Modifier.padding(12.dp)) {
-            // Magnitude badge
-            Surface(
-                color = magnitudeColor.copy(alpha = 0.15f),
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.size(56.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            String.format("%.1f", item.magnitude ?: 0.0),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = magnitudeColor
-                        )
-                        Text(
-                            item.magnitudeType ?: "",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = magnitudeColor
-                        )
+        val earlier = quakes.drop(1)
+        if (earlier.isNotEmpty()) {
+            item(key = "earlier") {
+                SectionCard(title = "Earlier") {
+                    Column {
+                        earlier.take(shown).forEachIndexed { i, quake ->
+                            if (i > 0) RowDivider(Modifier.padding(start = 56.dp))
+                            val id = "${quake.time} ${quake.lat} ${quake.lon}"
+                            ExpandableRow(
+                                open = openTime == id,
+                                onToggle = { openTime = id.takeIf { it != openTime } },
+                                title = placeOf(quake),
+                                lines = listOfNotNull(quake.distance?.let(::distanceText), dateTimeLabel(quake.time.orEmpty())),
+                                leading = { MagnitudeTile(quake.magnitude ?: 0.0) },
+                            ) { QuakeDetails(quake, withDistance = false) }
+                        }
                     }
-                }
-            }
-
-            Spacer(Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    item.locationOriginal ?: item.location ?: "Unknown",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(Modifier.height(4.dp))
-
-                item.localDatetime?.let { dt ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Schedule, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            dt.replace("T", " "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (item.depth != null) {
-                        Text(
-                            "Depth: ${String.format("%.1f", item.depth)} km",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (item.lat != null && item.lon != null) {
-                        Text(
-                            "${String.format("%.2f", item.lat)}°, ${String.format("%.2f", item.lon)}°",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    if (earlier.size > shown) {
+                        ActionButton("Show more", { shown += 20 }, Modifier.fillMaxWidth(), ActionTone.SECONDARY)
                     }
                 }
             }
@@ -638,29 +484,34 @@ private fun EarthquakeCard(item: EarthquakeItem) {
     }
 }
 
+private fun placeOf(quake: Earthquake): String = quake.place?.trim() ?: quake.placeMalay?.trim() ?: "Unknown place"
+
 @Composable
-private fun ErrorCard(error: String, onRetry: () -> Unit) {
+private fun QuakeDetails(quake: Earthquake, withDistance: Boolean) {
+    val rows = listOfNotNull(
+        quake.distance?.takeIf { withDistance }?.let { "Distance" to distanceText(it) },
+        ("Time" to dateTimeLabel(quake.time.orEmpty())).takeIf { withDistance },
+        quake.depth?.let { "Depth" to "${formatNumber(it, 1)} km" },
+        if (quake.lat == null || quake.lon == null) null else "Position" to positionText(quake.lat, quake.lon),
+        quake.scale?.let { "Magnitude scale" to it },
+    )
+    rows.forEachIndexed { i, (label, value) ->
+        if (i > 0) RowDivider()
+        InfoRow(label, value)
+    }
+}
+
+@Composable
+private fun MagnitudeTile(magnitude: Double) {
+    val tone = when {
+        magnitude >= 7 -> extendedColors.danger
+        magnitude >= 5 -> extendedColors.warning
+        else -> extendedColors.info
+    }
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        contentAlignment = Alignment.Center
+        Modifier.size(42.dp).clip(MaterialTheme.shapes.small).background(tone.copy(alpha = 0.13f)),
+        contentAlignment = Alignment.Center,
     ) {
-        AppCard(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(Icons.Filled.Warning, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.height(8.dp))
-                Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-                Spacer(Modifier.height(12.dp))
-                AppSecondaryButton(onClick = onRetry) {
-                    Text("Retry")
-                }
-            }
-        }
+        Text(fixedNumber(magnitude, 1), style = NumberText.Small, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
     }
 }

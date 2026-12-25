@@ -33,7 +33,7 @@
     <string name="ssl_checker_title">SSL/TLS チェッカー</string>
     <string name="ssl_checker_desc">証明書の詳細とチェーン</string>
     <string name="cdn_latency_title">クラウド &amp; CDN レイテンシ</string>
-    <string name="cdn_latency_desc">14 プロバイダー、311+ リージョン</string>
+    <string name="cdn_latency_desc">14 プロバイダー、310 リージョン</string>
 
     <!-- Utility Tools -->
     <string name="ip_calc_title">IP 計算機</string>
@@ -162,15 +162,11 @@
     <string name="system_default">システムのデフォルト</string>
 
     <!-- IP Lookup -->
-    <string name="lookup_my_ip">自分の IP を検索</string>
     <string name="lookup_custom_ip">IP を指定して検索</string>
-    <string name="enter_ip_address">IP アドレスを入力</string>
     <string name="lookup">検索</string>
     <string name="loading">読み込み中…</string>
     <string name="error_occurred">エラーが発生しました</string>
     <string name="back">戻る</string>
-    <string name="coming_soon">近日公開</string>
-    <string name="feature_in_development">この機能は開発中です</string>
 
     <!-- Text & Productivity -->
     <string name="pomodoro_timer_title">ポモドーロタイマー</string>
@@ -274,4 +270,13 @@
     <string name="terms_of_use">利用規約</string>
     <string name="disclaimer">免責事項</string>
     <string name="sources_licences">データの出典とライセンス</string>
+    <string name="topic_population">人口・社会</string>
+    <string name="topic_economy">経済・金融</string>
+    <string name="topic_transport">交通</string>
+    <string name="topic_health">健康</string>
+    <string name="topic_environment">環境・エネルギー</string>
+    <string name="topic_safety">治安</string>
+    <string name="topic_weather">天気・環境</string>
+    <string name="topic_ip">知的財産</string>
+    <string name="topic_catalogues">データカタログ</string>
 </resources>

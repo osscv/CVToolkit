@@ -1,381 +1,149 @@
 package cv.toolkit.screens
 
-import android.util.Log
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.LocalParking
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppSecondaryButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.R
+import cv.toolkit.data.CarPark
+import cv.toolkit.data.LotType
+import cv.toolkit.data.dateAndTime
+import cv.toolkit.data.loadOrNull
+import cv.toolkit.data.malaysiaNow
+import cv.toolkit.data.readCarParkAddresses
+import cv.toolkit.data.readCarParks
+import cv.toolkit.data.singaporeLive
+import cv.toolkit.data.singaporeTime
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.EmptyState
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.ProgressBar
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.formatNumber
+import cv.toolkit.ui.theme.NumberText
 
-private const val TAG = "SgCarpark"
-private const val API_URL = "https://api.data.gov.sg/v1/transport/carpark-availability"
 private const val API_KEY = "v2:3628e11212324251b93eccb69f46844aa70b7877ab736bf17f2f75deb7c19c0b:bmc3TaMdW9V-4pdcz5quf7qP-4VCHR2B"
+private const val LOTS_URL = "https://api.data.gov.sg/v1/transport/carpark-availability"
+private const val ADDRESSES_URL = "https://data.gov.sg/api/action/datastore_search" +
+    "?resource_id=d_23f946fa557947f93a8043bbef41dd09&limit=5000&fields=car_park_no,address"
+private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
 
-private val httpClient = OkHttpClient.Builder()
-    .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(15, TimeUnit.SECONDS)
-    .writeTimeout(15, TimeUnit.SECONDS)
-    .build()
+private enum class LotOrder(val label: String) { MOST_FREE("Most free lots"), FULLEST("Fullest first"), ADDRESS("By address") }
 
-private data class CarparkItem(
-    val carparkNumber: String,
-    val lotType: String,
-    val totalLots: Int,
-    val lotsAvailable: Int,
-    val updateDatetime: String
-) {
-    val occupancyPercent: Float
-        get() = if (totalLots > 0) ((totalLots - lotsAvailable).toFloat() / totalLots) * 100f else 0f
+private class NamedCarPark(val park: CarPark, val address: String?) {
+    val name: String get() = address ?: "Car park ${park.number}"
 }
 
-private fun lotTypeLabel(type: String): String = when (type) {
-    "C" -> "Car"
-    "Y" -> "Motorcycle"
-    "H" -> "Heavy Vehicle"
-    else -> type
-}
+private fun number(count: Int) = formatNumber(count.toDouble(), 0)
 
-private fun occupancyColor(percent: Float): Color = when {
-    percent < 50f -> Color(0xFF4CAF50)
-    percent < 80f -> Color(0xFFFFC107)
-    else -> Color(0xFFF44336)
-}
+private fun percent(share: Float) = "${formatNumber(share * 100.0, 0)}%"
 
-private fun parseCarparks(json: String): List<CarparkItem> {
-    val type = object : TypeToken<Map<String, Any>>() {}.type
-    val root: Map<String, Any> = Gson().fromJson(json, type)
-    val items = (root["items"] as? List<*>) ?: return emptyList()
-    val firstItem = (items.firstOrNull() as? Map<*, *>) ?: return emptyList()
-    val carparkData = (firstItem["carpark_data"] as? List<*>) ?: return emptyList()
-
-    return carparkData.flatMap { entry ->
-        val cp = entry as? Map<*, *> ?: return@flatMap emptyList()
-        val carparkNumber = cp["carpark_number"] as? String ?: ""
-        val updateDatetime = cp["update_datetime"] as? String ?: ""
-        val infoList = (cp["carpark_info"] as? List<*>) ?: return@flatMap emptyList()
-
-        infoList.mapNotNull { info ->
-            val i = info as? Map<*, *> ?: return@mapNotNull null
-            val totalStr = i["total_lots"] as? String ?: "0"
-            val availStr = i["lots_available"] as? String ?: "0"
-            val lotType = i["lot_type"] as? String ?: "C"
-            CarparkItem(
-                carparkNumber = carparkNumber,
-                lotType = lotType,
-                totalLots = totalStr.toIntOrNull() ?: 0,
-                lotsAvailable = availStr.toIntOrNull() ?: 0,
-                updateDatetime = updateDatetime
-            )
-        }
-    }
-}
-
-// Sort modes
-private enum class CarparkSortMode { AVAILABILITY, OCCUPANCY }
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SgCarparkScreen(navController: NavController) {
-    val scope = rememberCoroutineScope()
+    val title = stringResource(R.string.sg_carpark_title)
+    val loader = rememberLiveLoader { refresh ->
+        readCarParks(singaporeLive(LOTS_URL, API_KEY, refresh), oldest = malaysiaNow(System.currentTimeMillis() - DAY_MILLIS))
+    }
+    // The live feed only knows car park numbers. Without the addresses the page still works.
+    val addresses by produceState(emptyMap<String, String>()) {
+        value = loadOrNull { readCarParkAddresses(singaporeLive(ADDRESSES_URL, key = null, refresh = false)) }.orEmpty()
+    }
+    var type by rememberSaveable { mutableStateOf(LotType.CAR) }
+    var order by rememberSaveable { mutableStateOf(LotOrder.MOST_FREE) }
+    val parks = remember(loader.data, addresses, type) {
+        loader.data?.list.orEmpty().filter { it.type == type }.map { NamedCarPark(it, addresses[it.number]) }
+    }
+    val sorted = remember(parks, order) {
+        when (order) {
+            LotOrder.MOST_FREE -> parks.sortedByDescending { it.park.free }
+            LotOrder.FULLEST -> parks.sortedByDescending { it.park.taken }
+            LotOrder.ADDRESS -> parks.sortedBy { it.name }
+        }
+    }
+    val free = parks.sumOf { it.park.free }
+    val total = parks.sumOf { it.park.total }
 
-    var carparks by remember { mutableStateOf<List<CarparkItem>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var searchQuery by remember { mutableStateOf("") }
-    var sortMode by remember { mutableStateOf(CarparkSortMode.AVAILABILITY) }
-
-    suspend fun fetchData() {
-        isLoading = true
-        errorMessage = null
-        try {
-            val result = withContext(Dispatchers.IO) {
-                val request = Request.Builder()
-                    .url(API_URL)
-                    .header("x-api-key", API_KEY)
-                    .build()
-                val response = httpClient.newCall(request).execute()
-                response.use { resp ->
-                    if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
-                    parseCarparks(resp.body.string())
+    DataPage(
+        title = title,
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Housing & Development Board, via data.gov.sg",
+        actions = {
+            if (parks.isNotEmpty()) {
+                ShareReport(title, dateAndTime(loader.data?.time)) {
+                    listOf("${type.label}: ${number(free)} of ${number(total)} lots free in ${number(parks.size)} car parks")
                 }
             }
-            carparks = result
-        } catch (e: Exception) {
-            Log.e(TAG, "Fetch failed", e)
-            errorMessage = e.message ?: "Unknown error"
-        } finally {
-            isLoading = false
-        }
-    }
-
-    // Auto-refresh every 60s
-    LaunchedEffect(Unit) {
-        while (true) {
-            fetchData()
-            delay(60_000)
-        }
-    }
-
-    // Filtered + sorted list
-    val displayList by remember(carparks, searchQuery, sortMode) {
-        derivedStateOf {
-            val filtered = if (searchQuery.isBlank()) carparks
-            else carparks.filter { it.carparkNumber.contains(searchQuery.trim(), ignoreCase = true) }
-
-            when (sortMode) {
-                CarparkSortMode.AVAILABILITY -> filtered.sortedByDescending { it.lotsAvailable }
-                CarparkSortMode.OCCUPANCY -> filtered.sortedByDescending { it.occupancyPercent }
-            }
-        }
-    }
-
-    // Summary stats
-    val totalCarparks = carparks.size
-    val totalLots = carparks.sumOf { it.totalLots }
-    val totalAvailable = carparks.sumOf { it.lotsAvailable }
-    val overallOccupancy = if (totalLots > 0)
-        ((totalLots - totalAvailable).toFloat() / totalLots * 100f) else 0f
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("SG Carpark Availability") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { scope.launch { fetchData() } },
-                        enabled = !isLoading
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
-                    }
-                }
-            )
         },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            if (isLoading && carparks.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) { CircularProgressIndicator() }
-            } else if (errorMessage != null && carparks.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(errorMessage ?: "Error", color = MaterialTheme.colorScheme.error)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        AppSecondaryButton(onClick = { scope.launch { fetchData() } }) {
-                            Text("Retry")
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Summary card
-                    item {
-                        SummaryCard(totalCarparks, totalLots, totalAvailable, overallOccupancy)
-                    }
-
-                    // Search bar
-                    item {
-                        AppTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Search carpark number...") },
-                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Filled.Clear, contentDescription = "Clear")
-                                    }
-                                }
-                            },
-                            singleLine = true
-                        )
-                    }
-
-                    // Sort toggle
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AppFilterChip(
-                                selected = sortMode == CarparkSortMode.AVAILABILITY,
-                                onClick = { sortMode = CarparkSortMode.AVAILABILITY },
-                                label = { Text("Most Available") },
-                                leadingIcon = if (sortMode == CarparkSortMode.AVAILABILITY) {
-                                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null
-                            )
-                            AppFilterChip(
-                                selected = sortMode == CarparkSortMode.OCCUPANCY,
-                                onClick = { sortMode = CarparkSortMode.OCCUPANCY },
-                                label = { Text("Fullest First") },
-                                leadingIcon = if (sortMode == CarparkSortMode.OCCUPANCY) {
-                                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                } else null
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
-                            Text(
-                                text = "${displayList.size} carparks",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.align(Alignment.CenterVertically)
-                            )
-                        }
-                    }
-
-                    // Carpark cards
-                    items(displayList, key = { "${it.carparkNumber}_${it.lotType}" }) { cp ->
-                        CarparkCard(cp)
-                    }
+        filters = { ChipSelector(LotType.entries, type, { type = it }) { it.label } },
+    ) { page ->
+        if (parks.isEmpty()) {
+            item(key = "empty") { EmptyState(Icons.Filled.LocalParking, "No car parks to show", message = "None has reported lots for ${type.label.lowercase()} today.") }
+            return@DataPage
+        }
+        val taken = 1f - free / total.toFloat()
+        item(key = "hero") {
+            HeroStat("Free lots", number(free), period = singaporeTime(page.time)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProgressBar(taken)
+                    Text("${percent(taken)} of ${number(total)} lots are taken", style = MaterialTheme.typography.bodyMedium)
                 }
             }
+        }
+        item(key = "figures") {
+            StatGrid(
+                listOf(
+                    Stat("Car parks", number(parks.size)),
+                    Stat("Full right now", number(parks.count { it.park.free == 0 })),
+                ),
+            )
+        }
+        item(key = "parks") {
+            LongList(
+                title = "Car parks",
+                items = sorted,
+                hint = if (addresses.isEmpty()) "Search by car park number" else "Search by address or number",
+                matches = { item, words -> item.name.contains(words, ignoreCase = true) || item.park.number.contains(words, ignoreCase = true) },
+                controls = { ChipSelector(LotOrder.entries, order, { order = it }) { it.label } },
+            ) { CarParkRow(it) }
         }
     }
 }
 
 @Composable
-private fun SummaryCard(
-    totalCarparks: Int,
-    totalLots: Int,
-    totalAvailable: Int,
-    occupancyPercent: Float
-) {
-    val color = occupancyColor(occupancyPercent)
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Overview",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                StatColumn("Carparks", "$totalCarparks")
-                StatColumn("Total Lots", "$totalLots")
-                StatColumn("Available", "$totalAvailable")
-                StatColumn("Occupancy", "${"%.1f".format(occupancyPercent)}%")
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { (occupancyPercent / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = color,
-                trackColor = color.copy(alpha = 0.2f)
-            )
+private fun CarParkRow(item: NamedCarPark) {
+    val park = item.park
+    Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(item.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.width(12.dp))
+            Text("${number(park.free)} of ${number(park.total)}", style = NumberText.Small, maxLines = 1)
         }
-    }
-}
-
-@Composable
-private fun StatColumn(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun CarparkCard(cp: CarparkItem) {
-    val occ = cp.occupancyPercent
-    val color = occupancyColor(occ)
-
-    AppCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = cp.carparkNumber,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = lotTypeLabel(cp.lotType),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "${cp.lotsAvailable} / ${cp.totalLots}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = color
-                    )
-                    Text(
-                        text = "${"%.1f".format(occ)}% occupied",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = color
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { (occ / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = color,
-                trackColor = color.copy(alpha = 0.2f)
-            )
-        }
+        ProgressBar(park.taken, color = park.band.concern.tone, thickness = 6.dp)
+        Text(
+            listOfNotNull(park.band.name, "${percent(park.taken)} taken", park.number.takeIf { item.address != null }, singaporeTime(park.updated)).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

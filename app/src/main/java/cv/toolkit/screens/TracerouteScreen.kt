@@ -1,539 +1,363 @@
 package cv.toolkit.screens
 
-import android.app.Activity
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.AltRoute
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import kotlinx.coroutines.*
-import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.URL
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.data.rememberLocalNetworkGate
+import cv.toolkit.navigation.Screen
+import cv.toolkit.network.Hop
+import cv.toolkit.network.MAX_HOPS
+import cv.toolkit.network.PingStats
+import cv.toolkit.network.TraceEnd
+import cv.toolkit.network.allAddresses
+import cv.toolkit.network.formatLatency
+import cv.toolkit.network.formatLoss
+import cv.toolkit.network.hostOf
+import cv.toolkit.network.largestJump
+import cv.toolkit.network.latencyFigure
+import cv.toolkit.network.reverseName
+import cv.toolkit.network.traceRoute
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.HostActionsSheet
+import cv.toolkit.ui.components.HostField
+import cv.toolkit.ui.components.HostHistory
+import cv.toolkit.ui.components.Metric
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectSheet
+import cv.toolkit.ui.components.StatusBadge
+import cv.toolkit.ui.components.latencyColor
+import cv.toolkit.ui.components.rememberHostInput
+import cv.toolkit.ui.theme.MonoText
+import cv.toolkit.ui.theme.NumberText
+import cv.toolkit.ui.theme.extendedColors
+import cv.toolkit.ui.theme.findActivity
+import java.net.Inet6Address
+import java.net.InetAddress
+import kotlinx.coroutines.launch
 
-data class ResolvedIp(val ip: String, val type: String) // type: "IPv4" or "IPv6"
-data class TracerouteHop(
-    val hop: Int,
-    val ip: String,
-    val hostname: String = "",
-    val rtt1: String = "",
-    val rtt2: String = "",
-    val rtt3: String = "",
-    val status: HopStatus
-)
-enum class HopStatus { SUCCESS, TIMEOUT, ERROR }
+private val traceTargets = listOf("google.com", "baidu.com", "apple.com", "facebook.com", "youtube.com")
 
-// Data class for single ping result in traceroute
-private data class TracePingResult(val hopIp: String, val rttMs: Long, val isTimeout: Boolean)
+/** The way to one address. [end] is null while it is being traced, or when it was stopped. */
+private data class TracedRoute(val target: String, val hops: List<Hop> = emptyList(), val end: TraceEnd? = null)
 
-// Format RTT for display
-private fun formatRtt(result: TracePingResult): String {
-    return when {
-        result.isTimeout -> "*"
-        result.rttMs < 1 -> "<1 ms"
-        else -> "${result.rttMs} ms"
-    }
-}
+private class AddressChoice(val label: String, val note: String?, val addresses: List<InetAddress>)
 
-// Single ping with TTL - returns IP of responding host and RTT
-private fun singlePingWithTtl(host: String, ttl: Int): TracePingResult {
-    return try {
-        val start = System.currentTimeMillis()
-        val process = Runtime.getRuntime().exec(arrayOf("ping", "-c", "1", "-t", "$ttl", "-W", "2", host))
-
-        val stdoutReader = BufferedReader(InputStreamReader(process.inputStream))
-        val stderrReader = BufferedReader(InputStreamReader(process.errorStream))
-        val stdout = stdoutReader.readText()
-        val stderr = stderrReader.readText()
-        stdoutReader.close()
-        stderrReader.close()
-        process.waitFor()
-        val elapsed = System.currentTimeMillis() - start
-
-        val combinedOutput = stdout + stderr
-
-        // Try to extract IP from various ping output formats
-        val ipPatterns = listOf(
-            Regex("from ([\\d.]+)"),
-            Regex("From ([\\d.]+)"),
-            Regex("([\\d.]+): icmp"),
-            Regex("From ([\\d.]+) .*[Tt]ime to live exceeded"),
-            Regex("From ([\\d.]+) .*TTL")
-        )
-
-        var ip = ""
-        for (pattern in ipPatterns) {
-            val match = pattern.find(combinedOutput)
-            if (match != null) {
-                ip = match.groupValues.getOrNull(1) ?: ""
-                if (ip.isNotEmpty()) break
-            }
-        }
-
-        // Extract actual RTT from ping output if available
-        val rttMatch = Regex("time[=<]\\s*([\\d.]+)").find(combinedOutput)
-        val rttTime = rttMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.toLong() ?: elapsed
-
-        if (ip.isNotEmpty()) {
-            TracePingResult(ip, rttTime, false)
-        } else {
-            TracePingResult("", 0, true)
-        }
-    } catch (_: Exception) {
-        TracePingResult("", 0, true)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TracerouteScreen(navController: NavController) {
     val context = LocalContext.current
-    val activity = context as? Activity
-    var target by remember { mutableStateOf("") }
-    var isTracing by remember { mutableStateOf(false) }
-    val hops = remember { mutableStateListOf<TracerouteHop>() }
-    var isResolving by remember { mutableStateOf(false) }
-    var resolvedIps by remember { mutableStateOf(listOf<ResolvedIp>()) }
-    var showIpSelectionDialog by remember { mutableStateOf(false) }
-    var currentTracingTarget by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val gate = rememberLocalNetworkGate()
+    val runner = rememberRunner()
+    val listState = rememberLazyListState()
 
-    val popularTargets = listOf("google.com", "baidu.com", "apple.com", "facebook.com", "youtube.com")
+    val input = rememberHostInput()
+    var checked by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var choices by remember { mutableStateOf<List<AddressChoice>>(emptyList()) }
+    var editing by remember { mutableStateOf(true) }
+    var tracedHost by remember { mutableStateOf("") }
+    var startedAt by remember { mutableStateOf(0L) }
+    val routes = remember { mutableStateListOf<TracedRoute>() }
+    val names = remember { mutableStateMapOf<String, String>() }
+    var runs by remember { mutableIntStateOf(0) }
+    var sheetHost by remember { mutableStateOf<String?>(null) }
 
-    // Check if input is an IP address (IPv4 or IPv6)
-    fun isIpAddress(input: String): Boolean {
-        val ipv4Regex = Regex("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$")
-        val ipv6Regex = Regex("^([0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}$")
-        return ipv4Regex.matches(input) || ipv6Regex.matches(input) || input.contains("::")
-    }
+    val host = hostOf(input.text)
+    val hostError = if (host.isEmpty()) "Enter a host or IP address" else null
 
-    // Resolve domain to IP addresses using Google DNS-over-HTTPS
-    fun resolveDomain(domain: String, onResult: (List<ResolvedIp>) -> Unit) {
-        scope.launch(Dispatchers.IO) {
-            val results = mutableListOf<ResolvedIp>()
-            try {
-                // Query A records (IPv4)
-                val urlA = URL("https://dns.google/resolve?name=$domain&type=A")
-                val responseA = urlA.readText()
-                val jsonA = JSONObject(responseA)
-                val answersA = jsonA.optJSONArray("Answer")
-                if (answersA != null) {
-                    for (i in 0 until answersA.length()) {
-                        val data = answersA.getJSONObject(i).optString("data")
-                        if (data.isNotEmpty() && data.matches(Regex("\\d+\\.\\d+\\.\\d+\\.\\d+"))) {
-                            results.add(ResolvedIp(data, "IPv4"))
-                        }
-                    }
+    fun trace(target: String, addresses: List<InetAddress>) {
+        routes.clear()
+        tracedHost = target
+        startedAt = System.currentTimeMillis()
+        editing = false
+        runs++
+        val activity = context.findActivity()
+        runner.start(onEnd = { activity?.let { AdMobManager.trackTracerouteUsage(it) } }) {
+            for (address in addresses) {
+                val index = routes.size
+                routes += TracedRoute(address.hostAddress.orEmpty())
+                val end = traceRoute(address) { hop ->
+                    routes[index] = routes[index].copy(hops = routes[index].hops + hop)
+                    val ip = hop.address
+                    if (ip != null && ip !in names) launch { reverseName(ip)?.let { names[ip] = it } }
                 }
-            } catch (_: Exception) {}
-
-            try {
-                // Query AAAA records (IPv6)
-                val urlAAAA = URL("https://dns.google/resolve?name=$domain&type=AAAA")
-                val responseAAAA = urlAAAA.readText()
-                val jsonAAAA = JSONObject(responseAAAA)
-                val answersAAAA = jsonAAAA.optJSONArray("Answer")
-                if (answersAAAA != null) {
-                    for (i in 0 until answersAAAA.length()) {
-                        val data = answersAAAA.getJSONObject(i).optString("data")
-                        if (data.isNotEmpty() && data.contains(":")) {
-                            results.add(ResolvedIp(data, "IPv6"))
-                        }
-                    }
-                }
-            } catch (_: Exception) {}
-
-            withContext(Dispatchers.Main) {
-                onResult(results.distinctBy { it.ip })
+                routes[index] = routes[index].copy(end = end)
             }
         }
     }
 
-    fun startTraceroute(traceTarget: String) {
-        if (traceTarget.isBlank()) return
-        currentTracingTarget = traceTarget
-        isTracing = true
-        hops.clear()
-
-        scope.launch(Dispatchers.IO) {
-            val targetIp = try {
-                java.net.InetAddress.getByName(traceTarget).hostAddress ?: traceTarget
-            } catch (_: Exception) { traceTarget }
-
-            // Perform ping-based traceroute with 3 RTT measurements per hop
-            for (ttl in 1..30) {
-                if (!isTracing) break
-
-                // Perform 3 pings for this TTL
-                val results = mutableListOf<TracePingResult>()
-                for (i in 1..3) {
-                    if (!isTracing) break
-                    results.add(singlePingWithTtl(traceTarget, ttl))
-                }
-
-                // Get the IP from successful pings (should be same for all 3)
-                val hopIp = results.firstOrNull { it.hopIp.isNotEmpty() }?.hopIp ?: ""
-
-                // Resolve hostname for this hop
-                val hostname = if (hopIp.isNotEmpty()) {
-                    try {
-                        val addr = java.net.InetAddress.getByName(hopIp)
-                        val resolved = addr.canonicalHostName
-                        if (resolved != hopIp) resolved else ""
-                    } catch (_: Exception) { "" }
-                } else ""
-
-                // Format RTT times
-                val rtt1 = results.getOrNull(0)?.let { formatRtt(it) } ?: "*"
-                val rtt2 = results.getOrNull(1)?.let { formatRtt(it) } ?: "*"
-                val rtt3 = results.getOrNull(2)?.let { formatRtt(it) } ?: "*"
-
-                val status = when {
-                    results.any { it.hopIp.isNotEmpty() } -> HopStatus.SUCCESS
-                    results.all { it.isTimeout } -> HopStatus.TIMEOUT
-                    else -> HopStatus.ERROR
-                }
-
-                val hop = TracerouteHop(
-                    hop = ttl,
-                    ip = hopIp,
-                    hostname = hostname,
-                    rtt1 = rtt1,
-                    rtt2 = rtt2,
-                    rtt3 = rtt3,
-                    status = status
-                )
-                hops.add(hop)
-
-                // Check if we reached the destination
-                if (hopIp.isNotEmpty() && (hopIp == targetIp || hopIp == traceTarget)) {
-                    break
-                }
-            }
-
-            isTracing = false
-            // Track usage for interstitial ad (every 5 traceroutes)
-            activity?.let { AdMobManager.trackTracerouteUsage(it) }
-        }
-    }
-
-    // Handle start button click - resolve domain if needed
-    fun onStartClick() {
-        if (target.isBlank()) return
-        val trimmedTarget = target.trim()
-
-        if (isIpAddress(trimmedTarget)) {
-            // Direct IP address - start traceroute immediately
-            startTraceroute(trimmedTarget)
-        } else {
-            // Domain name - resolve IPs first
-            isResolving = true
-            resolveDomain(trimmedTarget) { ips ->
-                isResolving = false
-                resolvedIps = ips
-                when {
-                    ips.isEmpty() -> {
-                        // No IPs resolved, try with domain directly
-                        startTraceroute(trimmedTarget)
-                    }
-                    ips.size == 1 -> {
-                        // Only one IP, start traceroute directly
-                        startTraceroute(ips.first().ip)
-                    }
-                    else -> {
-                        // Multiple IPs, show selection dialog
-                        showIpSelectionDialog = true
+    fun find() {
+        checked = true
+        if (hostError != null) return
+        focus.clearFocus()
+        gate(host) { granted ->
+            problem = if (granted) null else LOCAL_NETWORK_DENIED
+            if (granted) {
+                HostHistory.get(context).add(host)
+                runner.start {
+                    val addresses = allAddresses(host)
+                    when (addresses.size) {
+                        0 -> problem = "Can't find “$host”. Check the spelling and your connection."
+                        1 -> trace(host, addresses)
+                        else -> choices = choicesFor(addresses)
                     }
                 }
             }
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.traceroute_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                    }
-                }
-            )
+    LaunchedEffect(Unit) { if (input.startNow) find() }
+    LaunchedEffect(runs) { if (runs > 0) listState.scrollToItem(0) }
+
+    val shownRoutes = routes.toList()
+    val running = runner.running
+    ListPage(
+        title = stringResource(R.string.traceroute_title),
+        onBack = { navController.popBackStack() },
+        state = listState,
+        actions = {
+            ShareResultAction(enabled = shownRoutes.any { it.hops.isNotEmpty() }) {
+                report(tracedHost, shownRoutes, names, startedAt)
+            }
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            AppTextField(
-                value = target,
-                onValueChange = { target = it },
-                label = { Text("IP or Domain") },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !isTracing && !isResolving,
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Language, null) }
-            )
-
-            Text("Popular Targets", style = MaterialTheme.typography.labelMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(popularTargets) { t ->
-                    AppFilterChip(
-                        selected = target == t,
-                        onClick = { target = t },
-                        label = { Text(t) },
-                        enabled = !isTracing && !isResolving
+    ) {
+        section("input") {
+            SectionCard(Modifier.animateContentSize()) {
+                if (editing || shownRoutes.isEmpty()) {
+                    HostField(
+                        value = input.text,
+                        onValueChange = {
+                            input.text = it
+                            problem = null
+                        },
+                        onGo = ::find,
+                        suggestions = traceTargets,
+                        enabled = !running,
+                        error = hostError?.takeIf { checked },
                     )
-                }
-            }
-
-            AppButton(
-                onClick = { if (isTracing) isTracing = false else onStartClick() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = (target.isNotBlank() || isTracing) && !isResolving
-            ) {
-                if (isResolving) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Resolving...")
                 } else {
-                    Icon(if (isTracing) Icons.Filled.Stop else Icons.AutoMirrored.Filled.AltRoute, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (isTracing) "Stop" else "Start Traceroute")
-                }
-            }
-
-            if (isTracing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                if (currentTracingTarget.isNotEmpty() && currentTracingTarget != target.trim()) {
-                    Text(
-                        "Tracing: $currentTracingTarget",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    RunSummary(
+                        title = tracedHost,
+                        detail = progressText(shownRoutes, running),
+                        onEdit = if (running) null else ({ editing = true }),
                     )
                 }
+                RunButton(
+                    text = if (editing || shownRoutes.isEmpty()) "Trace route" else "Trace again",
+                    running = running,
+                    onRun = ::find,
+                    onStop = runner::stop,
+                    icon = Icons.Filled.PlayArrow,
+                )
             }
-
-            Text("Hops: ${hops.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                items(hops) { hop ->
-                    HopCard(hop)
+        }
+        problem?.let { message -> section("problem") { ErrorCard(message) } }
+        shownRoutes.forEachIndexed { i, route ->
+            if (route.hops.isNotEmpty()) {
+                val live = running && i == shownRoutes.lastIndex
+                val slowest = route.hops.maxOf { it.stats.maxMs ?: 0.0 }.coerceAtLeast(1.0)
+                cardRows(
+                    key = "route-$i",
+                    rows = route.hops,
+                    rowKey = { it.number },
+                    header = { RouteHeader(route, live, slowest) },
+                ) { hop ->
+                    Column {
+                        if (hop.number > 1) RowDivider(Modifier.padding(start = 52.dp, end = 16.dp))
+                        HopRow(hop, names[hop.address], slowest) { sheetHost = hop.address }
+                    }
                 }
             }
         }
     }
 
-    // IP Selection Dialog
-    if (showIpSelectionDialog) {
-        AlertDialog(
-            onDismissRequest = { showIpSelectionDialog = false },
-            title = { Text("Select IP Address") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Domain \"${target.trim()}\" resolved to multiple IP addresses. Select which one to trace:",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    resolvedIps.forEach { resolvedIp ->
-                        AppCard(
-                            onClick = {
-                                showIpSelectionDialog = false
-                                startTraceroute(resolvedIp.ip)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    if (resolvedIp.type == "IPv4") Icons.Filled.Dns else Icons.Filled.Language,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(resolvedIp.ip, fontWeight = FontWeight.Medium)
-                                    Text(resolvedIp.type, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                    // Trace All option
-                    if (resolvedIps.size > 1) {
-                        Spacer(Modifier.height(4.dp))
-                        OutlinedCard(
-                            onClick = {
-                                showIpSelectionDialog = false
-                                // Start traceroute for all IPs sequentially
-                                val allIps = resolvedIps.map { it.ip }
-                                scope.launch {
-                                    allIps.forEachIndexed { index, ip ->
-                                        if (index > 0) {
-                                            // Wait for previous trace to complete
-                                            while (isTracing) {
-                                                delay(100)
-                                            }
-                                        }
-                                        startTraceroute(ip)
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Filled.SelectAll,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text("Trace All", fontWeight = FontWeight.Medium)
-                                    Text("Trace all ${resolvedIps.size} IPs sequentially", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showIpSelectionDialog = false }) {
-                    Text("Cancel")
-                }
-            }
+    if (choices.isNotEmpty()) {
+        SelectSheet(
+            title = "Which address?",
+            options = choices,
+            selected = null,
+            onSelect = { trace(host, it.addresses) },
+            onDismiss = { choices = emptyList() },
+            optionSupporting = { it.note },
+            optionLabel = { it.label },
         )
     }
+    sheetHost?.let { HostActionsSheet(it, { sheetHost = null }, name = names[it], current = Screen.Traceroute) }
+}
+
+private fun choicesFor(addresses: List<InetAddress>): List<AddressChoice> =
+    addresses.map { AddressChoice(it.hostAddress.orEmpty(), if (it is Inet6Address) "IPv6" else "IPv4", listOf(it)) } +
+        AddressChoice("All ${addresses.size} addresses", "One after the other", addresses)
+
+@Composable
+private fun RouteHeader(route: TracedRoute, live: Boolean, slowest: Double) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "To ${route.target}",
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(8.dp))
+        val (word, color) = verdictOf(route, live)
+        StatusBadge(word, color)
+    }
+    val last = route.hops.last()
+    val reached = route.end == TraceEnd.REACHED
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Metric("Hops", if (reached) "${last.number}" else "–", Modifier.weight(1f))
+        val total = last.stats.averageMs.takeIf { reached }
+        Metric("To the target", latencyFigure(total), Modifier.weight(1f), unit = total?.let { "ms" })
+        Metric("Silent hops", "${route.hops.count { it.address == null }}", Modifier.weight(1f))
+    }
+    val jump = largestJump(route.hops)?.let { (hop, ms) -> "Hop $hop adds the most time, ${formatLatency(ms)}. " }.orEmpty()
+    HintText("${jump}Bars run from 0 to ${formatLatency(slowest)}, with a mark at the average.")
 }
 
 @Composable
-private fun HopCard(hop: TracerouteHop) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Hop number
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Text("${hop.hop}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-            Spacer(Modifier.width(8.dp))
+private fun verdictOf(route: TracedRoute, live: Boolean): Pair<String, Color> = when {
+    route.end == TraceEnd.REACHED -> "Reached" to extendedColors.success
+    route.end == TraceEnd.UNREACHABLE -> "Unreachable" to extendedColors.danger
+    route.end == TraceEnd.TOO_FAR -> "Not reached" to extendedColors.warning
+    live -> "Tracing" to MaterialTheme.colorScheme.primary
+    else -> "Stopped" to MaterialTheme.colorScheme.onSurfaceVariant
+}
 
-            // RTT times (3 columns)
-            Row(
-                modifier = Modifier.width(140.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
+@Composable
+private fun HopRow(hop: Hop, name: String?, slowest: Double, onClick: () -> Unit) {
+    HostRow(onClick.takeIf { hop.address != null }) {
+        Text(
+            "${hop.number}",
+            Modifier.widthIn(min = 24.dp),
+            style = NumberText.Small,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(12.dp))
+        if (hop.address == null) {
+            Text("No reply", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@HostRow
+        }
+        Column(Modifier.weight(1f)) {
+            Row {
                 Text(
-                    hop.rtt1.ifEmpty { "*" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (hop.rtt1 == "*") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.width(45.dp)
+                    name ?: hop.address,
+                    Modifier.weight(1f).alignByBaseline(),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
                 )
+                Spacer(Modifier.width(8.dp))
+                Text(formatLatency(hop.stats.averageMs), Modifier.alignByBaseline(), style = NumberText.Small)
+            }
+            Row {
                 Text(
-                    hop.rtt2.ifEmpty { "*" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (hop.rtt2 == "*") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.width(45.dp)
+                    if (name != null) hop.address else "",
+                    Modifier.weight(1f).alignByBaseline(),
+                    style = MonoText.Label,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    hop.rtt3.ifEmpty { "*" },
+                    "${formatLoss(hop.stats)} lost",
+                    Modifier.alignByBaseline(),
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (hop.rtt3 == "*") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.width(45.dp)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            Spacer(Modifier.width(8.dp))
-
-            // Hostname and IP
-            Column(modifier = Modifier.weight(1f)) {
-                if (hop.hostname.isNotEmpty()) {
-                    Text(
-                        hop.hostname,
-                        fontWeight = FontWeight.Medium,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
-                    )
-                    Text(
-                        "[${hop.ip}]",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else if (hop.ip.isNotEmpty()) {
-                    Text(
-                        hop.ip,
-                        fontWeight = FontWeight.Medium,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                } else {
-                    Text(
-                        "Request timed out",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Status icon
-            Icon(
-                when (hop.status) {
-                    HopStatus.SUCCESS -> Icons.Filled.CheckCircle
-                    HopStatus.TIMEOUT -> Icons.Filled.HourglassEmpty
-                    HopStatus.ERROR -> Icons.Filled.Error
-                },
-                null,
-                tint = when (hop.status) {
-                    HopStatus.SUCCESS -> Color(0xFF4CAF50)
-                    HopStatus.TIMEOUT -> Color(0xFFFF9800)
-                    HopStatus.ERROR -> Color(0xFFF44336)
-                },
-                modifier = Modifier.size(20.dp)
-            )
+            if (hop.stats.received > 0) RangeBar(hop.stats, slowest, Modifier.padding(top = 6.dp, bottom = 2.dp))
         }
     }
 }
 
+/** Fastest to slowest reply on a scale all hops share, with a mark at the average. */
+@Composable
+private fun RangeBar(stats: PingStats, slowest: Double, modifier: Modifier = Modifier) {
+    val average = stats.averageMs ?: return
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val range = latencyColor(average)
+    val mark = MaterialTheme.colorScheme.onSurface
+    val summary = "From ${formatLatency(stats.minMs)} to ${formatLatency(stats.maxMs)}"
+    Canvas(modifier.fillMaxWidth().height(10.dp).semantics { contentDescription = summary }) {
+        val thickness = 4.dp.toPx()
+        val start = thickness / 2
+        val middle = size.height / 2
+        fun xOf(ms: Double) = start + (size.width - thickness) * (ms / slowest).toFloat().coerceIn(0f, 1f)
+        drawLine(track, Offset(start, middle), Offset(size.width - start, middle), thickness, StrokeCap.Round)
+        drawLine(
+            range,
+            Offset(xOf(stats.minMs ?: average), middle),
+            Offset(xOf(stats.maxMs ?: average), middle),
+            thickness,
+            StrokeCap.Round,
+        )
+        drawLine(mark, Offset(xOf(average), 0f), Offset(xOf(average), size.height), 2.dp.toPx(), StrokeCap.Round)
+    }
+}
+
+private fun progressText(routes: List<TracedRoute>, running: Boolean): String {
+    val hop = routes.last().hops.size
+    val which = if (routes.size > 1) "Address ${routes.size}, " else ""
+    return when {
+        running && hop == 0 -> "${which}first hop"
+        running -> "${which}hop $hop of at most $MAX_HOPS"
+        routes.size > 1 -> countOf(routes.size, "address", "addresses") + " traced"
+        else -> countOf(hop, "hop") + " traced"
+    }
+}
+
+private fun report(host: String, routes: List<TracedRoute>, names: Map<String, String>, startedAt: Long): String =
+    routes.joinToString("\n\n") { route ->
+        val rows = route.hops.map { hop ->
+            val address = hop.address
+            val text = if (address == null) {
+                "no reply"
+            } else {
+                val name = names[address]?.let { "$it ($address)" } ?: address
+                "$name, average ${formatLatency(hop.stats.averageMs)}, minimum ${formatLatency(hop.stats.minMs)}, " +
+                    "maximum ${formatLatency(hop.stats.maxMs)}, ${formatLoss(hop.stats)} lost"
+            }
+            "${hop.number}" to text
+        }
+        resultReport("Traceroute to $host (${route.target})", rows, startedAt)
+    }

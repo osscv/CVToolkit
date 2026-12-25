@@ -1,0 +1,368 @@
+Demography	Population	population_district	Population Table: Administrative Districts	DOSM	Yearly
+Demography	Population	population_malaysia	Population Table: Malaysia	DOSM	Yearly
+Demography	Population	population_parlimen	Population Table: Parliamentary Constituencies	DOSM	Yearly
+Demography	Population	population_dun	Population Table: State Legislative Assemblies (DUNs)	DOSM	Yearly
+Demography	Population	population_state	Population Table: States	DOSM	Yearly
+Demography	Births	births_annual	Annual Live Births	JPN, DOSM	Yearly
+Demography	Births	births_district_sex	Annual Live Births by District & Sex	JPN, DOSM	Yearly
+Demography	Births	births_annual_sex_ethnic	Annual Live Births by Sex & Ethnic Group	JPN, DOSM	Yearly
+Demography	Births	births_annual_state	Annual Live Births by State	JPN, DOSM	Yearly
+Demography	Births	births_annual_sex_ethnic_state	Annual Live Births by State, Sex, & Ethnic Group	JPN, DOSM	Yearly
+Demography	Births	stillbirths	Annual Stillbirths	MOH, DOSM	Yearly
+Demography	Births	stillbirths_state	Annual Stillbirths by State	MOH, DOSM	Yearly
+Demography	Births	births	Daily Live Births	JPN	Daily
+Demography	Deaths	deaths	Annual Deaths	JPN, DOSM	Yearly
+Demography	Deaths	deaths_district_sex	Annual Deaths by District & Sex	JPN, DOSM	Yearly
+Demography	Deaths	deaths_sex_ethnic	Annual Deaths by Sex & Ethnic Group	JPN, DOSM	Yearly
+Demography	Deaths	deaths_state	Annual Deaths by State	JPN, DOSM	Yearly
+Demography	Deaths	deaths_sex_ethnic_state	Annual Deaths by State, Sex, & Ethnic Group	JPN, DOSM	Yearly
+Demography	Deaths	deaths_early_childhood	Annual Early Childhood Deaths	JPN, DOSM	Yearly
+Demography	Deaths	deaths_early_childhood_sex	Annual Early Childhood Deaths by Sex	JPN, DOSM	Yearly
+Demography	Deaths	deaths_early_childhood_state	Annual Early Childhood Deaths by State	JPN, DOSM	Yearly
+Demography	Deaths	deaths_early_childhood_state_sex	Annual Early Childhood Deaths by State & Sex	JPN, DOSM	Yearly
+Demography	Deaths	deaths_maternal	Annual Maternal Deaths	JPN, DOSM	Yearly
+Demography	Deaths	deaths_maternal_state	Annual Maternal Deaths by State	JPN, DOSM	Yearly
+Demography	Marriage	marriages_age	Annual Marriage by Age Group	DOSM	Yearly
+Demography	Marriage	marriages_state_age	Annual Marriage by State & Age Group	DOSM	Yearly
+Demography	Marriage	marriages	Annual Marriages	DOSM	Yearly
+Demography	Marriage	marriages_state	Annual Marriages by State	DOSM	Yearly
+Demography	Life Expectancy	life_expectancy_district	Life Expectancy by District & Sex	JPN, DOSM	Yearly
+Demography	Life Expectancy	life_expectancy	Life Expectancy by Sex & Ethnic Group	JPN, DOSM	Yearly
+Demography	Life Expectancy	life_expectancy_state	Life Expectancy by State & Sex	JPN, DOSM	Yearly
+Demography	Life Expectancy	life_expectancy_state_ethnic	Life Expectancy by State, Sex, & Ethnic Group	JPN, DOSM	Yearly
+Demography	Life Expectancy	lifetables_district	Life Tables by District & Sex	JPN, DOSM	Yearly
+Demography	Life Expectancy	lifetables	Life Tables by Sex & Ethnic Group	JPN, DOSM	Yearly
+Demography	Life Expectancy	lifetables_state	Life Tables by State & Sex	JPN, DOSM	Yearly
+Demography	Fertility	fertility	TFR and ASFR	DOSM	Yearly
+Demography	Fertility	fertility_state	TFR and ASFR by State	DOSM	Yearly
+Demography	Migration	arrivals	Monthly Arrivals by Nationality & Sex	Imigresen	Monthly
+Demography	Migration	arrivals_soe	Monthly Arrivals by State of Entry, Nationality & Sex	Imigresen	Monthly
+Demography	Migration	passports	Monthly Passport Issuances by State and Branch	Imigresen	Monthly
+Households	Profile	hh_profile	Number of Households and Living Quarters	DOSM	Yearly
+Households	Profile	hh_profile_state	Number of Households and Living Quarters by State	DOSM	Yearly
+Households	Income	hh_income	Household Income	DOSM	Yearly
+Households	Income	hh_income_district	Household Income by Administrative District	DOSM	Yearly
+Households	Income	hh_income_dun	Household Income by DUN	DOSM	Yearly
+Households	Income	hh_income_parlimen	Household Income by Parliament	DOSM	Yearly
+Households	Income	hies_malaysia_percentile	Household Income by Percentile	DOSM	Yearly
+Households	Income	hh_income_state	Household Income by State	DOSM	Yearly
+Households	Income	hies_state_percentile	Household Income by State & Percentile	DOSM	Yearly
+Households	Poverty	hh_poverty	Poverty	DOSM	Yearly
+Households	Poverty	hh_poverty_district	Poverty by Administrative District	DOSM	Yearly
+Households	Poverty	hh_poverty_dun	Poverty by DUN	DOSM	Yearly
+Households	Poverty	hh_poverty_parlimen	Poverty by Parliament	DOSM	Yearly
+Households	Poverty	hh_poverty_state	Poverty by State	DOSM	Yearly
+Households	Inequality	hh_inequality	Income Inequality	DOSM	Yearly
+Households	Inequality	hh_inequality_dun	Income Inequality by DUN	DOSM	Yearly
+Households	Inequality	hh_inequality_district	Income Inequality by District	DOSM	Yearly
+Households	Inequality	hh_inequality_parlimen	Income Inequality by Parliament	DOSM	Yearly
+Households	Inequality	hh_inequality_state	Income Inequality by State	DOSM	Yearly
+Households	Expenditure	hh_expenditure_dun	Household Expenditure by DUN	DOSM	Yearly
+Households	Expenditure	hh_expenditure_parlimen	Household Expenditure by Parliament	DOSM	Yearly
+Households	Expenditure	hies_district	Household Income and Expenditure: Administrative Districts	DOSM	Yearly
+Households	Expenditure	hies_state	Household Income and Expenditure: States	DOSM	Yearly
+Households	Basic Amenities	hh_access_amenities	Access to Basic Amenities by State & District	DOSM	Yearly
+Households	ICT Access	hh_access_internet	Household Access to Internet by State & Strata	DOSM	Yearly
+Households	ICT Access	icths_internet_sex	Internet Use by State & Sex	DOSM	Yearly
+Households	ICT Access	icths_internet_strata	Internet Use by State & Strata	DOSM	Yearly
+Households	ICT Access	icths_internet_device	Internet Use by Type of Portable Device	DOSM	Yearly
+Households	ICT Access	icths_mobile_sex	Mobile Phone Ownership by State & Sex	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_gni_annual_nominal	Annual Nominal GDP & GNI: 1947 to Present	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_annual_nominal_supply	Annual Nominal GDP by Economic Sector	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_annual_nominal_supply_granular	Annual Nominal GDP by Economic Subsector	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_annual_nominal_demand_granular	Annual Nominal GDP by Expenditure Subtype	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_annual_nominal_demand	Annual Nominal GDP by Expenditure Type	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_annual_nominal_income	Annual Nominal GDP by Income Component	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_gni_annual_real	Annual Real GDP & GNI: 1970 to Present	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_district_real_supply	Annual Real GDP by District & Economic Sector	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_annual_real_supply	Annual Real GDP by Economic Sector	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_annual_real_supply_granular	Annual Real GDP by Economic Subsector	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_annual_real_demand_granular	Annual Real GDP by Expenditure Subtype	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_annual_real_demand	Annual Real GDP by Expenditure Type	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_state_real_supply	Annual Real GDP by State & Economic Sector	DOSM	Yearly
+National Accounts	Gross Domestic Product	gdp_lookup	Lookup Table: GDP	DOSM	
+National Accounts	Gross Domestic Product	gdp_qtr_nominal	Quarterly Nominal GDP	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_nominal_supply	Quarterly Nominal GDP by Economic Sector	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_nominal_supply_granular	Quarterly Nominal GDP by Economic Subsector	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_nominal_demand_granular	Quarterly Nominal GDP by Expenditure Subtype	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_nominal_demand	Quarterly Nominal GDP by Expenditure Type	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_real	Quarterly Real GDP	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_real_sa	Quarterly Real GDP (Seasonally Adjusted)	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_real_sa_supply	Quarterly Real GDP (Seasonally Adjusted) by Economic Sector	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_real_sa_demand	Quarterly Real GDP (Seasonally Adjusted) by Expenditure Type	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_real_supply	Quarterly Real GDP by Economic Sector	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_real_supply_granular	Quarterly Real GDP by Economic Subsector	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_real_demand_granular	Quarterly Real GDP by Expenditure Subtype	DOSM	Quarterly
+National Accounts	Gross Domestic Product	gdp_qtr_real_demand	Quarterly Real GDP by Expenditure Type	DOSM	Quarterly
+National Accounts	Balance of Payments	bop_balance	Balance of Key BOP Components	DOSM	Quarterly
+National Accounts	Balance of Payments	fdi_flows	Foreign Direct Investment (FDI) Flows	DOSM	Quarterly
+Education	Education Infrastructure	lecturers_uni	Lecturers in Public Universities by Citizenship & Sex	MOHE	Yearly
+Education	Education Infrastructure	schools_district	Public Education Institutions by District	MOE	Yearly
+Education	Education Infrastructure	teachers_district	Teachers in Government Schools by District	MOE	Yearly
+Education	Education Outcomes	enrolment_school_district	Enrolment in Government Schools by District	MOE	Yearly
+Education	Education Outcomes	completion_school_district	School Completion Rates by District	MOE	Yearly
+Education	Education Outcomes	completion_school_state	School Completion Rates by State	MOE	Yearly
+Healthcare	General Health	nutrition_children_sex	Nutritional Status of Children Under 5 by Sex	MOH	Yearly
+Healthcare	General Health	nutrition_children_state	Nutritional Status of Children Under 5 by State	MOH	Yearly
+Healthcare	General Health	nutrition_children_strata	Nutritional Status of Children Under 5 by Strata	MOH	Yearly
+Healthcare	Healthcare Infrastructure	sanitation_access	Access to Sanitary Latrines by State	MOH	Yearly
+Healthcare	Healthcare Infrastructure	healthcare_staff	Healthcare Staff by State and Staff Type	MOH	Yearly
+Healthcare	Healthcare Infrastructure	hospital_beds	Hospital Beds by State and Hospital Type	MOH	Yearly
+Healthcare	Healthcare Programs	blood_donations	Daily Blood Donations by Blood Group	PDN, MOH	Daily
+Healthcare	Healthcare Programs	blood_donations_state	Daily Blood Donations by Blood Group & State	PDN, MOH	Daily
+Healthcare	Healthcare Programs	organ_pledges	Daily Organ Donation Pledges	NTRC, MOH	Daily
+Healthcare	Healthcare Programs	organ_pledges_state	Daily Organ Donation Pledges by State	NTRC, MOH	Daily
+Healthcare	Healthcare Programs	pekab40_screenings	Daily PeKaB40 Health Screenings	PHCorp, MOH	Daily
+Healthcare	Healthcare Programs	pekab40_screenings_state	Daily PeKaB40 Health Screenings by State	PHCorp, MOH	Daily
+Healthcare	Healthcare Programs	infant_immunisation	Infant Immunisation Coverage	MOH	Yearly
+Healthcare	Healthcare Programs	organ_pledge_demog	Organ Donation Pledges by Sex, Ethnic Group and Age Group	NTRC, MOH	Yearly
+Healthcare	Healthcare Programs	organ_pledge_demog_state	Organ Donation Pledges by State, Sex, Ethnic Group and Age Group	NTRC, MOH	Yearly
+Healthcare	Healthcare Programs	infant_immunisation_status	Vaccination Status of Children Aged 12-23 Months	MOH	
+Healthcare	Infectious Diseases	covid_cases_age	Daily COVID-19 Cases by Age Group & State	MOH	Daily
+Healthcare	Infectious Diseases	covid_cases	Daily COVID-19 Cases by State	MOH	Daily
+Healthcare	Infectious Diseases	covid_cases_vaxstatus	Daily COVID-19 Cases by Vaccination Status & State	MOH	Daily
+Healthcare	Infectious Diseases	vaxreg_covid	Daily COVID-19 Vaccine Registrations by State	MOH	Daily
+Healthcare	Infectious Diseases	vaxreg_covid_demog	Daily COVID-19 Vaccine Registrations by State, Sex & Age	MOH	Daily
+Healthcare	Infectious Diseases	std_state	Sexually Transmitted Diseases (STDs) by State	MOH	Yearly
+Healthcare	Infectious Diseases	covid_deaths_linelist	Transactional Records: Deaths due to COVID-19	MOH	Daily
+Healthcare	Regulation	pharmaceutical_importers	Approved Importers of Pharmaceutical Products	NPRA, MOH	Daily
+Healthcare	Regulation	cosmetics_manufacturers	Approved Manufacturers of Cosmetic Products	NPRA, MOH	Daily
+Healthcare	Regulation	pharmaceutical_manufacturers	Approved Manufacturers of Pharmaceutical Products	NPRA, MOH	Daily
+Healthcare	Regulation	pharmaceutical_products	Approved Pharmaceutical Products	NPRA, MOH	Daily
+Healthcare	Regulation	pharmaceutical_wholesalers	Approved Wholesalers of Pharmaceutical Products	NPRA, MOH	Daily
+Healthcare	Regulation	cosmetic_notifications_cancelled	Cancelled Cosmetic Product Notifications	NPRA, MOH	Daily
+Healthcare	Regulation	pharmaceutical_products_cancelled	Cancelled Pharmaceutical Products	NPRA, MOH	Daily
+Healthcare	Regulation	cosmetic_notifications	Notified Cosmetic Products	NPRA, MOH	Daily
+Healthcare	Healthcare Accounts	mnha_moh	MNHA: MOH Expenditure on Health	MOH	Yearly
+Healthcare	Healthcare Accounts	mnha	MNHA: Total (TEH) and Current (CHE) Expenditure on Health	MOH	Yearly
+Transportation	Ridership	ridership_ktmb_daily	Daily KTMB Ridership	KTMB, MOT	Daily
+Transportation	Ridership	ridership_od_brt_daily	Daily Origin-Destination Ridership: BRT Sunway Line	Prasarana, MOT	Daily
+Transportation	Ridership	ridership_od_rapidrail_daily	Daily Origin-Destination Ridership: Rapid Rail (KV)	Prasarana, MOT	Daily
+Transportation	Ridership	ridership_headline	Daily Public Transport Ridership	Prasarana, MOT	Daily
+Transportation	Ridership	ridership_od_ets	Hourly Origin-Destination Ridership: ETS	KTMB, MOT	Daily
+Transportation	Ridership	ridership_od_intercity	Hourly Origin-Destination Ridership: Intercity	KTMB, MOT	Daily
+Transportation	Ridership	ridership_od_komuter	Hourly Origin-Destination Ridership: Komuter	KTMB, MOT	Daily
+Transportation	Ridership	ridership_od_komuter_utara	Hourly Origin-Destination Ridership: Komuter Utara	KTMB, MOT	Daily
+Transportation	Ridership	ridership_od_shuttle_tebrau	Hourly Origin-Destination Ridership: Shuttle Tebrau	KTMB, MOT	Daily
+Transportation	Ridership	ridership_ktmb_monthly	Monthly KTMB Ridership	KTMB, MOT	Monthly
+Transportation	Vehicle Registrations	registration_transactions_car	Car Registration Transactions	JPJ, MOT	Daily
+Transportation	Vehicle Registrations	registrations_type_fuel	Monthly Vehicle Registrations by Vehicle and Fuel Type	JPJ, MOT	Monthly
+Transportation	Vehicle Registrations	registration_transactions_motorcycle	Motorcycle Registration Transactions	JPJ, MOT	Daily
+Transportation	Vehicle Registrations	registration_transactions_all	Vehicle Registration Transactions	JPJ, MOT	Daily
+Public Safety	Crime	crime_district	Crimes by District & Crime Type	PDRM, DOSM	Yearly
+Public Safety	Justice	legal_advisory_branch	Legal Advisory Services by Branch	JBG	Monthly
+Public Safety	Justice	legal_advisory_case_type	Legal Advisory Services by Branch & Case Type	JBG	Monthly
+Public Safety	Justice	legal_advisory_category	Legal Advisory Services by Branch & Category	JBG	Monthly
+Public Safety	Justice	legal_advisory_subcategory	Legal Advisory Services by Branch & Subcategory	JBG	Monthly
+Public Safety	Justice	prisoners_prison	Prisoners by Prison Centre and Sex	Penjara	Yearly
+Public Safety	Justice	prisoners_state	Prisoners by State and Sex	Penjara	Yearly
+Public Safety	Drug Addiction	drug_addicts_education	Drug Addicts and Substance Abusers by Education Category	AADK, KDN	Yearly
+Public Safety	Drug Addiction	drug_arrests_age	Drug Arrests by Sex & Age	PDRM, KDN	Yearly
+Public Safety	Drug Addiction	drug_arrests_ethnicity	Drug Arrests by Sex & Ethnic Group	PDRM, KDN	Yearly
+Public Safety	Drug Addiction	drug_addicts_age	Drug and Substance Addicts and Abusers by Age Group	AADK, KDN	Yearly
+Public Safety	Drug Addiction	drug_addicts_drugtype	Drug and Substance Addicts and Abusers by Drug Category	AADK, KDN	Yearly
+Public Safety	Drug Addiction	drug_addicts_occupation	Drug and Substance Addicts and Abusers by Occupational Category	AADK, KDN	Yearly
+Public Welfare	Retirement	epf_dividend	Annual EPF Dividend	EPF	Yearly
+Environment	Land Use	forest_reserve	Area of Permanent Forest Reserves	Perhutanan, DOSM	Yearly
+Environment	Land Use	forest_reserve_state	Area of Permanent Forest Reserves by State	Perhutanan, DOSM	Yearly
+Environment	Energy	electricity_access	Annual Households with Access to Electricity	TNB, SESB, SWK-ENERGY, ST	Yearly
+Environment	Energy	energy_consumption_commodity	Final Energy Consumption by Commodity	ST	Yearly
+Environment	Energy	energy_consumption_sector	Final Energy Consumption by Sector	ST	Yearly
+Environment	Energy	electricity_consumption	Monthly Electricity Consumption	TNB, SESB, SWK-ENERGY, ST, DOSM	Monthly
+Environment	Energy	electricity_supply	Monthly Electricity Supply	TNB, SESB, SWK-ENERGY, ST, DOSM	Monthly
+Environment	Energy	energy_supply_commodity	Primary Energy Supply by Commodity	ST	Yearly
+Environment	Water	water_access	Access to Treated Water by State & Strata	SPAN, NRES	Yearly
+Environment	Water	water_consumption	Water Consumption by State and Sector	SPAN, NRES, DOSM	Yearly
+Environment	Water	water_production	Water Production by State	SPAN, NRES, DOSM	Yearly
+Environment	Pollution	ghg_emissions	Greenhouse Gas Emissions	NRES, DOSM	Yearly
+Environment	Pollution	air_pollution	Monthly Air Pollution	JAS, DOSM	Monthly
+Environment	Pollution	water_pollution_basin	River Basin Pollution Monitoring	JAS	Yearly
+Science	Astronomy	almanak_astronomi	Astronomy Almanac	MYSA	Daily
+Communications	Telecommunications	cellular_subscribers	Cellular Subscribers by Plan Type	MCMC	Yearly
+Technology	Products and Services	mysti	MYSTI - Programme Database : Products & Services	MOSTI	
+Technology	Products and Services	anugerah_mcy	MCY Award Winner	MOSTI	
+Labour Markets	Labour Force Survey	lfs_year	Annual Principal Labour Force Statistics	DOSM	Yearly
+Labour Markets	Labour Force Survey	lfs_dun	Annual Principal Labour Force Statistics by DUN	DOSM	Yearly
+Labour Markets	Labour Force Survey	lfs_district	Annual Principal Labour Force Statistics by District	DOSM	Yearly
+Labour Markets	Labour Force Survey	lfs_parlimen	Annual Principal Labour Force Statistics by Parliament	DOSM	Yearly
+Labour Markets	Labour Force Survey	lfs_year_sex	Annual Principal Labour Force Statistics by Sex	DOSM	Yearly
+Labour Markets	Labour Force Survey	lfs_state_sex	Annual Principal Labour Force Statistics by State & Sex	DOSM	Yearly
+Labour Markets	Labour Force Survey	employment_sector	Employment by MSIC Sector and Sex	DOSM	Yearly
+Labour Markets	Labour Force Survey	lfs_month_status	Monthly Employment by Status in Employment	DOSM	Monthly
+Labour Markets	Labour Force Survey	lfs_month	Monthly Principal Labour Force Statistics	DOSM	Monthly
+Labour Markets	Labour Force Survey	lfs_month_sa	Monthly Principal Labour Force Statistics, Seasonally Adjusted	DOSM	Monthly
+Labour Markets	Labour Force Survey	lfs_month_duration	Monthly Unemployment by Duration	DOSM	Monthly
+Labour Markets	Labour Force Survey	lfs_month_youth	Monthly Youth Unemployment	DOSM	Monthly
+Labour Markets	Labour Force Survey	lfs_qtr	Quarterly Principal Labour Force Statistics	DOSM	Quarterly
+Labour Markets	Labour Force Survey	lfs_qtr_state	Quarterly Principal Labour Force Statistics by State	DOSM	Quarterly
+Labour Markets	Labour Force Survey	lfs_qtr_sru_age	Quarterly Skills-Related Underemployment by Age	DOSM	Quarterly
+Labour Markets	Labour Force Survey	lfs_qtr_sru_sex	Quarterly Skills-Related Underemployment by Sex	DOSM	Quarterly
+Labour Markets	Labour Force Survey	lfs_qtr_tru_age	Quarterly Time-Related Underemployment by Age	DOSM	Quarterly
+Labour Markets	Labour Force Survey	lfs_qtr_tru_sex	Quarterly Time-Related Underemployment by Sex	DOSM	Quarterly
+Labour Markets	Salaries & Wages	wages_real_state	Annual Real Salaries & Wages by State	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_real_state_citizen	Annual Real Salaries & Wages of Citizens by State	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_age	Annual Salaries & Wages by Age Group & Sex	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_education	Annual Salaries & Wages by Educational Attainment & Sex	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_ethnicity	Annual Salaries & Wages by Ethnic Group & Sex	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_certificate	Annual Salaries & Wages by Highest Certificate & Sex	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_industry	Annual Salaries & Wages by Industry & Sex	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_occupation	Annual Salaries & Wages by Occupation & Sex	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_sector	Annual Salaries & Wages by Sector & Sex	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_skill	Annual Salaries & Wages by Skill Category & Sex	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_state	Annual Salaries & Wages by State & Sex	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_strata	Annual Salaries & Wages by Strata & Sex	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_noncitizen_education	Annual Salaries & Wages of Non-Citizens by Educational Attainment	DOSM	Yearly
+Labour Markets	Salaries & Wages	wages_noncitizen	Annual Salaries & Wages of Non-Citizens by Sex & Strata	DOSM	Yearly
+Labour Markets	Salaries & Wages	formal_wages_band	Monthly Formal Sector Employees by Wage Band	DOSM	Monthly
+Labour Markets	Salaries & Wages	formal_wages_percentile	Monthly Formal Sector Wage Percentiles	DOSM	Monthly
+Labour Markets	Salaries & Wages	formal_wages_msic	Monthly Formal Sector Wages by Economic Activity	DOSM	Monthly
+Labour Markets	Salaries & Wages	formal_wages_msic_age	Monthly Formal Sector Wages by Economic Activity & Age	DOSM	Monthly
+Labour Markets	Salaries & Wages	formal_wages	Monthly Formal Sector Wages by Sex, Ethnic Group & Age	DOSM	Monthly
+Labour Markets	Salaries & Wages	formal_wages_state	Monthly Formal Sector Wages by State	DOSM	Monthly
+Labour Markets	Labour Productivity	productivity_annual	Annual Productivity by Economic Sector	DOSM	Yearly
+Labour Markets	Labour Productivity	productivity_state	Annual Productivity by State	DOSM	Yearly
+Labour Markets	Labour Productivity	productivity_annual_priority	Annual Productivity for Priority Subsectors	DOSM	Yearly
+Labour Markets	Labour Productivity	productivity_lookup	Lookup Table: Labour Productivity	DOSM	
+Labour Markets	Labour Productivity	productivity_qtr	Quarterly Productivity by Economic Sector	DOSM	Quarterly
+Financial Markets	Money Supply	currency_in_circulation_annual	Annual Currency in Circulation	BNM	Monthly
+Financial Markets	Money Supply	monetary_aggregates	Monetary Aggregates: M1, M2, M3	BNM	Monthly
+Financial Markets	Money Supply	currency_in_circulation	Monthly Currency in Circulation	BNM	Monthly
+Financial Markets	Banking System	interestrates_annual	Annual Interest Rates	BNM	Yearly
+Financial Markets	Banking System	interestrates	Monthly Interest Rates	BNM	Monthly
+Financial Markets	Payments	trnsc_daily_directdebit	Daily DirectDebit Transactions	PayNet, BNM	Daily
+Financial Markets	Payments	trnsc_daily_fpx	Daily FPX Transactions	PayNet, BNM	Daily
+Financial Markets	Payments	trnsc_daily_jompay	Daily JomPAY Transactions	PayNet, BNM	Daily
+Financial Markets	Payments	trnsc_daily_san	Daily Shared ATM Network (SAN) Transactions	PayNet, BNM	Daily
+Financial Markets	Payments	payment_channels	Monthly Usage of Payment Channels	BNM	Daily
+Financial Markets	Payments	payment_instruments	Monthly Usage of Payment Instruments	BNM	Daily
+Financial Markets	Payments	payment_systems	Monthly Usage of Payment Systems	BNM	Daily
+Financial Markets	Foreign Exchange	exchangerates_daily_0900	Daily Exchange Rates (0900)	BNM	Daily
+Financial Markets	Foreign Exchange	exchangerates_daily_1130	Daily Exchange Rates (1130)	BNM	Daily
+Financial Markets	Foreign Exchange	exchangerates_daily_1200	Daily Exchange Rates (1200)	BNM	Daily
+Financial Markets	Foreign Exchange	exchangerates_daily_1700	Daily Exchange Rates (1700)	BNM	Daily
+Financial Markets	Foreign Exchange	exchangerates	Monthly Exchange Rates	BNM	Monthly
+Prices	Consumer Prices	cpi_annual_inflation	Annual CPI Inflation by Division (2-digit)	DOSM	Yearly
+Prices	Consumer Prices	cpi_annual	Annual CPI by Division (2-digit)	DOSM	Yearly
+Prices	Consumer Prices	cpi_headline_inflation	Monthly CPI Inflation by Division (2-digit)	DOSM	Monthly
+Prices	Consumer Prices	cpi_state_inflation	Monthly CPI Inflation by State & Division (2-digit)	DOSM	Monthly
+Prices	Consumer Prices	cpi_4d	Monthly CPI by Class (4-digit)	DOSM	Monthly
+Prices	Consumer Prices	cpi_headline	Monthly CPI by Division (2-digit)	DOSM	Monthly
+Prices	Consumer Prices	cpi_3d	Monthly CPI by Group (3-digit)	DOSM	Monthly
+Prices	Consumer Prices	cpi_state	Monthly CPI by State & Division (2-digit)	DOSM	Monthly
+Prices	Consumer Prices	cpi_strata	Monthly CPI by Strata & Division (2-digit)	DOSM	Monthly
+Prices	Consumer Prices	cpi_5d	Monthly CPI by Subclass (5-digit)	DOSM	Monthly
+Prices	Consumer Prices	cpi_lowincome	Monthly CPI for Low-Income Households	DOSM	Monthly
+Prices	Consumer Prices	cpi_core_inflation	Monthly Core CPI Inflation by Division (2-digit)	DOSM	Monthly
+Prices	Consumer Prices	cpi_core	Monthly Core CPI by Division (2-digit)	DOSM	Monthly
+Prices	Consumer Prices	lookup_item	PriceCatcher: Item Lookup	KPDN, DOSM	
+Prices	Consumer Prices	lookup_premise	PriceCatcher: Premise Lookup	KPDN, DOSM	
+Prices	Consumer Prices	pricecatcher	PriceCatcher: Transactional Records	KPDN, DOSM	Daily
+Prices	Producer Prices	sppi	Headline Services Producer Price Index (SPPI)	DOSM	Quarterly
+Prices	Producer Prices	ppi_2d	Monthly PPI by Division (2 digit)	DOSM	Monthly
+Prices	Producer Prices	ppi_3d	Monthly PPI by Group (3 digit)	DOSM	Monthly
+Prices	Producer Prices	ppi_sitc	Monthly PPI by SITC Section (1 digit)	DOSM	Monthly
+Prices	Producer Prices	ppi_1d	Monthly PPI by Section (1 digit)	DOSM	Monthly
+Prices	Producer Prices	ppi_sop	Monthly PPI by Stage of Processing	DOSM	Monthly
+Prices	Producer Prices	ppi	Monthly Producer Price Index (PPI)	DOSM	Monthly
+Prices	Producer Prices	sppi_2d	SPPI by Division (2 digits)	DOSM	Quarterly
+Prices	Producer Prices	sppi_3d	SPPI by Group (3 digits)	DOSM	Quarterly
+Prices	Producer Prices	sppi_1d	SPPI by Section (1 digit)	DOSM	Quarterly
+Prices	Commodity Prices	fuelprice	Price of Petroleum & Diesel	MOF	Weekly
+Prices	Construction Prices	bci_building_peninsular	Building Materials Cost Index: Peninsular Malaysia	DOSM	Monthly
+Prices	Construction Prices	bci_building_sabah_sarawak	Building Materials Cost Index: Sabah & Sarawak	DOSM	Monthly
+Prices	Construction Prices	bci_materials_peninsular	Building Materials Unit Price Index: Peninsular Malaysia	DOSM	Monthly
+Prices	Construction Prices	bci_materials_sabah_sarawak	Building Materials Unit Price Index: Sabah & Sarawak	DOSM	Monthly
+Prices	Construction Prices	bci_civil_peninsular	Civil Engineering Materials Prices: Peninsular Malaysia	DOSM	Monthly
+Prices	Construction Prices	bci_civil_sabah_sarawak	Civil Engineering Materials Prices: Sabah & Sarawak	DOSM	Monthly
+Prices	Construction Prices	bci_mechelec_peninsular	Mechanical & Electrical Unit Price Index: Peninsular Malaysia	DOSM	Monthly
+Prices	Construction Prices	bci_mechelec_sabah_sarawak	Mechanical & Electrical Unit Price Index: Sabah & Sarawak	DOSM	Monthly
+Public Administration	Public Finance	federal_budget_moe	Annual Budget Allocation for the Ministry of Education	MOF	Yearly
+Public Administration	Public Finance	federal_budget_moh	Annual Budget Allocation for the Ministry of Health	MOF	Yearly
+Public Administration	Public Finance	federal_finance_year_debt_mat	Annual Federal Government Debt by Remaining Maturity	BNM	Yearly
+Public Administration	Public Finance	federal_finance_year_de	Annual Federal Government Development Expenditure by Function	JANM	Yearly
+Public Administration	Public Finance	federal_finance_year	Annual Federal Government Finance	JANM	Yearly
+Public Administration	Public Finance	federal_finance_year_oe	Annual Federal Government Operating Expenditure by Object	JANM	Yearly
+Public Administration	Public Finance	federal_finance_year_revenue	Annual Federal Government Revenue	JANM	Yearly
+Public Administration	Public Finance	federal_finance_qtr_debt_mat	Quarterly Federal Government Debt by Remaining Maturity	BNM	Quarterly
+Public Administration	Public Finance	federal_finance_qtr_de	Quarterly Federal Government Development Expenditure by Function	JANM	Quarterly
+Public Administration	Public Finance	federal_finance_qtr	Quarterly Federal Government Finance	JANM	Quarterly
+Public Administration	Public Finance	federal_finance_qtr_oe	Quarterly Federal Government Operating Expenditure by Object	JANM	Quarterly
+Public Administration	Public Finance	federal_finance_qtr_revenue	Quarterly Federal Government Revenue	JANM	Quarterly
+Public Administration	Public Finance	state_finance_expenditure	State Government Expenditure	AUDIT	Yearly
+Public Administration	Public Finance	state_finance_revenue	State Government Revenue	AUDIT	Yearly
+Public Administration	Public Service	local_authority_sex	Female Representation in Local Authorities	KPKT	Yearly
+Public Administration	Public Service	parliament_sex	Female Representation in Parliament	Parlimen	Yearly
+Public Administration	Digital Services	government_apps_downloads	Downloads of Government Mobile Applications	JDN, MOD	Monthly
+Public Administration	Digital Services	government_apps_active	Number of Active Government Mobile Applications	JDN, MOD	Monthly
+Public Administration	Digital Services	government_apps	Transactional Data: Official Government Mobile Applications	JDN, MOD	Monthly
+Public Administration	Digital Services	government_apps_reviews	Transactional Data: User Reviews of Government Mobile Applications	JDN, MOD	Monthly
+Public Administration	Digital Infrastructure	domains	Number of Registered .MY Domains	MYNIC, MOD	Monthly
+Public Administration	Digital Infrastructure	domains_dnssec	Number of Registered .MY Domains with DNSSEC	MYNIC, MOD	Monthly
+Public Administration	Digital Infrastructure	domains_ipv6	Number of Registered .MY Domains with IPv6 DNS	MYNIC, MOD	Monthly
+Public Administration	Digital Infrastructure	domains_idn	Number of Registered Internationalised .MY Domains	MYNIC, MOD	Monthly
+Economic Sectors	Services	iowrt	Headline Wholesale & Retail Trade	DOSM	Monthly
+Economic Sectors	Services	services_ecommerce	Quarterly E-commerce Income	DOSM	Quarterly
+Economic Sectors	Services	services_headline	Quarterly Services Statistics	DOSM	Quarterly
+Economic Sectors	Services	services_division	Quarterly Services Statistics by Division (2 digit)	DOSM	Quarterly
+Economic Sectors	Services	services_group	Quarterly Services Statistics by Group (3 digit)	DOSM	Quarterly
+Economic Sectors	Services	services_subsector	Quarterly Services Statistics by Sub-Sector	DOSM	Quarterly
+Economic Sectors	Services	services_volume_headline	Quarterly Volume Index of Services	DOSM	Quarterly
+Economic Sectors	Services	services_volume_activity	Quarterly Volume Index of Services by Activity	DOSM	Quarterly
+Economic Sectors	Services	services_volume_segment	Quarterly Volume Index of Services by Segment	DOSM	Quarterly
+Economic Sectors	Services	services_volume_subsector	Quarterly Volume Index of Services by Sub-Sector	DOSM	Quarterly
+Economic Sectors	Services	iowrt_2d	Wholesale & Retail Trade by Division (2 digit)	DOSM	Monthly
+Economic Sectors	Services	iowrt_3d	Wholesale & Retail Trade by Group (3 digit)	DOSM	Monthly
+Economic Sectors	Manufacturing	ipi_2d	IPI by Division (2 digit)	DOSM	Monthly
+Economic Sectors	Manufacturing	ipi_3d	IPI by Group (3 digit)	DOSM	Monthly
+Economic Sectors	Manufacturing	ipi_5d	IPI by Item (5 digit)	DOSM	Monthly
+Economic Sectors	Manufacturing	ipi_1d	IPI by Section (1 digit)	DOSM	Monthly
+Economic Sectors	Manufacturing	ipi_domestic	IPI for Domestic-Oriented Divisions (2 digit)	DOSM	Monthly
+Economic Sectors	Manufacturing	ipi_export	IPI for Export-Oriented Divisions (2 digit)	DOSM	Monthly
+Economic Sectors	Manufacturing	ipi	Industrial Production Index (IPI)	DOSM	Monthly
+Economic Sectors	Agriculture	aquaculture_production_species	Annual Aquaculture Production by Species	Perikanan	Yearly
+Economic Sectors	Agriculture	aquaculture_production	Annual Aquaculture Production by State & Culture System	Perikanan	Yearly
+Economic Sectors	Agriculture	fish_landings_inland	Annual Landings & Value of Freshwater Fish from Inland Fisheries by State & Waterbody	Perikanan	Yearly
+Economic Sectors	Agriculture	fish_landings_gear	Annual Landings of Marine Fish by State & Fishing Gear	Perikanan	Yearly
+Economic Sectors	Agriculture	fish_landings_species	Annual Landings of Marine Fish by State & Species	Perikanan	Yearly
+Economic Sectors	Agriculture	fishers	Annual Number of Fishers by State & Fishing Gear	Perikanan	Yearly
+Economic Sectors	Agriculture	fishing_vessels	Annual Number of Licensed Fishing Vessels by State, Engine Type & Horsepower	Perikanan	Yearly
+Economic Sectors	Agriculture	fish_landings_value	Annual Value of Marine Fish Landings by State & Grade	Perikanan	Yearly
+Economic Sectors	Agriculture	crops_state	Crop Area and Production by State	MAFS, DOA, DOSM	Yearly
+Economic Sectors	Agriculture	crops_district_area	Crop Area by District	MAFS, DOA, DOSM	Yearly
+Economic Sectors	Agriculture	crops_district_production	Crop Production by District	MAFS, DOA, DOSM	Yearly
+Economic Sectors	Agriculture	fish_landings	Monthly Landings of Marine Fish by State	Perikanan	Monthly
+Economic Sectors	Agriculture	fish_prices	Monthly Prices of Marine Fish by Market Level & Species	Perikanan	Monthly
+Economic Sectors	Agriculture	seaweed_production	Monthly Seaweed Production by State	Perikanan	Monthly
+Economic Sectors	Agriculture	timber_production	Production of Major Timber Products by State	Perhutanan, DOSM	Yearly
+Economic Sectors	Mining & Quarrying	mineral_extraction	Extraction of Minerals by State and Commodity	JMG, DOSM	Monthly
+Economic Sectors	External Trade	tradeidx_annual	Annual Trade Indices by SITC Section	DOSM	Yearly
+Economic Sectors	External Trade	trade_headline	Headline Monthly Trade in Goods	DOSM	Monthly
+Economic Sectors	External Trade	trade_enduse_bec	Monthly Retained Imports by End Use and BEC	DOSM	Monthly
+Economic Sectors	External Trade	tradeidx	Monthly Trade Indices by SITC Section	DOSM	Monthly
+Economic Sectors	External Trade	tradeidx_sa	Monthly Trade Volume Indices (Seasonally Adjusted)	DOSM	Monthly
+Economic Sectors	External Trade	trade_sitc_1d	Monthly Trade by SITC Section (1 digit)	DOSM	Monthly
+Statistical Indicators	SDG Indicators	sdg_03-3-1	SDG 03-3-1: HIV Incidence per 1,000 Uninfected Population	MOH	Yearly
+Statistical Indicators	SDG Indicators	sdg_04-6-1	SDG 04-6-1: Proficiency in Functional Literacy and Numeracy	DOSM	Yearly
+Statistical Indicators	SDG Indicators	sdg_10-c-1	SDG 10-C-1: Remittance Costs as a % of the Amount Remitted	DOSM, BNM	Yearly
+Statistical Indicators	SDG Indicators	sdg_12-5-1	SDG 12-5-1: National Recycling Rate	DOSM, KPKT	Yearly
+Statistical Indicators	SDG Indicators	sdg_16-1-1	SDG 16-1-1: Victims of Intentional Homicide	PDRM	Yearly
+Statistical Indicators	SDG Indicators	sdg_16-10-1	SDG 16-10-1: Violence Against Journalists, Trade Unionists & Human Rights Advocates	PDRM	Yearly
+Statistical Indicators	SDG Indicators	sdg_16-2-2	SDG 16-2-2: Victims of Human Trafficking	KDN	Yearly
+Statistical Indicators	Economic Indicators	pengalaman_homestay	Malaysia Homestay Experience Programme	MOTAC	Yearly
+Statistical Indicators	Economic Indicators	economic_indicators	Malaysian Economic Indicators	DOSM	Monthly
+Data Dictionaries	International	currency_codes	Currency Codes (ISO 4217)	JDN	Published once
+Data Dictionaries	National	bec	Broad Economic Categories (BEC)	DOSM	
+Data Dictionaries	National	mcoicop	MCOICOP	DOSM	
+Data Dictionaries	National	msic	MSIC	DOSM	
+Data Dictionaries	National	poskod	Postcode Dataset	MCMC	Yearly
+Data Dictionaries	National	sitc	SITC	DOSM	
+Data Dictionaries	National	sitc_sop	SITC: Stage of Processing	DOSM	
+Data Dictionaries	Internal	lookup_federal_finance	Lookup Table: Federal Finance	JANM	
+Data Dictionaries	Internal	lookup_money_banking	Lookup Table: Money & Banking	BNM	
+Metadata	Site Metrics	usage_metrics_openapi_cumul	Cumulative OpenAPI Hits by Endpoint	JDN, MOD	Daily
+Metadata	Site Metrics	metrics_dataset_cumul	Cumulative Views and Downloads by Dataset	JDN, MOD	Daily
+Metadata	Site Metrics	usage_metrics_openapi	Daily OpenAPI Hits by Endpoint	JDN, MOD	Daily
+Metadata	Site Metrics	usage_metrics	Daily Usage Metrics for data.gov.my	JDN, MOD	Daily
+Metadata	Site Metrics	metrics_content	Number of Datasets on data.gov.my	JDN, MOD	Monthly
+Metadata	Site Content	arc_dosm	DOSM's Advance Release Calendar	DOSM	Daily
+Metadata	Site Content	datasets	List of Datasets on data.gov.my	JDN, MOD	Monthly

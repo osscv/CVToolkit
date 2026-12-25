@@ -1,792 +1,272 @@
 package cv.toolkit.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import kotlinx.coroutines.launch
-import java.security.SecureRandom
-import java.util.*
+import cv.toolkit.R
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.AppFilterChip
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSegmentedRow
-import cv.toolkit.ui.components.AppSegment
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SwitchRow
+import cv.toolkit.ui.theme.NumberText
+import java.math.BigDecimal
+import java.security.SecureRandom
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.random.Random
+import kotlin.random.asKotlinRandom
 
-private enum class GeneratorTab(val label: String) {
-    Numbers("Numbers"),
-    Strings("Strings"),
-    Colors("Colors"),
-    UUID("UUID"),
-    Dice("Dice")
+private enum class RandomKind(val label: String) {
+    NUMBERS("Numbers"),
+    STRINGS("Strings"),
+    COLORS("Colors"),
+    UUIDS("UUIDs"),
+    DICE("Dice"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val secureRandom: Random = SecureRandom().asKotlinRandom()
+
 @Composable
 fun RandomGeneratorScreen(navController: NavController) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = GeneratorTab.entries
+    var kind by rememberSaveable { mutableStateOf(RandomKind.NUMBERS) }
+    var results by rememberSaveable { mutableStateOf(HashMap<String, List<String>>()) }
+    var dieSides by rememberSaveable { mutableIntStateOf(6) }
+    val inputs = rememberSaveableStateHolder()
+    val shown = results[kind.name].orEmpty()
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Random Generator") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+    fun show(values: List<String>) {
+        results = HashMap(results).apply { put(kind.name, values) }
+    }
+
+    ListPage(
+        stringResource(R.string.random_generator_title),
+        { navController.popBackStack() },
+        actions = { ShareResultAction(shown.isNotEmpty()) { resultReport("Random ${if (kind == RandomKind.UUIDS) kind.label else kind.label.lowercase()}", listOf("" to shown.joinToString("\n"))) } },
+    ) {
+        section("kind") { ChipSelector(RandomKind.entries, kind, { kind = it }) { it.label } }
+        section("input") {
+            // Remembers what was typed for each kind while switching between them.
+            inputs.SaveableStateProvider(kind.name) {
+                SectionCard {
+                    when (kind) {
+                        RandomKind.NUMBERS -> NumbersInput(::show)
+                        RandomKind.STRINGS -> StringsInput(::show)
+                        RandomKind.COLORS -> CountInput("How many colors", "5", 50) { count ->
+                            show(List(count) { String.format(Locale.US, "#%06X", secureRandom.nextInt(0x1000000)) })
+                        }
+                        RandomKind.UUIDS -> CountInput("How many UUIDs", "1", 100) { count -> show(List(count) { UUID.randomUUID().toString() }) }
+                        RandomKind.DICE -> DiceInput(dieSides, {
+                            dieSides = it
+                            show(emptyList())
+                        }, ::show)
                     }
                 }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selectedTab,
-                modifier = Modifier.fillMaxWidth(),
-                edgePadding = 0.dp,
-                divider = {}
-            ) {
-                tabs.forEachIndexed { index, tab ->
-                    Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        text = { Text(tab.label) }
-                    )
-                }
             }
-
-            when (tabs[selectedTab]) {
-                GeneratorTab.Numbers -> NumbersGenerator()
-                GeneratorTab.Strings -> StringsGenerator()
-                GeneratorTab.Colors -> ColorsGenerator()
-                GeneratorTab.UUID -> UuidGenerator()
-                GeneratorTab.Dice -> DiceGenerator()
-            }
+        }
+        when (kind) {
+            RandomKind.DICE -> if (shown.isNotEmpty()) section("dice") { DiceResult(shown) }
+            RandomKind.COLORS -> valueRows(countOf(shown.size, "color"), shown) { Swatch(it) }
+            RandomKind.UUIDS -> valueRows(countOf(shown.size, "UUID"), shown)
+            RandomKind.NUMBERS -> valueRows(countOf(shown.size, "number"), shown)
+            RandomKind.STRINGS -> valueRows(countOf(shown.size, "string"), shown)
         }
     }
 }
-
-// ─── Numbers Generator ──────────────────────────────────────────────────────────
 
 @Composable
-private fun NumbersGenerator() {
-    var minValue by remember { mutableStateOf("0") }
-    var maxValue by remember { mutableStateOf("100") }
-    var count by remember { mutableStateOf("1") }
-    var allowDecimals by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf(listOf<String>()) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    val random = remember { SecureRandom() }
+private fun NumbersInput(onResult: (List<String>) -> Unit) {
+    var lowest by rememberSaveable { mutableStateOf("1") }
+    var highest by rememberSaveable { mutableStateOf("100") }
+    var count by rememberSaveable { mutableStateOf("1") }
+    var decimals by rememberSaveable { mutableStateOf(false) }
+    var different by rememberSaveable { mutableStateOf(false) }
+    var checked by rememberSaveable { mutableStateOf(false) }
+    var problem by rememberSaveable { mutableStateOf<String?>(null) }
+    val low = parseDecimal(lowest)
+    val high = parseDecimal(highest)
+    val amount = countIn(count, 100)
 
     fun generate() {
-        errorMessage = null
-        val min = minValue.toDoubleOrNull()
-        val max = maxValue.toDoubleOrNull()
-        val cnt = count.toIntOrNull()?.coerceIn(1, 100)
-
-        if (min == null || max == null || cnt == null) {
-            errorMessage = "Please enter valid numbers"
-            return
-        }
-        if (min >= max) {
-            errorMessage = "Min must be less than Max"
-            return
-        }
-
-        results = (1..cnt).map {
-            if (allowDecimals) {
-                val value = min + random.nextDouble() * (max - min)
-                "%.4f".format(value)
-            } else {
-                val minInt = min.toLong()
-                val maxInt = max.toLong()
-                val value = minInt + (random.nextDouble() * (maxInt - minInt + 1)).toLong()
-                value.coerceIn(minInt, maxInt).toString()
-            }
+        checked = true
+        problem = null
+        if (low == null || high == null || amount == null) return
+        when (val outcome = randomNumbers(low, high, amount, decimals, different, secureRandom)) {
+            is RandomNumbers.Made -> onResult(outcome.values)
+            is RandomNumbers.Impossible -> problem = outcome.reason
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        AppCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AppTextField(
-                        value = minValue,
-                        onValueChange = { minValue = it },
-                        label = { Text("Min") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AppTextField(
-                        value = maxValue,
-                        onValueChange = { maxValue = it },
-                        label = { Text("Max") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                AppTextField(
-                    value = count,
-                    onValueChange = { count = it },
-                    label = { Text("Count (1-100)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Allow Decimals", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = allowDecimals, onCheckedChange = { allowDecimals = it })
-                }
-            }
-        }
-
-        if (errorMessage != null) {
-            Text(errorMessage!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
-
-        AppButton(
-            onClick = { generate() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Generate Numbers")
-        }
-
-        ResultsList(
-            results = results,
-            label = "number",
-            modifier = Modifier.weight(1f)
-        )
-
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LimitField("Lowest", lowest, checked && low == null, Modifier.weight(1f)) { lowest = it }
+        LimitField("Highest", highest, checked && high == null, Modifier.weight(1f)) { highest = it }
     }
+    CountField("How many numbers", count, 100, checked, ::generate) { count = it }
+    SwitchRow("Decimals", decimals, { decimals = it }, subtitle = "Four digits after the point")
+    SwitchRow("No repeats", different, { different = it })
+    problem?.let { ErrorCard(it) }
+    ActionButton("Generate", ::generate, Modifier.fillMaxWidth())
 }
-
-// ─── Strings Generator ──────────────────────────────────────────────────────────
 
 @Composable
-private fun StringsGenerator() {
-    var length by remember { mutableStateOf("16") }
-    var count by remember { mutableStateOf("1") }
-    var includeUppercase by remember { mutableStateOf(true) }
-    var includeLowercase by remember { mutableStateOf(true) }
-    var includeDigits by remember { mutableStateOf(true) }
-    var includeSpecial by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf(listOf<String>()) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    val random = remember { SecureRandom() }
-
-    fun generate() {
-        errorMessage = null
-        val len = length.toIntOrNull()?.coerceIn(1, 256)
-        val cnt = count.toIntOrNull()?.coerceIn(1, 100)
-
-        if (len == null || cnt == null) {
-            errorMessage = "Please enter valid numbers"
-            return
-        }
-
-        val charPool = buildString {
-            if (includeUppercase) append("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-            if (includeLowercase) append("abcdefghijklmnopqrstuvwxyz")
-            if (includeDigits) append("0123456789")
-            if (includeSpecial) append("!@#\$%^&*()_+-=[]{}|;:,.<>?")
-        }
-
-        if (charPool.isEmpty()) {
-            errorMessage = "Select at least one character set"
-            return
-        }
-
-        results = (1..cnt).map {
-            buildString {
-                repeat(len) {
-                    append(charPool[random.nextInt(charPool.length)])
-                }
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        AppCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AppTextField(
-                        value = length,
-                        onValueChange = { length = it },
-                        label = { Text("Length") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AppTextField(
-                        value = count,
-                        onValueChange = { count = it },
-                        label = { Text("Count (1-100)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Text("Character Sets", style = MaterialTheme.typography.labelLarge)
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = includeUppercase, onCheckedChange = { includeUppercase = it })
-                            Text("A-Z", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = includeLowercase, onCheckedChange = { includeLowercase = it })
-                            Text("a-z", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = includeDigits, onCheckedChange = { includeDigits = it })
-                            Text("0-9", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = includeSpecial, onCheckedChange = { includeSpecial = it })
-                            Text("!@#\$%", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-        }
-
-        if (errorMessage != null) {
-            Text(errorMessage!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
-
-        AppButton(
-            onClick = { generate() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Generate Strings")
-        }
-
-        ResultsList(
-            results = results,
-            label = "string",
-            modifier = Modifier.weight(1f)
-        )
-
-    }
+private fun LimitField(label: String, value: String, invalid: Boolean, modifier: Modifier, onChange: (String) -> Unit) {
+    AppTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = modifier,
+        label = { Text(label) },
+        trailingIcon = { SignButton(value, onChange) },
+        supportingText = if (invalid) {
+            { Text("Enter a number") }
+        } else null,
+        isError = invalid,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+    )
 }
 
-// ─── Colors Generator ───────────────────────────────────────────────────────────
-
+/** Input for the kinds that only need a number of results. */
 @Composable
-private fun ColorsGenerator() {
-    var count by remember { mutableStateOf("5") }
-    var results by remember { mutableStateOf(listOf<String>()) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    val random = remember { SecureRandom() }
-
+private fun CountInput(label: String, start: String, max: Int, onCount: (Int) -> Unit) {
+    var count by rememberSaveable { mutableStateOf(start) }
+    var checked by rememberSaveable { mutableStateOf(false) }
     fun generate() {
-        val cnt = (count.toIntOrNull() ?: 5).coerceIn(1, 50)
-        results = (1..cnt).map {
-            String.format("#%06X", random.nextInt(0xFFFFFF + 1))
-        }
+        checked = true
+        countIn(count, max)?.let(onCount)
     }
-
-    LaunchedEffect(Unit) { generate() }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        AppCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AppTextField(
-                    value = count,
-                    onValueChange = { count = it },
-                    label = { Text("Number of Colors (1-50)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        AppButton(
-            onClick = { generate() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Generate Colors")
-        }
-
-        AppCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            if (results.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Tap Generate to create random colors", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(results) { hex ->
-                        val color = try {
-                            Color(android.graphics.Color.parseColor(hex))
-                        } catch (_: Exception) {
-                            Color.Gray
-                        }
-
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(color)
-                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                                )
-                                Text(
-                                    hex,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            clipboard.setClipEntry(
-                                                androidx.compose.ui.platform.ClipEntry(
-                                                    android.content.ClipData.newPlainText("color", hex)
-                                                )
-                                            )
-                                        }
-                                    }
-                                ) {
-                                    Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-    }
+    CountField(label, count, max, checked, ::generate) { count = it }
+    ActionButton("Generate", ::generate, Modifier.fillMaxWidth())
 }
 
-// ─── UUID Generator ─────────────────────────────────────────────────────────────
-
-@Composable
-private fun UuidGenerator() {
-    var count by remember { mutableStateOf("1") }
-    var results by remember { mutableStateOf(listOf<String>()) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-
-    fun generate() {
-        val cnt = (count.toIntOrNull() ?: 1).coerceIn(1, 100)
-        results = (1..cnt).map { UUID.randomUUID().toString() }
-    }
-
-    LaunchedEffect(Unit) { generate() }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        AppCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                AppTextField(
-                    value = count,
-                    onValueChange = { count = it },
-                    label = { Text("Count (1-100)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        AppButton(
-            onClick = { generate() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Generate UUIDs")
-        }
-
-        AppCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            if (results.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Tap Generate to create UUIDs", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(results) { uuid ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                uuid,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        clipboard.setClipEntry(
-                                            androidx.compose.ui.platform.ClipEntry(
-                                                android.content.ClipData.newPlainText("uuid", uuid)
-                                            )
-                                        )
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        if (results.last() != uuid) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        }
-                    }
-                }
-            }
-        }
-
-    }
-}
-
-// ─── Dice Generator ─────────────────────────────────────────────────────────────
-
-private data class DieType(val label: String, val sides: Int)
-
-private val diceTypes = listOf(
-    DieType("d4", 4),
-    DieType("d6", 6),
-    DieType("d8", 8),
-    DieType("d10", 10),
-    DieType("d12", 12),
-    DieType("d20", 20)
+private val characterSets = listOf(
+    "A–Z" to "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "a–z" to "abcdefghijklmnopqrstuvwxyz",
+    "0–9" to "0123456789",
+    "Symbols" to "!@#$%^&*()_+-=[]{}|;:,.<>?",
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DiceGenerator() {
-    var selectedDie by remember { mutableIntStateOf(1) } // default d6
-    var numberOfDice by remember { mutableStateOf("1") }
-    var results by remember { mutableStateOf(listOf<Int>()) }
-    var total by remember { mutableIntStateOf(0) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    val random = remember { SecureRandom() }
+private fun StringsInput(onResult: (List<String>) -> Unit) {
+    var length by rememberSaveable { mutableStateOf("16") }
+    var count by rememberSaveable { mutableStateOf("1") }
+    var sets by rememberSaveable { mutableStateOf(arrayListOf(0, 1, 2)) }
+    var checked by rememberSaveable { mutableStateOf(false) }
 
-    fun roll() {
-        val die = diceTypes[selectedDie]
-        val cnt = (numberOfDice.toIntOrNull() ?: 1).coerceIn(1, 100)
-        results = (1..cnt).map { random.nextInt(die.sides) + 1 }
-        total = results.sum()
+    fun generate() {
+        checked = true
+        val size = countIn(length, 256)
+        val amount = countIn(count, 100)
+        if (size == null || amount == null || sets.isEmpty()) return
+        val characters = sets.joinToString("") { characterSets[it].second }
+        onResult(List(amount) { String(CharArray(size) { characters[secureRandom.nextInt(characters.length)] }) })
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        AppCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Die Type", style = MaterialTheme.typography.labelLarge)
-
-                AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
-                    diceTypes.forEachIndexed { index, die ->
-                        AppSegment(
-                            selected = selectedDie == index,
-                            onClick = { selectedDie = index }
-                        ) {
-                            Text(die.label, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-
-                AppTextField(
-                    value = numberOfDice,
-                    onValueChange = { numberOfDice = it },
-                    label = { Text("Number of Dice (1-100)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+    CountField("Length", length, 256, checked, ::generate) { length = it }
+    CountField("How many strings", count, 100, checked, ::generate) { count = it }
+    Labelled("Characters") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            characterSets.forEachIndexed { index, (name, _) ->
+                AppFilterChip(
+                    selected = index in sets,
+                    onClick = { sets = ArrayList(if (index in sets) sets - index else (sets + index).sorted()) },
+                    label = { Text(name) },
                 )
             }
         }
-
-        AppButton(
-            onClick = { roll() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Filled.Casino, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Roll ${diceTypes[selectedDie].label}")
+        if (checked && sets.isEmpty()) {
+            Text("Choose at least one", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-
-        if (results.isNotEmpty()) {
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Total", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            "$total",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            scope.launch {
-                                val text = results.joinToString(", ") + " (Total: $total)"
-                                clipboard.setClipEntry(
-                                    androidx.compose.ui.platform.ClipEntry(
-                                        android.content.ClipData.newPlainText("dice", text)
-                                    )
-                                )
-                            }
-                        }
-                    ) {
-                        Icon(Icons.Filled.ContentCopy, "Copy All", modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-        }
-
-        AppCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            if (results.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Tap Roll to throw some dice", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(results.size) { index ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                "Die ${index + 1}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                "${results[index]}",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        if (index < results.size - 1) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        }
-                    }
-                }
-            }
-        }
-
     }
+    ActionButton("Generate", ::generate, Modifier.fillMaxWidth())
 }
-
-// ─── Shared Results List ────────────────────────────────────────────────────────
 
 @Composable
-private fun ResultsList(
-    results: List<String>,
-    label: String,
-    modifier: Modifier = Modifier
-) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+private fun DiceInput(sides: Int, onSides: (Int) -> Unit, onResult: (List<String>) -> Unit) {
+    var count by rememberSaveable { mutableStateOf("2") }
+    var checked by rememberSaveable { mutableStateOf(false) }
+    fun roll() {
+        checked = true
+        val dice = countIn(count, 100) ?: return
+        onResult(List(dice) { secureRandom.nextInt(1, sides + 1).toString() })
+    }
+    ChipSelector(listOf(4, 6, 8, 10, 12, 20), sides, onSides) { "d$it" }
+    CountField("How many dice", count, 100, checked, ::roll) { count = it }
+    ActionButton("Roll", ::roll, Modifier.fillMaxWidth())
+}
 
-    AppCard(
-        modifier = modifier.fillMaxWidth()
-    ) {
-        if (results.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Tap Generate to create results", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } else {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "${results.size} Result${if (results.size > 1) "s" else ""}",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    if (results.size > 1) {
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    clipboard.setClipEntry(
-                                        androidx.compose.ui.platform.ClipEntry(
-                                            android.content.ClipData.newPlainText(label, results.joinToString("\n"))
-                                        )
-                                    )
-                                }
-                            }
-                        ) {
-                            Icon(Icons.Filled.CopyAll, "Copy All", modifier = Modifier.size(20.dp))
-                        }
-                    }
-                }
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(results) { result ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                result,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        clipboard.setClipEntry(
-                                            androidx.compose.ui.platform.ClipEntry(
-                                                android.content.ClipData.newPlainText(label, result)
-                                            )
-                                        )
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        if (results.last() != result) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        }
-                    }
-                }
-            }
-        }
+@Composable
+private fun DiceResult(rolls: List<String>) {
+    val total = rolls.sumOf { it.toInt() }
+    val each = rolls.joinToString(", ")
+    ResultFigure("Total", "$total", note = countOf(rolls.size, "die", "dice"), copy = if (rolls.size > 1) "$each (Total: $total)" else each) {
+        if (rolls.size > 1) Text(each, style = NumberText.Medium)
     }
 }
+
+@Composable
+private fun Swatch(hex: String) {
+    Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF000000 or hex.drop(1).toLong(16))))
+}
+
+// ─── Numbers ────────────────────────────────────────────────────────────────
+
+internal sealed interface RandomNumbers {
+    class Made(val values: List<String>) : RandomNumbers
+    class Impossible(val reason: String) : RandomNumbers
+}
+
+private const val LARGEST_LIMIT = 1e14
+
+/** Every value from [low] to [high] is equally likely, both ends included. Decimals have four digits. */
+internal fun randomNumbers(low: Double, high: Double, count: Int, decimals: Boolean, different: Boolean, random: Random): RandomNumbers {
+    if (low > high) return RandomNumbers.Impossible("The lowest number is above the highest one.")
+    if (low < -LARGEST_LIMIT || high > LARGEST_LIMIT) return RandomNumbers.Impossible("Use limits with at most 14 digits.")
+    // Decimals are drawn as whole ten-thousandths, which avoids rounding past the limits.
+    val scale = if (decimals) 4 else 0
+    val first = ceil(shift(low, scale)).toLong()
+    val last = floor(shift(high, scale)).toLong()
+    if (first > last) return RandomNumbers.Impossible("There is no whole number between these limits. Turn on decimals.")
+    val possible = last - first + 1
+    if (different && possible < count) {
+        return RandomNumbers.Impossible("Only ${countOf(possible.toInt(), "different number")} can be drawn from this range.")
+    }
+    val drawn = if (different) {
+        val seen = LinkedHashSet<Long>()
+        while (seen.size < count) seen += random.nextLong(first, last + 1)
+        seen.toList()
+    } else {
+        List(count) { random.nextLong(first, last + 1) }
+    }
+    return RandomNumbers.Made(drawn.map { BigDecimal.valueOf(it, scale).toPlainString() })
+}
+
+private fun shift(value: Double, digits: Int): Double = BigDecimal.valueOf(value).movePointRight(digits).toDouble()

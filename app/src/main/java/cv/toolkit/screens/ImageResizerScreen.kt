@@ -1,58 +1,61 @@
 package cv.toolkit.screens
 
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import android.graphics.Color
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.R
+import cv.toolkit.imaging.ExportItem
+import cv.toolkit.imaging.FitMode
+import cv.toolkit.imaging.Hint
+import cv.toolkit.imaging.ImageToolPage
+import cv.toolkit.imaging.LoadedImage
+import cv.toolkit.imaging.PhotoCard
+import cv.toolkit.imaging.PhotoStep
+import cv.toolkit.imaging.PictureBox
+import cv.toolkit.imaging.PictureFormat
+import cv.toolkit.imaging.PixelSize
+import cv.toolkit.imaging.SaveShareRow
+import cv.toolkit.imaging.SizeChangeCard
+import cv.toolkit.imaging.SizeFields
+import cv.toolkit.imaging.decodePreview
+import cv.toolkit.imaging.encodedAs
+import cv.toolkit.imaging.formatForEdited
+import cv.toolkit.imaging.outputName
+import cv.toolkit.imaging.parseOutputSize
+import cv.toolkit.imaging.placedIn
+import cv.toolkit.imaging.rememberComputed
+import cv.toolkit.imaging.rememberImageExporter
+import cv.toolkit.imaging.rememberPhotoSource
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectField
+import kotlin.math.abs
 
-private data class SizePreset(val name: String, val width: Int, val height: Int)
+private class SizePreset(val name: String, width: Int, height: Int) {
+    val size = PixelSize(width, height)
+}
 
-private val socialMediaPresets = listOf(
-    SizePreset("Instagram Post", 1080, 1080),
-    SizePreset("Instagram Story", 1080, 1920),
-    SizePreset("Facebook Cover", 820, 312),
-    SizePreset("Facebook Post", 1200, 630),
-    SizePreset("Twitter/X Header", 1500, 500),
-    SizePreset("Twitter/X Post", 1200, 675),
-    SizePreset("YouTube Thumbnail", 1280, 720),
-    SizePreset("LinkedIn Cover", 1584, 396),
-    SizePreset("LinkedIn Post", 1200, 627),
-    SizePreset("WhatsApp DP", 500, 500),
-    SizePreset("TikTok Video", 1080, 1920),
-    SizePreset("Pinterest Pin", 1000, 1500)
+private val socialPresets = listOf(
+    SizePreset("Instagram post", 1080, 1080),
+    SizePreset("Instagram story", 1080, 1920),
+    SizePreset("Facebook cover", 820, 312),
+    SizePreset("Facebook post", 1200, 630),
+    SizePreset("X (Twitter) header", 1500, 500),
+    SizePreset("X (Twitter) post", 1200, 675),
+    SizePreset("YouTube thumbnail", 1280, 720),
+    SizePreset("LinkedIn cover", 1584, 396),
+    SizePreset("LinkedIn post", 1200, 627),
+    SizePreset("WhatsApp profile photo", 500, 500),
+    SizePreset("TikTok video", 1080, 1920),
+    SizePreset("Pinterest pin", 1000, 1500),
 )
 
 private val commonPresets = listOf(
@@ -63,373 +66,108 @@ private val commonPresets = listOf(
     SizePreset("Square 512", 512, 512),
     SizePreset("Square 1024", 1024, 1024),
     SizePreset("Icon 256", 256, 256),
-    SizePreset("Passport", 600, 600),
-    SizePreset("A4 @150dpi", 1240, 1754),
-    SizePreset("A4 @300dpi", 2480, 3508)
+    SizePreset("Passport photo", 600, 600),
+    SizePreset("A4 at 150 dpi", 1240, 1754),
+    SizePreset("A4 at 300 dpi", 2480, 3508),
 )
 
-private enum class ResizePresetTab(val label: String) {
-    CUSTOM("Custom"),
-    SOCIAL("Social Media"),
-    COMMON("Common Sizes")
-}
+private enum class SizeTab(val label: String) { CUSTOM("Custom"), SOCIAL("Social media"), COMMON("Common") }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private data class ResizeSettings(val size: PixelSize?, val fit: FitMode)
+
+private class Resized(val size: PixelSize, val bytes: Long, val preview: Bitmap?, val item: ExportItem)
+
 @Composable
 fun ImageResizerScreen(navController: NavController) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val exporter = rememberImageExporter()
+    val source = rememberPhotoSource()
+    var tab by rememberSaveable { mutableStateOf(SizeTab.CUSTOM) }
+    var width by rememberSaveable { mutableStateOf("") }
+    var height by rememberSaveable { mutableStateOf("") }
+    var keepShape by rememberSaveable { mutableStateOf(true) }
+    var fit by rememberSaveable { mutableStateOf(FitMode.CROP) }
 
-    var originalBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var originalName by remember { mutableStateOf("") }
-    var originalSize by remember { mutableLongStateOf(0L) }
-    var resizedBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var resizedBytes by remember { mutableStateOf<ByteArray?>(null) }
+    val image = source.image
+    LaunchedEffect(image) {
+        if (image != null && tab == SizeTab.CUSTOM) {
+            width = image.original.width.toString()
+            height = image.original.height.toString()
+        }
+    }
 
-    var targetWidth by remember { mutableStateOf("") }
-    var targetHeight by remember { mutableStateOf("") }
-    var lockAspectRatio by remember { mutableStateOf(true) }
-    var selectedTab by remember { mutableStateOf(ResizePresetTab.CUSTOM) }
-    var isProcessing by remember { mutableStateOf(false) }
-
-    val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let {
-            scope.launch {
-                isProcessing = true
-                try {
-                    val result = withContext(Dispatchers.IO) {
-                        loadImageForResize(context, it)
-                    }
-                    originalBitmap = result.first
-                    originalName = result.second
-                    originalSize = result.third
-                    targetWidth = result.first.width.toString()
-                    targetHeight = result.first.height.toString()
-                    resizedBitmap = null
-                    resizedBytes = null
-                } catch (e: Exception) {
-                    snackbarHostState.showSnackbar("Failed to load image: ${e.message}")
-                } finally {
-                    isProcessing = false
+    ImageToolPage(stringResource(R.string.image_resizer_title), { navController.popBackStack() }, exporter) {
+        PhotoStep(source, "Type a size or take one made for social media")
+        if (image != null) {
+            val size = parseOutputSize(width, height)
+            val result = rememberComputed(image, ResizeSettings(size, fit), settleMs = 250) { resize(image, it) }
+            PhotoCard(source, image) { PictureBox(result.value?.preview ?: image.preview, "Resized photo") }
+            SectionCard {
+                PillTabs(SizeTab.entries, tab, onSelect = { tab = it }) { it.label }
+                if (tab == SizeTab.CUSTOM) {
+                    SizeFields(
+                        width,
+                        height,
+                        image.original,
+                        keepShape,
+                        onSizeChange = { newWidth, newHeight ->
+                            width = newWidth
+                            height = newHeight
+                        },
+                        onKeepShapeChange = { keepShape = it },
+                    )
+                } else {
+                    val presets = if (tab == SizeTab.SOCIAL) socialPresets else commonPresets
+                    SelectField(
+                        "Size",
+                        presets,
+                        presets.firstOrNull { it.size == size },
+                        onSelect = {
+                            width = it.size.width.toString()
+                            height = it.size.height.toString()
+                            keepShape = false
+                        },
+                        placeholder = "Choose a size",
+                        optionSupporting = { it.size.label },
+                    ) { it.name }
+                }
+                if (size != null && !sameShape(image.original, size)) {
+                    PillTabs(FitMode.entries, fit, onSelect = { fit = it }) { it.label }
+                    Hint(
+                        when (fit) {
+                            FitMode.CROP -> "Fills the new size and cuts off what sticks out."
+                            FitMode.PAD -> "Shows the whole photo with white bars."
+                            FitMode.STRETCH -> "Pulls the photo into the new shape."
+                        },
+                    )
                 }
             }
-        }
-    }
-
-    val saveLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("image/png")
-    ) { uri ->
-        uri?.let { destUri ->
-            val bytes = resizedBytes
-            if (bytes != null) {
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            context.contentResolver.openOutputStream(destUri)?.use { it.write(bytes) }
-                        }
-                        snackbarHostState.showSnackbar("Image saved")
-                    } catch (e: Exception) {
-                        snackbarHostState.showSnackbar("Failed to save: ${e.message}")
-                    }
-                }
-            }
-        }
-    }
-
-    fun applyPreset(preset: SizePreset) {
-        targetWidth = preset.width.toString()
-        targetHeight = preset.height.toString()
-        lockAspectRatio = false
-    }
-
-    fun resizeImage() {
-        val bitmap = originalBitmap ?: return
-        val w = targetWidth.toIntOrNull() ?: return
-        val h = targetHeight.toIntOrNull() ?: return
-        if (w <= 0 || h <= 0) return
-
-        scope.launch {
-            isProcessing = true
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    val scaled = Bitmap.createScaledBitmap(bitmap, w, h, true)
-                    val baos = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.PNG, 100, baos)
-                    Pair(scaled, baos.toByteArray())
-                }
-                resizedBitmap = result.first
-                resizedBytes = result.second
-            } catch (e: Exception) {
-                snackbarHostState.showSnackbar("Resize failed: ${e.message}")
-            } finally {
-                isProcessing = false
-            }
-        }
-    }
-
-    fun onWidthChanged(newWidth: String) {
-        targetWidth = newWidth
-        if (lockAspectRatio && originalBitmap != null) {
-            val w = newWidth.toIntOrNull()
-            if (w != null && w > 0) {
-                val ratio = originalBitmap!!.height.toFloat() / originalBitmap!!.width.toFloat()
-                targetHeight = (w * ratio).toInt().toString()
-            }
-        }
-    }
-
-    fun onHeightChanged(newHeight: String) {
-        targetHeight = newHeight
-        if (lockAspectRatio && originalBitmap != null) {
-            val h = newHeight.toIntOrNull()
-            if (h != null && h > 0) {
-                val ratio = originalBitmap!!.width.toFloat() / originalBitmap!!.height.toFloat()
-                targetWidth = (h * ratio).toInt().toString()
-            }
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Image Resizer") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
+            result.problem?.let { ErrorCard(it) }
+            SizeChangeCard(
+                before = image.fileSize,
+                after = result.value?.bytes,
+                beforeLabel = image.original.label,
+                afterLabel = result.value?.size?.label ?: "New size",
+                busy = !result.upToDate,
             )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                AppButton(
-                    onClick = { imagePicker.launch("image/*") },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isProcessing
-                ) {
-                    Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Select Image")
-                }
-
-                if (originalBitmap == null && !isProcessing) {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(Icons.Filled.PhotoSizeSelectLarge, null, Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text("Resize images to exact dimensions", style = MaterialTheme.typography.bodyLarge,
-                                textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text("Includes social media presets and common sizes",
-                                style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-                        }
-                    }
-                }
-
-                originalBitmap?.let { bitmap ->
-                    // Original info
-                    AppCard() {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Image(bitmap = bitmap.asImageBitmap(), contentDescription = null,
-                                modifier = Modifier.size(60.dp), contentScale = ContentScale.Fit)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(originalName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text("${bitmap.width} x ${bitmap.height} \u2022 ${formatResizerSize(originalSize)}",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-
-                    // Preset tabs
-                    AppCard() {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Size", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ResizePresetTab.entries.forEach { tab ->
-                                    AppFilterChip(
-                                        selected = selectedTab == tab,
-                                        onClick = { selectedTab = tab },
-                                        label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
-                                        modifier = Modifier.weight(1f),
-                                        enabled = !isProcessing
-                                    )
-                                }
-                            }
-
-                            when (selectedTab) {
-                                ResizePresetTab.CUSTOM -> {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Row(modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        AppTextField(
-                                            value = targetWidth,
-                                            onValueChange = { onWidthChanged(it.filter { c -> c.isDigit() }) },
-                                            label = { Text("Width") },
-                                            suffix = { Text("px") },
-                                            modifier = Modifier.weight(1f),
-                                            singleLine = true, enabled = !isProcessing
-                                        )
-                                        IconButton(onClick = { lockAspectRatio = !lockAspectRatio }) {
-                                            Icon(
-                                                if (lockAspectRatio) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                                                contentDescription = "Lock aspect ratio",
-                                                tint = if (lockAspectRatio) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        AppTextField(
-                                            value = targetHeight,
-                                            onValueChange = { onHeightChanged(it.filter { c -> c.isDigit() }) },
-                                            label = { Text("Height") },
-                                            suffix = { Text("px") },
-                                            modifier = Modifier.weight(1f),
-                                            singleLine = true, enabled = !isProcessing
-                                        )
-                                    }
-                                }
-                                ResizePresetTab.SOCIAL -> {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(socialMediaPresets) { preset ->
-                                            val isSelected = targetWidth == preset.width.toString() && targetHeight == preset.height.toString()
-                                            AppFilterChip(
-                                                selected = isSelected,
-                                                onClick = { applyPreset(preset) },
-                                                label = {
-                                                    Column {
-                                                        Text(preset.name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
-                                                        Text("${preset.width}x${preset.height}", style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    }
-                                                },
-                                                enabled = !isProcessing
-                                            )
-                                        }
-                                    }
-                                }
-                                ResizePresetTab.COMMON -> {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(commonPresets) { preset ->
-                                            val isSelected = targetWidth == preset.width.toString() && targetHeight == preset.height.toString()
-                                            AppFilterChip(
-                                                selected = isSelected,
-                                                onClick = { applyPreset(preset) },
-                                                label = {
-                                                    Column {
-                                                        Text(preset.name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
-                                                        Text("${preset.width}x${preset.height}", style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    }
-                                                },
-                                                enabled = !isProcessing
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Preview
-                    resizedBitmap?.let { resized ->
-                        AppCard() {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text("Result", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Image(bitmap = resized.asImageBitmap(), contentDescription = "Resized",
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = 250.dp), contentScale = ContentScale.Fit)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text("${resized.width} x ${resized.height} \u2022 ${formatResizerSize(resizedBytes?.size?.toLong() ?: 0)}",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-
-                    if (isProcessing) {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
-                    }
-
-                    // Action buttons
-                    AppButton(onClick = { resizeImage() }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
-                        Icon(Icons.Filled.Transform, null, Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Resize Image")
-                    }
-
-                    if (resizedBytes != null) {
-                        AppSecondaryButton(
-                            onClick = {
-                                val baseName = originalName.substringBeforeLast(".")
-                                saveLauncher.launch("${baseName}_resized.png")
-                            },
-                            modifier = Modifier.fillMaxWidth(), enabled = !isProcessing
-                        ) {
-                            Icon(Icons.Filled.Save, null, Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Save Resized Image")
-                        }
-                    }
-                }
-            }
+            SaveShareRow(exporter, result.current?.item)
         }
     }
 }
 
-private fun loadImageForResize(context: Context, uri: Uri): Triple<Bitmap, String, Long> {
-    var name = "image"
-    var size = 0L
-    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val ni = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val si = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (ni >= 0) name = cursor.getString(ni) ?: "image"
-            if (si >= 0) size = cursor.getLong(si)
-        }
-    }
-    val inputStream = context.contentResolver.openInputStream(uri) ?: throw Exception("Cannot open file")
-    val bitmap = inputStream.use { BitmapFactory.decodeStream(it) } ?: throw Exception("Cannot decode image")
-    return Triple(bitmap, name, size)
-}
+/** Rounding to whole pixels may bend the shape by a pixel, which nobody needs to be asked about. */
+private fun sameShape(original: PixelSize, target: PixelSize): Boolean =
+    abs(original.heightFor(target.width) - target.height) <= 1 || abs(original.widthFor(target.height) - target.width) <= 1
 
-private fun formatResizerSize(bytes: Long): String {
-    return when {
-        bytes >= 1_048_576 -> String.format("%.2f MB", bytes / 1_048_576.0)
-        bytes >= 1024 -> String.format("%.1f KB", bytes / 1024.0)
-        else -> "$bytes B"
+private fun resize(image: LoadedImage, settings: ResizeSettings): Resized? {
+    val size = settings.size ?: return null
+    val fit = if (sameShape(image.original, size)) FitMode.STRETCH else settings.fit
+    val bitmap = image.bitmap.placedIn(size, fit, Color.WHITE)
+    val format = when {
+        fit == FitMode.PAD -> PictureFormat.JPEG
+        else -> formatForEdited(image.mimeType, image.hasTransparency)
     }
+    val file = bitmap.encodedAs(format)
+    if (bitmap !== image.bitmap) bitmap.recycle()
+    val item = ExportItem(outputName(image.name, "resized", format.extension), format.mimeType, file)
+    return Resized(size, file.size.toLong(), decodePreview(file, size), item)
 }

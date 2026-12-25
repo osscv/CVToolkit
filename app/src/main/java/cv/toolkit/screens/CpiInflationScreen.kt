@@ -1,439 +1,203 @@
 package cv.toolkit.screens
 
-import cv.toolkit.ui.components.ChartPoint
-import cv.toolkit.ui.components.ChartLine
-import cv.toolkit.ui.components.SimpleLineChart
-import cv.toolkit.ui.components.StatCard
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import cv.toolkit.R
+import cv.toolkit.data.Dated
+import cv.toolkit.data.OpenData
+import cv.toolkit.data.fixedNumber
+import cv.toolkit.data.malaysiaDataset
+import cv.toolkit.data.monthLabel
+import cv.toolkit.data.pointsText
+import cv.toolkit.data.roundTo
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.RankedBars
+import cv.toolkit.ui.components.RiseIs
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectField
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.extendedColors
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
-// --- Data models ---
+private const val OVERALL = "overall"
 
-private data class CpiItem(
-    @SerializedName("date") val date: String,
-    @SerializedName("index") val index: Float,
-    @SerializedName("division") val division: String
+private val divisions = listOf(
+    OVERALL to "All items",
+    "01" to "Food and drinks",
+    "02" to "Alcohol and tobacco",
+    "03" to "Clothing and footwear",
+    "04" to "Housing, water, electricity and gas",
+    "05" to "Furniture and household upkeep",
+    "06" to "Health",
+    "07" to "Transport",
+    "08" to "Information and communication",
+    "09" to "Recreation, sport and culture",
+    "10" to "Education",
+    "11" to "Restaurants and accommodation",
+    "12" to "Insurance and financial services",
+    "13" to "Personal care and other services",
 )
 
-private data class InflationItem(
-    @SerializedName("date") val date: String,
-    @SerializedName("inflation_yoy") val inflationYoy: Float,
-    @SerializedName("division") val division: String
+internal data class CpiIndexRow(val date: String?, val division: String?, val index: Double?)
+
+internal data class InflationRow(
+    val date: String?,
+    val division: String?,
+    @SerializedName("inflation_yoy") val yearly: Double?,
+    @SerializedName("inflation_mom") val monthly: Double?,
 )
 
-private const val BASE_URL = "https://api.data.gov.my/data-catalogue"
+private class CpiData(val index: List<CpiIndexRow>, val inflation: List<InflationRow>)
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** One month of one spending category. Rates are in percent, the index has 2010 at 100. */
+internal data class CpiMonth(val date: String, val yearly: Double?, val monthly: Double?, val index: Double?)
+
+/** Both datasets for one category, joined by month and oldest first. */
+internal fun cpiMonths(index: List<CpiIndexRow>, inflation: List<InflationRow>, division: String): List<CpiMonth> {
+    val levels = index.filter { it.division == division && it.date != null }.associateBy { it.date }
+    val rates = inflation.filter { it.division == division && it.date != null }.associateBy { it.date }
+    return (levels.keys + rates.keys).filterNotNull().sorted().map { date ->
+        CpiMonth(date, rates[date]?.yearly, rates[date]?.monthly, levels[date]?.index)
+    }
+}
+
+private fun percent(value: Double?): String = if (value == null) "–" else "${fixedNumber(value, 1)}%"
+
+private fun signed(value: Double?): String = if (value != null && value > 0) "+${percent(value)}" else percent(value)
+
+/** Categories by yearly inflation in [month], highest first. */
+private fun yearlyRanking(rows: List<InflationRow>, month: String): List<ChartPoint> {
+    val names = divisions.toMap() - OVERALL
+    return rows
+        .filter { it.date == month && it.division in names && it.yearly != null }
+        .sortedByDescending { it.yearly }
+        .map { ChartPoint(names.getValue(it.division.orEmpty()), (it.yearly ?: 0.0).toFloat()) }
+}
+
+// Ten years and a spare month of all 14 categories.
+private const val ROWS = 14 * 122
+
 @Composable
 fun CpiInflationScreen(navController: NavController) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabTitles = listOf("CPI Index", "Inflation Rate")
-
-    // CPI state
-    var cpiData by remember { mutableStateOf<List<CpiItem>>(emptyList()) }
-    var cpiLoading by remember { mutableStateOf(false) }
-    var cpiError by remember { mutableStateOf<String?>(null) }
-
-    // Inflation state
-    var inflationData by remember { mutableStateOf<List<InflationItem>>(emptyList()) }
-    var inflationLoading by remember { mutableStateOf(false) }
-    var inflationError by remember { mutableStateOf<String?>(null) }
-
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
-    val gson = remember { Gson() }
-    val scope = rememberCoroutineScope()
-
-    fun loadCpi() {
-        if (cpiLoading) return
-        scope.launch {
-            cpiLoading = true
-            cpiError = null
-            try {
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url("$BASE_URL?id=cpi_headline&sort=-date&limit=60&filter=overall@division")
-                        .build()
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                        response.body.string()
-                    }
-                }
-                val type = object : TypeToken<List<CpiItem>>() {}.type
-                cpiData = gson.fromJson(body, type)
-            } catch (e: Exception) {
-                cpiError = e.message ?: "Failed to load CPI data"
+    val loader = rememberLoader { refresh ->
+        coroutineScope {
+            val index = async {
+                OpenData.json<List<CpiIndexRow>>(
+                    malaysiaDataset("cpi_headline", ROWS), object : TypeToken<List<CpiIndexRow>>() {}.type, refresh,
+                )
             }
-            cpiLoading = false
+            val inflation = OpenData.json<List<InflationRow>>(
+                malaysiaDataset("cpi_headline_inflation", ROWS), object : TypeToken<List<InflationRow>>() {}.type, refresh,
+            )
+            CpiData(index.await(), inflation)
         }
     }
+    var code by rememberSaveable { mutableStateOf(OVERALL) }
+    val name = divisions.first { it.first == code }.second
+    val months = remember(loader.data, code) { loader.data?.let { cpiMonths(it.index, it.inflation, code) }.orEmpty() }
 
-    fun loadInflation() {
-        if (inflationLoading) return
-        scope.launch {
-            inflationLoading = true
-            inflationError = null
-            try {
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url("$BASE_URL?id=cpi_headline_inflation&sort=-date&limit=60&filter=overall@division")
-                        .build()
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                        response.body.string()
-                    }
-                }
-                val type = object : TypeToken<List<InflationItem>>() {}.type
-                inflationData = gson.fromJson(body, type)
-            } catch (e: Exception) {
-                inflationError = e.message ?: "Failed to load inflation data"
-            }
-            inflationLoading = false
-        }
-    }
-
-    // Load both datasets on first composition
-    LaunchedEffect(Unit) {
-        loadCpi()
-        loadInflation()
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("MY CPI & Inflation") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
+    DataPage(
+        title = stringResource(R.string.cpi_inflation_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Department of Statistics Malaysia, via data.gov.my. Price index: 2010 = 100.",
+        filters = {
+            SelectField(
+                label = "Spending category",
+                options = divisions,
+                selected = divisions.first { it.first == code },
+                onSelect = { code = it.first },
+                optionLabel = { it.second },
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // Summary cards
-            val isLoading = cpiLoading || inflationLoading
-            if (isLoading && cpiData.isEmpty() && inflationData.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            } else {
-                val latestCpi = cpiData.firstOrNull()
-                val latestInflation = inflationData.firstOrNull()
-                val inflationColor = when {
-                    latestInflation == null -> MaterialTheme.colorScheme.onSurface
-                    latestInflation.inflationYoy < 3f -> Color(0xFF2E7D32) // green
-                    latestInflation.inflationYoy <= 5f -> Color(0xFFF9A825) // yellow/amber
-                    else -> Color(0xFFC62828) // red
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    StatCard(
-                        label = "Latest CPI",
-                        value = latestCpi?.let { String.format("%.1f", it.index) } ?: "—",
-                        subtitle = latestCpi?.date,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StatCard(
-                        label = "YoY Inflation",
-                        value = latestInflation?.let { String.format("%.1f%%", it.inflationYoy) } ?: "—",
-                        subtitle = latestInflation?.date,
-                        valueColor = inflationColor,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Tabs
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
-                tabTitles.forEachIndexed { index, title ->
-                    Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        text = { Text(title) }
-                    )
-                }
-            }
-
-            // Tab content
-            Column(modifier = Modifier.weight(1f)) {
-                when (selectedTab) {
-                    0 -> CpiTab(
-                        data = cpiData,
-                        isLoading = cpiLoading,
-                        error = cpiError,
-                        onRetry = { loadCpi() }
-                    )
-                    1 -> InflationTab(
-                        data = inflationData,
-                        isLoading = inflationLoading,
-                        error = inflationError,
-                        onRetry = { loadInflation() }
-                    )
-                }
-            }
-
-        }
-    }
-}
-
-@Composable
-private fun CpiTab(
-    data: List<CpiItem>,
-    isLoading: Boolean,
-    error: String?,
-    onRetry: () -> Unit
-) {
-    when {
-        isLoading && data.isEmpty() -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
-        error != null && data.isEmpty() -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(error, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(8.dp))
-                    AppButton(onClick = onRetry) { Text("Retry") }
-                }
-            }
-        }
-        else -> {
-            val chronological = data.sortedBy { it.date }
-            val chartPoints = chronological.map { item ->
-                ChartPoint(
-                    label = item.date.substring(0, 7), // yyyy-MM
-                    value = item.index
+    ) { data ->
+        val rates = months.mapNotNull { month -> month.yearly?.let { Dated(month.date, it) } }
+        val levels = months.mapNotNull { month -> month.index?.let { Dated(month.date, it) } }
+        val latest = rates.lastOrNull()
+        if (latest != null) {
+            item(key = "hero") {
+                val before = rates.getOrNull(rates.size - 2)
+                val change = before?.let { roundTo(latest.value - it.value, 1) }
+                HeroStat(
+                    label = "Prices compared with a year earlier",
+                    value = signed(latest.value),
+                    period = monthLabel(latest.date),
+                    change = change,
+                    changeText = change?.let { pointsText(it, 1) },
+                    changeNote = before?.let { "since ${monthLabel(it.date)}" },
+                    rise = RiseIs.BAD,
+                    history = rates.takeLast(25).map { it.value.toFloat() },
                 )
             }
-            val chartLine = ChartLine(
-                label = "CPI Index",
-                points = chartPoints,
-                color = MaterialTheme.colorScheme.primary
-            )
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                "CPI Index Trend",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            SimpleLineChart(
-                                lines = listOf(chartLine),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(200.dp),
-                                yAxisLabel = "Index"
-                            )
-                        }
-                    }
-                }
-
-                item {
-                    Text(
-                        "History",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-                }
-
-                items(data) { item ->
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                item.date,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                String.format("%.1f", item.index),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
         }
-    }
-}
-
-@Composable
-private fun InflationTab(
-    data: List<InflationItem>,
-    isLoading: Boolean,
-    error: String?,
-    onRetry: () -> Unit
-) {
-    when {
-        isLoading && data.isEmpty() -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
-        error != null && data.isEmpty() -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(error, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(8.dp))
-                    AppButton(onClick = onRetry) { Text("Retry") }
-                }
-            }
-        }
-        else -> {
-            val chronological = data.sortedBy { it.date }
-            val inflationPoints = chronological.map { item ->
-                ChartPoint(
-                    label = item.date.substring(0, 7),
-                    value = item.inflationYoy
-                )
-            }
-            val zeroLinePoints = chronological.map { item ->
-                ChartPoint(
-                    label = item.date.substring(0, 7),
-                    value = 0f
-                )
-            }
-            val chartLines = listOf(
-                ChartLine(
-                    label = "Inflation YoY %",
-                    points = inflationPoints,
-                    color = MaterialTheme.colorScheme.primary
+        item(key = "tiles") {
+            val last = months.lastOrNull()
+            StatGrid(
+                listOf(
+                    Stat("Change in one month", signed(last?.monthly), note = last?.let { monthLabel(it.date) }),
+                    Stat(
+                        "Price index",
+                        levels.lastOrNull()?.let { fixedNumber(it.value, 1) } ?: "–",
+                        note = "2010 = 100",
+                    ),
                 ),
-                ChartLine(
-                    label = "0% Reference",
-                    points = zeroLinePoints,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                )
             )
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                "Inflation Rate Trend",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            SimpleLineChart(
-                                lines = chartLines,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(200.dp),
-                                yAxisLabel = "%"
-                            )
-                        }
-                    }
-                }
-
-                item {
-                    Text(
-                        "History",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-                }
-
-                items(data) { item ->
-                    val valueColor = when {
-                        item.inflationYoy < 3f -> Color(0xFF2E7D32)
-                        item.inflationYoy <= 5f -> Color(0xFFF9A825)
-                        else -> Color(0xFFC62828)
-                    }
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                item.date,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                String.format("%.1f%%", item.inflationYoy),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = valueColor
-                            )
-                        }
-                    }
+        }
+        val month = data.inflation.mapNotNull { it.date }.maxOrNull().orEmpty()
+        val ranking = if (code == OVERALL) yearlyRanking(data.inflation, month) else emptyList()
+        if (ranking.isNotEmpty()) {
+            item(key = "ranking") {
+                SectionCard(title = "Rising fastest, ${monthLabel(month)}") {
+                    RankedBars(ranking) { signed(roundTo(it, 1)) }
                 }
             }
+        }
+        item(key = "inflation") {
+            RangeChartCard(
+                title = "Yearly inflation",
+                series = listOf(RangeSeries(name, extendedColors.chart[0], rates)),
+                ranges = listOf(HistoryRange.ONE_YEAR, HistoryRange.FIVE_YEARS, HistoryRange.TEN_YEARS),
+                unit = "% change from the same month a year earlier",
+                initial = HistoryRange.FIVE_YEARS,
+                valueFormat = { percent(roundTo(it, 1)) },
+            )
+        }
+        item(key = "index") {
+            RangeChartCard(
+                title = "Price index",
+                series = listOf(RangeSeries(name, extendedColors.chart[0], levels)),
+                ranges = listOf(HistoryRange.ONE_YEAR, HistoryRange.FIVE_YEARS, HistoryRange.TEN_YEARS),
+                unit = "2010 = 100",
+                initial = HistoryRange.FIVE_YEARS,
+                valueFormat = { fixedNumber(it, 1) },
+            )
+        }
+        item(key = "table") {
+            DataTable(
+                title = "By month",
+                columns = listOf("Month", "Yearly", "Monthly", "Index"),
+                rows = months.asReversed().map { month ->
+                    DataRow(
+                        monthLabel(month.date),
+                        listOf(percent(month.yearly), percent(month.monthly), month.index?.let { fixedNumber(it, 1) } ?: "–"),
+                    )
+                },
+            )
         }
     }
 }

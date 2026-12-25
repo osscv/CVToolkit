@@ -1,418 +1,266 @@
 package cv.toolkit.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.DesignServices
+import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.google.gson.Gson
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import coil3.compose.AsyncImage
+import cv.toolkit.R
+import cv.toolkit.data.IpApplication
+import cv.toolkit.data.readIpApplications
+import cv.toolkit.data.singaporeLive
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.EmptyState
+import cv.toolkit.ui.components.InfoRow
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.StatusBadge
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.extendedColors
 import java.util.Locale
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
 
 private const val API_KEY = "v2:3628e11212324251b93eccb69f46844aa70b7877ab736bf17f2f75deb7c19c0b:bmc3TaMdW9V-4pdcz5quf7qP-4VCHR2B"
-private const val DESIGNS_URL = "https://api.data.gov.sg/v1/technology/ipos/designs"
-private const val PATENTS_URL = "https://api.data.gov.sg/v1/technology/ipos/patents"
+private const val DAY_MILLIS = 86_400_000L
+
+/** The office stopped adding applications to these feeds; [lastDay] is the last one with any. */
+private enum class Right(val label: String, val path: String, val one: String, val lastDay: Long) {
+    DESIGNS("Designs", "designs", "design application", epochDay(Ymd(2020, 9, 2))),
+    PATENTS("Patents", "patents", "patent application", epochDay(Ymd(2020, 9, 1))),
+}
+
+private fun isoDay(day: Long): String = dateOf(day).let { String.format(Locale.US, "%04d-%02d-%02d", it.year, it.month, it.day) }
+
+private fun countText(count: Int, right: Right) = "$count ${right.one}${if (count == 1) "" else "s"}"
+
+@Composable
+fun SgDesignPatentScreen(navController: NavController) {
+    val title = stringResource(R.string.sg_design_patent_title)
+    var right by rememberSaveable { mutableStateOf(Right.DESIGNS) }
+    var day by rememberSaveable { mutableLongStateOf(right.lastDay) }
+    val loader = rememberLoader(right, day) { refresh ->
+        val url = "https://api.data.gov.sg/v1/technology/ipos/${right.path}?lodgement_date=${isoDay(day)}"
+        readIpApplications(singaporeLive(url, API_KEY, refresh))
+    }
+    var opened by remember(right, day) { mutableStateOf<IpApplication?>(null) }
+
+    DataPage(
+        title = title,
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Intellectual Property Office of Singapore, via data.gov.sg",
+        actions = {
+            loader.data?.takeIf { it.list.isNotEmpty() }?.let { found ->
+                ShareReport("$title, ${right.label.lowercase()}", "Lodged on ${dateText(day)}") {
+                    found.list.map { listOfNotNull(it.title, it.applicants.joinToString().ifEmpty { null }, it.number, it.status).joinToString(" · ") }
+                }
+            }
+        },
+        filters = {
+            PillTabs(
+                Right.entries, right,
+                { chosen ->
+                    if (day == right.lastDay) day = chosen.lastDay
+                    right = chosen
+                },
+                Modifier.fillMaxWidth(),
+            ) { it.label }
+            DayStepper(day) { day = it }
+        },
+    ) { found ->
+        if (found.list.isEmpty()) {
+            item(key = "empty") {
+                EmptyState(
+                    Icons.Filled.EventBusy,
+                    "No ${right.label.lowercase()} lodged that day",
+                    message = if (day > right.lastDay) "This feed ends on ${dateText(right.lastDay)}. Later applications are on the office's own site, IPOS Digital Hub."
+                    else "Try another day. Few applications are lodged at weekends.",
+                    action = if (day <= right.lastDay) null else {
+                        { ActionButton("Go to last day", { day = right.lastDay }, tone = ActionTone.SECONDARY) }
+                    },
+                )
+            }
+            return@DataPage
+        }
+        item(key = "list") {
+            LongList(
+                title = countText(found.count, right),
+                items = found.list,
+                hint = "Search titles, applicants or numbers",
+                matches = { item, words -> (listOfNotNull(item.title, item.number) + item.applicants).any { it.contains(words, ignoreCase = true) } },
+            ) { application -> ApplicationRow(application, pictures = right == Right.DESIGNS) { opened = application } }
+        }
+        item(key = "note") { InfoNote("The office added applications to this feed until ${dateText(right.lastDay)}. Newer ones are on its own site, IPOS Digital Hub.") }
+    }
+
+    opened?.let { ApplicationSheet(it) { opened = null } }
+}
+
+/** One day back, the calendar, one day on. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayStepper(day: Long, onChange: (Long) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onChange(day - 1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Day before") }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(onClickLabel = "Choose a date", role = Role.Button) { picking = true }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Lodged on", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(dateText(day, "EEE, d MMM yyyy"), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+            }
+            IconButton(onClick = { onChange(day + 1) }, enabled = day < epochDayToday()) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Day after") }
+        }
+    }
+    if (picking) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = day * DAY_MILLIS)
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { onChange(Math.floorDiv(it, DAY_MILLIS)) }
+                    picking = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+        ) { DatePicker(state) }
+    }
+}
+
+@Composable
+private fun statusTone(status: String): Color = when {
+    status.startsWith("Registered", ignoreCase = true) || status.startsWith("Approved", ignoreCase = true) ||
+        status.contains("in force", ignoreCase = true) -> extendedColors.success
+    status.startsWith("Pending", ignoreCase = true) -> extendedColors.warning
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+/** "Pending (Not Published)" → "Pending"; the sheet shows it in full. */
+private fun shortStatus(status: String) = status.substringBefore(" (")
+
+@Composable
+private fun ApplicationRow(application: IpApplication, pictures: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (pictures) {
+            Box(
+                Modifier.size(52.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Seen while the drawing loads, and for designs registered abroad, which come without one.
+                Icon(Icons.Filled.DesignServices, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                AsyncImage(application.image, null, Modifier.size(52.dp), contentScale = ContentScale.Crop)
+            }
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(application.title ?: application.number, style = MaterialTheme.typography.titleSmall)
+            Text(
+                listOfNotNull(application.applicants.firstOrNull(), application.number.takeIf { application.title != null }).joinToString("\n"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        application.status?.let {
+            Spacer(Modifier.width(8.dp))
+            StatusBadge(shortStatus(it), statusTone(it))
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SgDesignPatentScreen(navController: NavController) {
-    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableIntStateOf(0) }
-
-    var designCount by remember { mutableIntStateOf(0) }
-    var designItems by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
-    var patentCount by remember { mutableIntStateOf(0) }
-    var patentItems by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var hasSearched by remember { mutableStateOf(false) }
-
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
-    val gson = remember { Gson() }
-    val scope = rememberCoroutineScope()
-    val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH) }
-
-    fun fetchData(date: LocalDate) {
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            hasSearched = true
-            try {
-                val dateStr = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
-                val url = if (selectedTab == 0) "$DESIGNS_URL?lodgement_date=$dateStr"
-                else "$PATENTS_URL?lodgement_date=$dateStr"
-
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url(url)
-                        .addHeader("x-api-key", API_KEY)
-                        .build()
-                    client.newCall(request).execute().use { r ->
-                        if (!r.isSuccessful) throw Exception("HTTP ${r.code}")
-                        r.body.string()
-                    }
-                }
-
-                @Suppress("UNCHECKED_CAST")
-                val json = gson.fromJson(body, Map::class.java) as Map<String, Any>
-                val count = (json["count"] as? Double)?.toInt() ?: 0
-                @Suppress("UNCHECKED_CAST")
-                val items = (json["items"] as? List<Map<String, Any>>) ?: emptyList()
-
-                if (selectedTab == 0) {
-                    designCount = count
-                    designItems = items
-                } else {
-                    patentCount = count
-                    patentItems = items
-                }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to fetch data"
-            }
-            isLoading = false
-        }
-    }
-
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = selectedDate
-                .atStartOfDay(java.time.ZoneOffset.UTC)
-                .toInstant()
-                .toEpochMilli()
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    datePickerState.selectedDateMillis?.let { millis ->
-                        val date = java.time.Instant.ofEpochMilli(millis)
-                            .atZone(java.time.ZoneOffset.UTC)
-                            .toLocalDate()
-                        selectedDate = date
-                        fetchData(date)
-                    }
-                    showDatePicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("SG IP Applications") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
+private fun ApplicationSheet(application: IpApplication, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
+            Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Tab row
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = {
-                        selectedTab = 0
-                        if (hasSearched) fetchData(selectedDate)
-                    },
-                    text = { Text("Designs") },
-                    icon = { Icon(Icons.Filled.Brush, null) }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = {
-                        selectedTab = 1
-                        if (hasSearched) fetchData(selectedDate)
-                    },
-                    text = { Text("Patents") },
-                    icon = { Icon(Icons.Filled.Science, null) }
+            Text(application.title ?: "Application ${application.number}", style = MaterialTheme.typography.titleLarge)
+            application.image?.let {
+                AsyncImage(
+                    it, "Drawing of the design",
+                    // Drawings are black on white, so the paper stays white in the dark theme.
+                    Modifier.fillMaxWidth().aspectRatio(4f / 3).clip(MaterialTheme.shapes.medium).background(Color.White),
+                    contentScale = ContentScale.Fit,
                 )
             }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Info card
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.Info, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Browse Singapore IPOS design and patent applications by lodgement date.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
+            val facts = listOfNotNull(
+                "Application" to application.number,
+                application.status?.let { "Status" to it },
+                application.applicants.joinToString("\n").ifEmpty { null }?.let { "Applicant" to it },
+                application.filed?.let { "Filed" to it },
+                application.classes?.let { "Class" to it },
+                application.approved?.let { "Approved" to it },
+                application.expires?.let { "Expires" to it },
+            )
+            Column {
+                facts.forEachIndexed { i, (label, value) ->
+                    if (i > 0) RowDivider()
+                    InfoRow(label, value)
                 }
-
-                // Date picker card
-                AppCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Lodgement Date", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(8.dp))
-                        AppSecondaryButton(
-                            onClick = { showDatePicker = true },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Filled.CalendarMonth, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(selectedDate.format(dateFormatter))
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        AppButton(
-                            onClick = { fetchData(selectedDate) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Filled.Search, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Search")
-                        }
-                    }
-                }
-
-                // Loading
-                AnimatedVisibility(visible = isLoading) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                    }
-                }
-
-                // Error
-                errorMessage?.let { error ->
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                    ) {
-                        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Warning, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
-                            Spacer(Modifier.width(8.dp))
-                            Text(error, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-
-                // Results
-                if (hasSearched && !isLoading && errorMessage == null) {
-                    val count = if (selectedTab == 0) designCount else patentCount
-                    val items = if (selectedTab == 0) designItems else patentItems
-                    val label = if (selectedTab == 0) "design" else "patent"
-
-                    // Count card
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                "$count",
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                "$label application${if (count != 1) "s" else ""} found",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-
-                    // Application cards
-                    items.forEach { item ->
-                        ApplicationCard(item)
-                    }
-
-                    if (items.isEmpty() && count == 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "No ${label}s found for this date.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
-                        }
-                    }
-                }
-
-                // Initial state
-                if (!hasSearched) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                Icons.Filled.Search,
-                                null,
-                                Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "Pick a date and search",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
-                        }
-                    }
+            }
+            application.novelty?.let {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Statement of novelty", style = MaterialTheme.typography.titleSmall)
+                    Text(it, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ApplicationCard(item: Map<String, Any>) {
-    @Suppress("UNCHECKED_CAST")
-    val summary = item["summary"] as? Map<String, Any> ?: return
-    val appNum = summary["applicationNum"] as? String ?: "N/A"
-    val filingDate = summary["filingDate"] as? String ?: "N/A"
-    val status = summary["status"] as? String ?: "Unknown"
-    val classSubClass = summary["classSubClass"] as? String
-    val approvedDate = summary["approvedDate"] as? String
-    val expiryDate = summary["expiryDate"] as? String
-    val novelty = item["statementOfNovelty"] as? String
-
-    val statusColor = when {
-        status.equals("Registered", ignoreCase = true) -> Color(0xFF2E7D32)
-        status.equals("Pending", ignoreCase = true) -> Color(0xFFF9A825)
-        status.equals("Lapsed", ignoreCase = true) -> Color(0xFFC62828)
-        else -> Color.Gray
-    }
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    appNum,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = statusColor.copy(alpha = 0.15f)
-                ) {
-                    Text(
-                        status,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(8.dp))
-
-            DetailRow("Filing Date", filingDate)
-            classSubClass?.let { DetailRow("Class", it) }
-            approvedDate?.let { if (it.isNotBlank()) DetailRow("Approved", it) }
-            expiryDate?.let { if (it.isNotBlank()) DetailRow("Expiry", it) }
-
-            novelty?.let {
-                if (it.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Statement of Novelty",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DetailRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
     }
 }

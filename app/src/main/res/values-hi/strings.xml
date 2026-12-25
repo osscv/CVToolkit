@@ -33,7 +33,7 @@
     <string name="ssl_checker_title">SSL/TLS जाँचकर्ता</string>
     <string name="ssl_checker_desc">प्रमाणपत्र विवरण और श्रृंखला</string>
     <string name="cdn_latency_title">क्लाउड &amp; CDN विलंबता</string>
-    <string name="cdn_latency_desc">14 प्रदाता, 311+ क्षेत्र</string>
+    <string name="cdn_latency_desc">14 प्रदाता, 310 क्षेत्र</string>
 
     <!-- Utility Tools -->
     <string name="ip_calc_title">IP कैलकुलेटर</string>
@@ -162,15 +162,11 @@
     <string name="system_default">सिस्टम डिफ़ॉल्ट</string>
 
     <!-- IP Lookup -->
-    <string name="lookup_my_ip">मेरा IP खोजें</string>
     <string name="lookup_custom_ip">कस्टम IP खोजें</string>
-    <string name="enter_ip_address">IP पता दर्ज करें</string>
     <string name="lookup">खोजें</string>
     <string name="loading">लोड हो रहा है…</string>
     <string name="error_occurred">एक त्रुटि हुई</string>
     <string name="back">वापस</string>
-    <string name="coming_soon">जल्द आ रहा है</string>
-    <string name="feature_in_development">यह सुविधा विकास में है</string>
 
     <!-- Text & Productivity -->
     <string name="pomodoro_timer_title">पोमोडोरो टाइमर</string>
@@ -270,4 +266,13 @@
     <string name="terms_of_use">उपयोग की शर्तें</string>
     <string name="disclaimer">अस्वीकरण</string>
     <string name="sources_licences">डेटा स्रोत और लाइसेंस</string>
+    <string name="topic_population">जनसंख्या और समाज</string>
+    <string name="topic_economy">अर्थव्यवस्था और वित्त</string>
+    <string name="topic_transport">परिवहन</string>
+    <string name="topic_health">स्वास्थ्य</string>
+    <string name="topic_environment">पर्यावरण और ऊर्जा</string>
+    <string name="topic_safety">सुरक्षा</string>
+    <string name="topic_weather">मौसम और पर्यावरण</string>
+    <string name="topic_ip">बौद्धिक संपदा</string>
+    <string name="topic_catalogues">कैटलॉग</string>
 </resources>

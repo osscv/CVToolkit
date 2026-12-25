@@ -1,325 +1,173 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import android.content.Context
+import android.text.format.DateFormat
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.navigation.NavController
+import cv.toolkit.R
+import cv.toolkit.ui.components.EmptyState
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SearchField
+import cv.toolkit.ui.theme.NumberText
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
-import java.util.*
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.abs
 
-data class TimeZoneInfo(
-    val id: String,
-    val displayName: String,
-    val city: String,
-    val country: String
+internal data class WorldCity(val zone: String, val city: String, val country: String)
+
+private val mainCities = listOf(
+    WorldCity("America/New_York", "New York", "USA"),
+    WorldCity("America/Los_Angeles", "Los Angeles", "USA"),
+    WorldCity("America/Chicago", "Chicago", "USA"),
+    WorldCity("Europe/London", "London", "United Kingdom"),
+    WorldCity("Europe/Paris", "Paris", "France"),
+    WorldCity("Europe/Berlin", "Berlin", "Germany"),
+    WorldCity("Asia/Tokyo", "Tokyo", "Japan"),
+    WorldCity("Asia/Shanghai", "Shanghai", "China"),
+    WorldCity("Asia/Hong_Kong", "Hong Kong", "China"),
+    WorldCity("Asia/Singapore", "Singapore", "Singapore"),
+    WorldCity("Asia/Kuala_Lumpur", "Kuala Lumpur", "Malaysia"),
+    WorldCity("Asia/Seoul", "Seoul", "South Korea"),
+    WorldCity("Asia/Dubai", "Dubai", "United Arab Emirates (UAE)"),
+    WorldCity("Asia/Kolkata", "Mumbai", "India"),
+    WorldCity("Asia/Jakarta", "Jakarta", "Indonesia"),
+    WorldCity("Australia/Sydney", "Sydney", "Australia"),
+    WorldCity("Pacific/Auckland", "Auckland", "New Zealand"),
+    WorldCity("Europe/Moscow", "Moscow", "Russia"),
+    WorldCity("America/Sao_Paulo", "São Paulo", "Brazil"),
+    WorldCity("Africa/Johannesburg", "Johannesburg", "South Africa"),
 )
 
-private val defaultTimeZones = listOf(
-    TimeZoneInfo("America/New_York", "Eastern Time", "New York", "USA"),
-    TimeZoneInfo("America/Los_Angeles", "Pacific Time", "Los Angeles", "USA"),
-    TimeZoneInfo("America/Chicago", "Central Time", "Chicago", "USA"),
-    TimeZoneInfo("Europe/London", "GMT/BST", "London", "UK"),
-    TimeZoneInfo("Europe/Paris", "Central European", "Paris", "France"),
-    TimeZoneInfo("Europe/Berlin", "Central European", "Berlin", "Germany"),
-    TimeZoneInfo("Asia/Tokyo", "Japan Standard", "Tokyo", "Japan"),
-    TimeZoneInfo("Asia/Shanghai", "China Standard", "Shanghai", "China"),
-    TimeZoneInfo("Asia/Hong_Kong", "Hong Kong", "Hong Kong", "China"),
-    TimeZoneInfo("Asia/Singapore", "Singapore", "Singapore", "Singapore"),
-    TimeZoneInfo("Asia/Kuala_Lumpur", "Malaysia", "Kuala Lumpur", "Malaysia"),
-    TimeZoneInfo("Asia/Seoul", "Korea Standard", "Seoul", "South Korea"),
-    TimeZoneInfo("Asia/Dubai", "Gulf Standard", "Dubai", "UAE"),
-    TimeZoneInfo("Asia/Kolkata", "India Standard", "Mumbai", "India"),
-    TimeZoneInfo("Asia/Jakarta", "Western Indonesia", "Jakarta", "Indonesia"),
-    TimeZoneInfo("Australia/Sydney", "Australian Eastern", "Sydney", "Australia"),
-    TimeZoneInfo("Pacific/Auckland", "New Zealand", "Auckland", "New Zealand"),
-    TimeZoneInfo("Europe/Moscow", "Moscow", "Moscow", "Russia"),
-    TimeZoneInfo("America/Sao_Paulo", "Brasilia", "Sao Paulo", "Brazil"),
-    TimeZoneInfo("Africa/Johannesburg", "South Africa", "Johannesburg", "South Africa")
-)
+private val zoneRegions = setOf("Africa", "America", "Antarctica", "Asia", "Atlantic", "Australia", "Europe", "Indian", "Pacific")
 
-@OptIn(ExperimentalMaterial3Api::class)
+private const val MINUTE = 60_000L
+
 @Composable
 fun WorldTimeScreen(navController: NavController) {
-    var currentTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var searchQuery by remember { mutableStateOf("") }
-    var use24Hour by remember { mutableStateOf(true) }
-
-    // Update time every second
-    LaunchedEffect(Unit) {
+    val context = LocalContext.current
+    val settings = remember { context.getSharedPreferences("world_time", Context.MODE_PRIVATE) }
+    var fullDay by remember { mutableStateOf(settings.getBoolean("24h", DateFormat.is24HourFormat(context))) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val now by produceState(System.currentTimeMillis()) {
         while (true) {
-            currentTime = System.currentTimeMillis()
-            delay(1000)
+            // Waking right after each full second keeps the display from skipping one.
+            delay(1000 - System.currentTimeMillis() % 1000)
+            value = System.currentTimeMillis()
         }
     }
+    val home = TimeZone.getDefault()
+    val cities = remember(query) { findCities(query, TimeZone.getAvailableIDs().asList()) }
+    val minute = now / MINUTE * MINUTE
 
-    val filteredTimeZones = remember(searchQuery) {
-        if (searchQuery.isBlank()) {
-            defaultTimeZones
-        } else {
-            defaultTimeZones.filter {
-                it.city.contains(searchQuery, ignoreCase = true) ||
-                it.country.contains(searchQuery, ignoreCase = true) ||
-                it.displayName.contains(searchQuery, ignoreCase = true)
+    ListPage(
+        stringResource(R.string.world_time_title),
+        { navController.popBackStack() },
+        actions = {
+            ShareResultAction(cities.isNotEmpty()) {
+                val pattern = if (fullDay) "HH:mm, EEE d MMM" else "h:mm a, EEE d MMM"
+                resultReport("World time", cities.map { it.city to clock(minute, TimeZone.getTimeZone(it.zone), pattern) }, minute)
             }
-        }
-    }
-
-    val localTimeZone = remember { TimeZone.getDefault() }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("World Time") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { use24Hour = !use24Hour }) {
-                        Icon(
-                            if (use24Hour) Icons.Filled.Schedule else Icons.Filled.AccessTime,
-                            contentDescription = "Toggle time format"
-                        )
-                    }
-                }
-            )
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Local time card
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        section("local") {
+            ResultFigure(
+                "Your time",
+                clock(now, home, if (fullDay) "HH:mm:ss" else "h:mm:ss a"),
+                note = "${clock(now, home, "EEEE, d MMMM yyyy")}\n${home.id.replace('_', ' ')}, ${utcOffset(home.getOffset(now))}",
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Filled.LocationOn,
-                            null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Your Local Time",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        formatTime(currentTime, localTimeZone, use24Hour),
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        formatDate(currentTime, localTimeZone),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "${localTimeZone.displayName} (${localTimeZone.id})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f)
-                    )
-                }
+                PillTabs(listOf(true, false), fullDay, {
+                    fullDay = it
+                    settings.edit { putBoolean("24h", it) }
+                }) { if (it) "24-hour" else "12-hour" }
             }
-
-            // Search field
-            AppTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Search city or country") },
-                placeholder = { Text("e.g., Tokyo, USA, London...") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Search, null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Filled.Clear, "Clear")
-                        }
-                    }
-                }
-            )
-
-            // Time format indicator
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "${filteredTimeZones.size} time zones",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    if (use24Hour) "24-hour format" else "12-hour format",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+        }
+        section("search") {
+            SearchField(query, { query = it }, "City, country or time zone", container = MaterialTheme.colorScheme.surface)
+        }
+        if (cities.isEmpty()) {
+            section("empty") { EmptyState(Icons.Filled.Search, "No city found", message = "Try a larger city in the same time zone.") }
+        } else {
+            cardRows("city", cities, { it.zone }, header = {
+                Text(if (query.isBlank()) "Cities" else countOf(cities.size, "place"), style = MaterialTheme.typography.titleMedium)
+            }) { city ->
+                if (city != cities.first()) RowDivider(Modifier.padding(horizontal = 16.dp))
+                CityRow(city, minute, home, fullDay)
             }
-
-            // Time zones list
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(filteredTimeZones, key = { it.id }) { tzInfo ->
-                    TimeZoneCard(
-                        tzInfo = tzInfo,
-                        currentTime = currentTime,
-                        localTimeZone = localTimeZone,
-                        use24Hour = use24Hour
-                    )
-                }
-            }
-
         }
     }
 }
 
 @Composable
-private fun TimeZoneCard(
-    tzInfo: TimeZoneInfo,
-    currentTime: Long,
-    localTimeZone: TimeZone,
-    use24Hour: Boolean
-) {
-    val timeZone = remember(tzInfo.id) { TimeZone.getTimeZone(tzInfo.id) }
-    val offsetDiff = remember(currentTime, tzInfo.id) {
-        val localOffset = localTimeZone.getOffset(currentTime)
-        val targetOffset = timeZone.getOffset(currentTime)
-        val diffHours = (targetOffset - localOffset) / (1000 * 60 * 60).toFloat()
-        when {
-            diffHours == 0f -> "Same time"
-            diffHours > 0 -> "+${formatOffset(diffHours)}"
-            else -> formatOffset(diffHours)
+private fun CityRow(city: WorldCity, minute: Long, home: TimeZone, fullDay: Boolean) {
+    val zone = remember(city.zone) { TimeZone.getTimeZone(city.zone) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    HostRow {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(city.city, style = MaterialTheme.typography.titleSmall)
+            Text(city.country, style = MaterialTheme.typography.bodySmall, color = muted)
+            Text(zoneDifference(zone.getOffset(minute) - home.getOffset(minute)), style = MaterialTheme.typography.bodySmall, color = muted)
         }
-    }
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    tzInfo.city,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    tzInfo.country,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    tzInfo.displayName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                )
-            }
-
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    formatTime(currentTime, timeZone, use24Hour),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    formatDateShort(currentTime, timeZone),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                Surface(
-                    color = when {
-                        offsetDiff == "Same time" -> MaterialTheme.colorScheme.secondaryContainer
-                        offsetDiff.startsWith("+") -> MaterialTheme.colorScheme.tertiaryContainer
-                        else -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-                    },
-                    shape = MaterialTheme.shapes.small
-                ) {
-                    Text(
-                        offsetDiff,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = when {
-                            offsetDiff == "Same time" -> MaterialTheme.colorScheme.onSecondaryContainer
-                            offsetDiff.startsWith("+") -> MaterialTheme.colorScheme.onTertiaryContainer
-                            else -> MaterialTheme.colorScheme.onErrorContainer
-                        }
-                    )
-                }
-            }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(remember(minute, zone, fullDay) { clock(minute, zone, if (fullDay) "HH:mm" else "h:mm a") }, style = NumberText.Medium)
+            Text(remember(minute, zone) { clock(minute, zone, "EEE, d MMM") }, style = MaterialTheme.typography.bodySmall, color = muted)
         }
     }
 }
 
-private fun formatTime(timeMillis: Long, timeZone: TimeZone, use24Hour: Boolean): String {
-    val pattern = if (use24Hour) "HH:mm:ss" else "hh:mm:ss a"
-    val sdf = SimpleDateFormat(pattern, Locale.getDefault())
-    sdf.timeZone = timeZone
-    return sdf.format(Date(timeMillis))
+private fun clock(time: Long, zone: TimeZone, pattern: String): String =
+    SimpleDateFormat(pattern, Locale.getDefault()).apply { timeZone = zone }.format(Date(time))
+
+/** The main cities, or with a [query] every zone Android knows that matches it. */
+internal fun findCities(query: String, zoneIds: List<String>): List<WorldCity> {
+    val words = query.trim()
+    if (words.isEmpty()) return mainCities
+    fun matches(vararg names: String) = names.any { it.contains(words, ignoreCase = true) }
+    val main = mainCities.filter { matches(it.city, it.country, it.zone.replace('_', ' ')) }
+    val known = mainCities.map { it.zone }.toSet()
+    val others = zoneIds
+        .filter { it.substringBefore('/') in zoneRegions && it !in known }
+        .map { WorldCity(it, it.substringAfterLast('/').replace('_', ' '), it.substringBeforeLast('/').replace("/", ", ").replace('_', ' ')) }
+        .filter { matches(it.city, it.country, it.zone.replace('_', ' ')) }
+        .sortedBy { it.city }
+    return main + others
 }
 
-private fun formatDate(timeMillis: Long, timeZone: TimeZone): String {
-    val sdf = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault())
-    sdf.timeZone = timeZone
-    return sdf.format(Date(timeMillis))
+/** Distance to the user's own time, from a difference in milliseconds. */
+internal fun zoneDifference(millis: Int): String {
+    val minutes = abs(millis) / 60_000
+    if (minutes == 0) return "Same time as you"
+    val hours = minutes / 60
+    val length = listOfNotNull(
+        if (hours > 0) "$hours h" else null,
+        if (minutes % 60 > 0) "${minutes % 60} min" else null,
+    ).joinToString(" ")
+    return if (millis > 0) "$length ahead" else "$length behind"
 }
 
-private fun formatDateShort(timeMillis: Long, timeZone: TimeZone): String {
-    val sdf = SimpleDateFormat("MMM d", Locale.getDefault())
-    sdf.timeZone = timeZone
-    return sdf.format(Date(timeMillis))
-}
-
-private fun formatOffset(hours: Float): String {
-    val absHours = kotlin.math.abs(hours)
-    val wholeHours = absHours.toInt()
-    val minutes = ((absHours - wholeHours) * 60).toInt()
-    val sign = if (hours < 0) "-" else ""
-    return if (minutes == 0) {
-        "${sign}${wholeHours}h"
-    } else {
-        "${sign}${wholeHours}h ${minutes}m"
-    }
+internal fun utcOffset(millis: Int): String {
+    val minutes = abs(millis) / 60_000
+    if (minutes == 0) return "UTC"
+    return "UTC" + (if (millis < 0) "−" else "+") + minutes / 60 + if (minutes % 60 > 0) String.format(Locale.US, ":%02d", minutes % 60) else ""
 }

@@ -36,9 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import cv.toolkit.R
 import cv.toolkit.ui.theme.LatencyExcellent
@@ -160,7 +163,7 @@ fun Metric(
     }
 }
 
-/** Label on the left, value on the right; the value wraps instead of being cut off. */
+/** Label on the left, value on the right; long text wraps instead of being cut off. */
 @Composable
 fun InfoRow(
     label: String,
@@ -169,22 +172,27 @@ fun InfoRow(
     mono: Boolean = false,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    Row(modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(0.42f),
-        )
-        Spacer(Modifier.width(12.dp))
-        SelectionContainer(Modifier.weight(0.58f)) {
-            Text(
-                value,
-                style = if (mono) MonoText.Body else MaterialTheme.typography.titleSmall,
-                color = valueColor,
-                textAlign = TextAlign.End,
-                modifier = Modifier.fillMaxWidth(),
-            )
+    Layout(
+        content = {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SelectionContainer {
+                Text(value, style = if (mono) MonoText.Body else MaterialTheme.typography.titleSmall, color = valueColor, textAlign = TextAlign.End)
+            }
+        },
+        modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
+    ) { (labelText, valueText), constraints ->
+        // Each side gets the room it needs. Only when both are long does the value keep 58 %.
+        val room = (constraints.maxWidth - 12.dp.roundToPx()).coerceAtLeast(0)
+        val spare = room - labelText.maxIntrinsicWidth(Constraints.Infinity)
+        val valueWidth = valueText.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(maxOf(spare, room * 58 / 100))
+        val valueBox = valueText.measure(Constraints(maxWidth = valueWidth))
+        val labelBox = labelText.measure(Constraints(maxWidth = room - valueWidth))
+        val line = maxOf(labelBox[FirstBaseline], valueBox[FirstBaseline])
+        val labelTop = line - labelBox[FirstBaseline]
+        val valueTop = line - valueBox[FirstBaseline]
+        layout(constraints.maxWidth, maxOf(labelTop + labelBox.height, valueTop + valueBox.height)) {
+            labelBox.placeRelative(0, labelTop)
+            valueBox.placeRelative(constraints.maxWidth - valueBox.width, valueTop)
         }
     }
 }

@@ -1,364 +1,208 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import androidx.navigation.NavController
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.R
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionRow
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.CopyButton
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.StatusBadge
+import cv.toolkit.ui.theme.NumberText
+import cv.toolkit.ui.theme.extendedColors
+import java.util.Locale
 
-data class LapTime(
-    val lapNumber: Int,
-    val lapTime: Long,
-    val totalTime: Long
-)
+/**
+ * All times are milliseconds. A running watch only keeps the moment it was started, so it stays
+ * right while the screen, or the whole app, is closed.
+ */
+internal data class StopwatchState(
+    val since: Long? = null,
+    val banked: Long = 0,
+    /** Where the first lap in [laps] began. */
+    val lapsFrom: Long = 0,
+    /** Total time at the end of each lap, oldest first. */
+    val laps: List<Long> = emptyList(),
+) {
+    val running get() = since != null
+    val currentLapFrom get() = laps.lastOrNull() ?: lapsFrom
 
-@OptIn(ExperimentalMaterial3Api::class)
+    fun elapsed(now: Long): Long = banked + if (since != null) (now - since).coerceAtLeast(0) else 0
+
+    fun started(now: Long) = if (running) this else copy(since = now)
+    fun paused(now: Long) = copy(since = null, banked = elapsed(now))
+    fun lapped(now: Long) = if (running) copy(laps = laps + elapsed(now)) else this
+    /** The lap that is still running keeps its start. */
+    fun lapsCleared() = copy(laps = emptyList(), lapsFrom = currentLapFrom)
+    fun lapTime(index: Int): Long = laps[index] - if (index == 0) lapsFrom else laps[index - 1]
+}
+
+/** Milliseconds since the phone was started. Changing the clock or time zone doesn't touch it. */
+internal fun steadyNow(): Long = SystemClock.elapsedRealtime()
+
+/** [steadyNow] starts over when the phone restarts, so saved times are only good for the same start. */
+internal fun bootNumber(context: Context): Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+
+private class StopwatchStore(private val context: Context) {
+    private val file = context.getSharedPreferences("stopwatch", Context.MODE_PRIVATE)
+
+    fun load(): StopwatchState {
+        val since = file.getLong("since", 0).takeIf { it > 0 && file.getInt("boot", -1) == bootNumber(context) }
+        val laps = file.getString("laps", null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+        return StopwatchState(since, file.getLong("banked", 0), file.getLong("lapsFrom", 0), laps)
+    }
+
+    fun save(state: StopwatchState) = file.edit {
+        putLong("since", state.since ?: 0)
+        putInt("boot", bootNumber(context))
+        putLong("banked", state.banked)
+        putLong("lapsFrom", state.lapsFrom)
+        putString("laps", state.laps.joinToString(","))
+    }
+}
+
 @Composable
 fun StopwatchScreen(navController: NavController) {
-    var elapsedTime by remember { mutableLongStateOf(0L) }
-    var isRunning by remember { mutableStateOf(false) }
-    var laps by remember { mutableStateOf(listOf<LapTime>()) }
-    var lastLapTime by remember { mutableLongStateOf(0L) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
+    val store = remember { StopwatchStore(context) }
+    var watch by remember { mutableStateOf(store.load()) }
 
-    // Timer effect
-    LaunchedEffect(isRunning) {
-        if (isRunning) {
-            val startTime = System.currentTimeMillis() - elapsedTime
-            while (isRunning) {
-                elapsedTime = System.currentTimeMillis() - startTime
-                delay(10)
+    fun change(next: StopwatchState) {
+        watch = next
+        store.save(next)
+    }
+
+    ListPage(
+        stringResource(R.string.stopwatch_title),
+        { navController.popBackStack() },
+        actions = {
+            ShareResultAction(watch.banked > 0 || watch.laps.isNotEmpty()) {
+                resultReport("Stopwatch", listOf("Time" to stopwatchText(watch.elapsed(steadyNow())), "" to lapsText(watch)))
             }
-        }
-    }
-
-    fun startStop() {
-        isRunning = !isRunning
-    }
-
-    fun reset() {
-        isRunning = false
-        elapsedTime = 0L
-        laps = emptyList()
-        lastLapTime = 0L
-    }
-
-    fun lap() {
-        if (isRunning) {
-            val lapTime = elapsedTime - lastLapTime
-            laps = laps + LapTime(
-                lapNumber = laps.size + 1,
-                lapTime = lapTime,
-                totalTime = elapsedTime
-            )
-            lastLapTime = elapsedTime
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Stopwatch") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                },
-                actions = {
-                    if (laps.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                val lapsText = laps.joinToString("\n") { lap ->
-                                    "Lap ${lap.lapNumber}: ${formatTime(lap.lapTime)} (Total: ${formatTime(lap.totalTime)})"
-                                }
-                                scope.launch {
-                                    clipboard.setClipEntry(
-                                        androidx.compose.ui.platform.ClipEntry(
-                                            android.content.ClipData.newPlainText("laps", lapsText)
-                                        )
-                                    )
-                                }
-                            }
-                        ) {
-                            Icon(Icons.Filled.ContentCopy, "Copy Laps")
-                        }
-                    }
-                }
-            )
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Timer display
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        formatTime(elapsedTime),
-                        style = MaterialTheme.typography.displayLarge.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 56.sp
-                        ),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-
-                    if (laps.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Current Lap: ${formatTime(elapsedTime - lastLapTime)}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-            }
-
-            // Control buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                // Reset button
-                AppSecondaryButton(
-                    onClick = { reset() },
-                    enabled = elapsedTime > 0 && !isRunning,
-                    modifier = Modifier.size(80.dp),
-                    shape = MaterialTheme.shapes.extraLarge
-                ) {
-                    Icon(Icons.Filled.Refresh, "Reset", modifier = Modifier.size(32.dp))
-                }
-
-                // Start/Stop button
-                AppButton(
-                    onClick = { startStop() },
-                    modifier = Modifier.size(100.dp),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isRunning)
-                            MaterialTheme.colorScheme.error
-                        else
-                            MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        if (isRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        if (isRunning) "Pause" else "Start",
-                        modifier = Modifier.size(48.dp)
-                    )
-                }
-
-                // Lap button
-                AppSecondaryButton(
-                    onClick = { lap() },
-                    enabled = isRunning,
-                    modifier = Modifier.size(80.dp),
-                    shape = MaterialTheme.shapes.extraLarge
-                ) {
-                    Icon(Icons.Filled.Flag, "Lap", modifier = Modifier.size(32.dp))
-                }
-            }
-
-            // Laps list
-            if (laps.isNotEmpty()) {
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Laps (${laps.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            IconButton(
-                                onClick = { laps = emptyList(); lastLapTime = 0L }
-                            ) {
-                                Icon(Icons.Filled.DeleteOutline, "Clear Laps", modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        HorizontalDivider()
-                        Spacer(Modifier.height(8.dp))
-
-                        // Find best and worst laps
-                        val bestLap = laps.minByOrNull { it.lapTime }
-                        val worstLap = laps.maxByOrNull { it.lapTime }
-
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            reverseLayout = true
-                        ) {
-                            itemsIndexed(laps) { _, lap ->
-                                LapItem(
-                                    lap = lap,
-                                    isBest = lap == bestLap && laps.size > 1,
-                                    isWorst = lap == worstLap && laps.size > 1
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Empty state
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            Icons.Filled.Timer,
-                            null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            "No laps recorded",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Press the flag button while running to record laps",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
-                    }
-                }
-            }
-
-        }
-    }
-}
-
-@Composable
-private fun LapItem(
-    lap: LapTime,
-    isBest: Boolean,
-    isWorst: Boolean
-) {
-    val backgroundColor = when {
-        isBest -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-        isWorst -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-    }
-
-    AppCard(
-        colors = CardDefaults.cardColors(containerColor = backgroundColor)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Lap ${lap.lapNumber}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                if (isBest) {
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = MaterialTheme.shapes.small
-                    ) {
-                        Text(
-                            "BEST",
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                }
-                if (isWorst) {
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                        shape = MaterialTheme.shapes.small
-                    ) {
-                        Text(
-                            "SLOWEST",
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onError
+        section("time") {
+            SectionCard {
+                RunningTime(watch)
+                ActionRow {
+                    if (watch.running) {
+                        ActionButton("Lap", { change(watch.lapped(steadyNow())) }, Modifier.weight(1f), ActionTone.SECONDARY, Icons.Filled.Flag)
+                        ActionButton("Pause", { change(watch.paused(steadyNow())) }, Modifier.weight(1f), icon = Icons.Filled.Pause)
+                    } else {
+                        if (watch.banked > 0) {
+                            ActionButton("Reset", { change(StopwatchState()) }, Modifier.weight(1f), ActionTone.SECONDARY, Icons.Filled.Refresh)
+                        }
+                        ActionButton(
+                            if (watch.banked > 0) "Resume" else "Start",
+                            { change(watch.started(steadyNow())) },
+                            Modifier.weight(1f),
+                            icon = Icons.Filled.PlayArrow,
                         )
                     }
                 }
             }
-
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    formatTime(lap.lapTime),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-                Text(
-                    formatTime(lap.totalTime),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        }
+        if (watch.laps.isNotEmpty()) {
+            val times = watch.laps.indices.map { watch.lapTime(it) }
+            val fastest = times.min()
+            val slowest = times.max()
+            // Newest first, so the lap just taken is in view.
+            cardRows("lap", times.indices.reversed().toList(), { it }, header = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Laps", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    CopyButton(lapsText(watch), description = "Copy laps")
+                    IconButton(onClick = { change(watch.lapsCleared()) }, modifier = Modifier.offset(x = 12.dp)) {
+                        Icon(Icons.Filled.DeleteOutline, "Clear laps", Modifier.size(20.dp))
+                    }
+                }
+            }) { index ->
+                if (index != times.lastIndex) RowDivider(Modifier.padding(horizontal = 16.dp))
+                HostRow {
+                    Text("Lap ${index + 1}", style = MaterialTheme.typography.titleSmall)
+                    Row(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        if (fastest != slowest) {
+                            if (times[index] == fastest) StatusBadge("Fastest", extendedColors.success, showDot = false)
+                            if (times[index] == slowest) StatusBadge("Slowest", extendedColors.warning, showDot = false)
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(stopwatchText(times[index]), style = NumberText.Small)
+                        Text(
+                            "Total ${stopwatchText(watch.laps[index])}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-private fun formatTime(millis: Long): String {
-    val totalSeconds = millis / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    val hundredths = (millis % 1000) / 10
+/** Reads the clock on every frame, and is the only part of the page that does. */
+@Composable
+private fun RunningTime(watch: StopwatchState) {
+    val now by produceState(steadyNow(), watch.since) {
+        value = steadyNow()
+        while (watch.running) withFrameMillis { value = steadyNow() }
+    }
+    val elapsed = watch.elapsed(now)
+    val text = stopwatchText(elapsed)
+    Column {
+        Text(
+            if (watch.running) "Running" else if (watch.banked > 0) "Paused" else "Ready",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(text, Modifier.padding(vertical = 4.dp), style = if (text.length <= 8) NumberText.Hero else NumberText.Large, maxLines = 1)
+        Text(
+            "Lap ${watch.laps.size + 1}: ${stopwatchText(elapsed - watch.currentLapFrom)}",
+            style = NumberText.Small,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
 
-    return String.format("%02d:%02d.%02d", minutes, seconds, hundredths)
+private fun lapsText(watch: StopwatchState): String = watch.laps.indices.joinToString("\n") {
+    "Lap ${it + 1}: ${stopwatchText(watch.lapTime(it))} (Total: ${stopwatchText(watch.laps[it])})"
+}
+
+/** "02:05.37", and from one hour on "1:02:05.37". */
+internal fun stopwatchText(millis: Long): String {
+    val time = millis.coerceAtLeast(0)
+    val hours = time / 3_600_000
+    val rest = String.format(Locale.US, "%02d:%02d.%02d", time / 60_000 % 60, time / 1000 % 60, time / 10 % 100)
+    return if (hours > 0) "$hours:$rest" else rest
 }

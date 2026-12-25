@@ -1,406 +1,129 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import kotlin.math.pow
+import cv.toolkit.R
+import cv.toolkit.network.Subnet
+import cv.toolkit.network.ipv4ToBinary
+import cv.toolkit.network.ipv4ToLong
+import cv.toolkit.network.longToIpv4
+import cv.toolkit.network.maskToPrefix
+import cv.toolkit.ui.components.AppSlider
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.SectionCard
+import java.util.Locale
+import kotlin.math.roundToInt
 
-data class SubnetResult(
-    val ipAddress: String,
-    val cidr: Int,
-    val subnetMask: String,
-    val wildcardMask: String,
-    val networkAddress: String,
-    val broadcastAddress: String,
-    val firstUsableHost: String,
-    val lastUsableHost: String,
-    val totalHosts: Long,
-    val usableHosts: Long,
-    val ipClass: String,
-    val ipType: String,
-    val binarySubnetMask: String,
-    val binaryNetworkAddress: String
-)
+private val commonPrefixes = listOf(8, 16) + (24..32)
 
-// Common CIDR presets
-val cidrPresets = listOf(
-    8 to "Class A (/8)",
-    16 to "Class B (/16)",
-    24 to "Class C (/24)",
-    25 to "/25 - 128 hosts",
-    26 to "/26 - 64 hosts",
-    27 to "/27 - 32 hosts",
-    28 to "/28 - 16 hosts",
-    29 to "/29 - 8 hosts",
-    30 to "/30 - 4 hosts",
-    31 to "/31 - P2P Link",
-    32 to "/32 - Single Host"
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubnetCalculatorScreen(navController: NavController) {
-    var ipAddress by remember { mutableStateOf("192.168.1.0") }
-    var cidr by remember { mutableStateOf("24") }
-    var result by remember { mutableStateOf<SubnetResult?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var address by rememberSaveable { mutableStateOf("192.168.1.10") }
+    var prefix by rememberSaveable { mutableIntStateOf(24) }
+    val subnet = ipv4ToLong(address)?.let { Subnet(it, prefix) }
 
-    fun calculateSubnet() {
-        errorMessage = null
-        result = null
-
-        val cidrValue = cidr.toIntOrNull()
-        if (cidrValue == null || cidrValue < 0 || cidrValue > 32) {
-            errorMessage = "CIDR must be between 0 and 32"
-            return
+    ToolPage(
+        title = stringResource(R.string.subnet_calc_title),
+        onBack = { navController.popBackStack() },
+        actions = { ShareResultAction(enabled = subnet != null) { subnet?.let(::report).orEmpty() } },
+    ) {
+        SectionCard {
+            AppTextField(
+                value = address,
+                onValueChange = { text ->
+                    // A pasted "10.0.0.1/8" or "10.0.0.1/255.0.0.0" sets both.
+                    val parts = text.trim().split('/')
+                    address = parts.first().replace(',', '.').filter { it in '0'..'9' || it == '.' }.take(15)
+                    val typed = parts.getOrNull(1).orEmpty()
+                    (typed.toIntOrNull()?.takeIf { it in 0..32 } ?: maskToPrefix(typed))?.let { prefix = it }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("IPv4 address") },
+                placeholder = { Text("192.168.1.10") },
+                trailingIcon = if (address.isEmpty()) null else {
+                    { IconButton(onClick = { address = "" }) { Icon(Icons.Filled.Close, "Clear", Modifier.size(20.dp)) } }
+                },
+                supportingText = if (subnet != null || address.isEmpty()) null else {
+                    { Text("Enter four numbers from 0 to 255, separated by dots") }
+                },
+                isError = subnet == null && address.isNotEmpty(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            )
+            AppSlider(
+                label = "Prefix length",
+                value = prefix.toFloat(),
+                onValueChange = { prefix = it.roundToInt() },
+                valueText = "/$prefix",
+                valueRange = 0f..32f,
+                steps = 31,
+            )
+            ChipSelector(commonPrefixes, prefix, { prefix = it }) { "/$it" }
         }
-
-        val ipParts = ipAddress.trim().split(".")
-        if (ipParts.size != 4) {
-            errorMessage = "Invalid IP address format"
-            return
+        if (subnet != null) {
+            HeroStat(label = "Usable hosts", value = grouped(subnet.usableHosts), period = subnet.cidr)
+            InfoRowsCard("Range", rangeRows(subnet), mono = true)
+            InfoRowsCard("Address", addressRows(subnet))
+            InfoRowsCard("In binary", binaryRows(subnet), mono = true)
         }
-
-        val octets = try {
-            ipParts.map { it.toInt() }
-        } catch (_: Exception) {
-            errorMessage = "Invalid IP address"
-            return
-        }
-
-        if (octets.any { it < 0 || it > 255 }) {
-            errorMessage = "Each octet must be between 0 and 255"
-            return
-        }
-
-        // Calculate subnet mask
-        val maskBits = 0xFFFFFFFF.toUInt() shl (32 - cidrValue)
-        val subnetMask = listOf(
-            ((maskBits shr 24) and 0xFFu).toInt(),
-            ((maskBits shr 16) and 0xFFu).toInt(),
-            ((maskBits shr 8) and 0xFFu).toInt(),
-            (maskBits and 0xFFu).toInt()
-        ).joinToString(".")
-
-        // Calculate wildcard mask
-        val wildcardBits = maskBits.inv()
-        val wildcardMask = listOf(
-            ((wildcardBits shr 24) and 0xFFu).toInt(),
-            ((wildcardBits shr 16) and 0xFFu).toInt(),
-            ((wildcardBits shr 8) and 0xFFu).toInt(),
-            (wildcardBits and 0xFFu).toInt()
-        ).joinToString(".")
-
-        // Convert IP to 32-bit integer
-        val ipInt = (octets[0].toUInt() shl 24) or
-                (octets[1].toUInt() shl 16) or
-                (octets[2].toUInt() shl 8) or
-                octets[3].toUInt()
-
-        // Calculate network address
-        val networkInt = ipInt and maskBits
-        val networkAddress = listOf(
-            ((networkInt shr 24) and 0xFFu).toInt(),
-            ((networkInt shr 16) and 0xFFu).toInt(),
-            ((networkInt shr 8) and 0xFFu).toInt(),
-            (networkInt and 0xFFu).toInt()
-        ).joinToString(".")
-
-        // Calculate broadcast address
-        val broadcastInt = networkInt or wildcardBits
-        val broadcastAddress = listOf(
-            ((broadcastInt shr 24) and 0xFFu).toInt(),
-            ((broadcastInt shr 16) and 0xFFu).toInt(),
-            ((broadcastInt shr 8) and 0xFFu).toInt(),
-            (broadcastInt and 0xFFu).toInt()
-        ).joinToString(".")
-
-        // Calculate first and last usable hosts
-        val totalHosts = 2.0.pow(32 - cidrValue).toLong()
-        val usableHosts = if (cidrValue >= 31) {
-            if (cidrValue == 31) 2L else 1L
-        } else {
-            totalHosts - 2
-        }
-
-        val firstUsableInt = if (cidrValue >= 31) networkInt else networkInt + 1u
-        val firstUsableHost = listOf(
-            ((firstUsableInt shr 24) and 0xFFu).toInt(),
-            ((firstUsableInt shr 16) and 0xFFu).toInt(),
-            ((firstUsableInt shr 8) and 0xFFu).toInt(),
-            (firstUsableInt and 0xFFu).toInt()
-        ).joinToString(".")
-
-        val lastUsableInt = if (cidrValue >= 31) broadcastInt else broadcastInt - 1u
-        val lastUsableHost = listOf(
-            ((lastUsableInt shr 24) and 0xFFu).toInt(),
-            ((lastUsableInt shr 16) and 0xFFu).toInt(),
-            ((lastUsableInt shr 8) and 0xFFu).toInt(),
-            (lastUsableInt and 0xFFu).toInt()
-        ).joinToString(".")
-
-        // Determine IP class
-        val ipClass = when {
-            octets[0] in 1..126 -> "Class A"
-            octets[0] in 128..191 -> "Class B"
-            octets[0] in 192..223 -> "Class C"
-            octets[0] in 224..239 -> "Class D (Multicast)"
-            octets[0] in 240..255 -> "Class E (Reserved)"
-            else -> "Unknown"
-        }
-
-        // Determine IP type (Private/Public)
-        val ipType = when {
-            octets[0] == 10 -> "Private (10.0.0.0/8)"
-            octets[0] == 172 && octets[1] in 16..31 -> "Private (172.16.0.0/12)"
-            octets[0] == 192 && octets[1] == 168 -> "Private (192.168.0.0/16)"
-            octets[0] == 127 -> "Loopback"
-            octets[0] == 169 && octets[1] == 254 -> "Link-Local (APIPA)"
-            octets[0] in 224..239 -> "Multicast"
-            octets[0] >= 240 -> "Reserved"
-            else -> "Public"
-        }
-
-        // Binary representations
-        val binarySubnetMask = listOf(
-            ((maskBits shr 24) and 0xFFu).toInt(),
-            ((maskBits shr 16) and 0xFFu).toInt(),
-            ((maskBits shr 8) and 0xFFu).toInt(),
-            (maskBits and 0xFFu).toInt()
-        ).joinToString(".") { it.toString(2).padStart(8, '0') }
-
-        val binaryNetworkAddress = listOf(
-            ((networkInt shr 24) and 0xFFu).toInt(),
-            ((networkInt shr 16) and 0xFFu).toInt(),
-            ((networkInt shr 8) and 0xFFu).toInt(),
-            (networkInt and 0xFFu).toInt()
-        ).joinToString(".") { it.toString(2).padStart(8, '0') }
-
-        result = SubnetResult(
-            ipAddress = ipAddress.trim(),
-            cidr = cidrValue,
-            subnetMask = subnetMask,
-            wildcardMask = wildcardMask,
-            networkAddress = networkAddress,
-            broadcastAddress = broadcastAddress,
-            firstUsableHost = firstUsableHost,
-            lastUsableHost = lastUsableHost,
-            totalHosts = totalHosts,
-            usableHosts = usableHosts,
-            ipClass = ipClass,
-            ipType = ipType,
-            binarySubnetMask = binarySubnetMask,
-            binaryNetworkAddress = binaryNetworkAddress
+        DataTable(
+            title = "Common sizes",
+            columns = listOf("Prefix", "Addresses", "Usable"),
+            rows = (24..30).map { size ->
+                val example = Subnet(0, size)
+                DataRow("/$size", listOf(grouped(example.totalAddresses), grouped(example.usableHosts)), longToIpv4(example.mask))
+            },
         )
     }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Subnet Calculator") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // IP Address input
-            AppTextField(
-                value = ipAddress,
-                onValueChange = { ipAddress = it },
-                label = { Text("IP Address") },
-                placeholder = { Text("192.168.1.0") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Language, null) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-
-            // CIDR input
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppTextField(
-                    value = cidr,
-                    onValueChange = { if (it.isEmpty() || it.all { c -> c.isDigit() }) cidr = it },
-                    label = { Text("CIDR") },
-                    modifier = Modifier.width(100.dp),
-                    singleLine = true,
-                    leadingIcon = { Text("/", fontWeight = FontWeight.Bold) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                Text("or select:", style = MaterialTheme.typography.bodySmall)
-            }
-
-            // CIDR presets
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(cidrPresets) { (value, label) ->
-                    AppFilterChip(
-                        selected = cidr == value.toString(),
-                        onClick = { cidr = value.toString() },
-                        label = { Text("/$value") }
-                    )
-                }
-            }
-
-            // Calculate button
-            AppButton(
-                onClick = { calculateSubnet() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Calculate, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Calculate")
-            }
-
-            // Error message
-            errorMessage?.let {
-                Text(it, color = MaterialTheme.colorScheme.error)
-            }
-
-            // Results
-            result?.let { r ->
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    item {
-                        Text("Results", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-
-                    // Network Info Card
-                    item {
-                        ResultCard(title = "Network Information") {
-                            ResultRow("IP Address", "${r.ipAddress}/${r.cidr}")
-                            ResultRow("Network Address", r.networkAddress)
-                            ResultRow("Broadcast Address", r.broadcastAddress)
-                            ResultRow("Subnet Mask", r.subnetMask)
-                            ResultRow("Wildcard Mask", r.wildcardMask)
-                        }
-                    }
-
-                    // Host Range Card
-                    item {
-                        ResultCard(title = "Host Range") {
-                            ResultRow("First Usable Host", r.firstUsableHost)
-                            ResultRow("Last Usable Host", r.lastUsableHost)
-                            ResultRow("Total Addresses", formatNumber(r.totalHosts))
-                            ResultRow("Usable Hosts", formatNumber(r.usableHosts))
-                        }
-                    }
-
-                    // IP Classification Card
-                    item {
-                        ResultCard(title = "IP Classification") {
-                            ResultRow("IP Class", r.ipClass)
-                            ResultRow("IP Type", r.ipType)
-                        }
-                    }
-
-                    // Binary Representation Card
-                    item {
-                        ResultCard(title = "Binary Representation") {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Subnet Mask:", style = MaterialTheme.typography.labelMedium)
-                                Text(
-                                    r.binarySubnetMask,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text("Network Address:", style = MaterialTheme.typography.labelMedium)
-                                Text(
-                                    r.binaryNetworkAddress,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
-                    }
-
-                    // CIDR Quick Reference
-                    item {
-                        ResultCard(title = "CIDR Quick Reference") {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("/24 = 256 addresses (254 usable)", style = MaterialTheme.typography.bodySmall)
-                                Text("/25 = 128 addresses (126 usable)", style = MaterialTheme.typography.bodySmall)
-                                Text("/26 = 64 addresses (62 usable)", style = MaterialTheme.typography.bodySmall)
-                                Text("/27 = 32 addresses (30 usable)", style = MaterialTheme.typography.bodySmall)
-                                Text("/28 = 16 addresses (14 usable)", style = MaterialTheme.typography.bodySmall)
-                                Text("/29 = 8 addresses (6 usable)", style = MaterialTheme.typography.bodySmall)
-                                Text("/30 = 4 addresses (2 usable)", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
-            }
-
-        }
-    }
 }
 
-@Composable
-private fun ResultCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-            content()
-        }
-    }
-}
+private fun grouped(count: Long): String = String.format(Locale.US, "%,d", count)
 
-@Composable
-private fun ResultRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace)
-    }
-}
+private fun rangeRows(subnet: Subnet): List<Pair<String, String>> = listOf(
+    "Network" to longToIpv4(subnet.network),
+    "First host" to longToIpv4(subnet.firstHost),
+    "Last host" to longToIpv4(subnet.lastHost),
+    "Broadcast" to longToIpv4(subnet.broadcast),
+    "Subnet mask" to longToIpv4(subnet.mask),
+    "Wildcard mask" to longToIpv4(subnet.wildcard),
+)
 
-private fun formatNumber(number: Long): String {
-    return when {
-        number >= 1_000_000_000 -> String.format("%.2fB", number / 1_000_000_000.0)
-        number >= 1_000_000 -> String.format("%.2fM", number / 1_000_000.0)
-        number >= 1_000 -> String.format("%.2fK", number / 1_000.0)
-        else -> number.toString()
-    }
-}
+private fun addressRows(subnet: Subnet): List<Pair<String, String>> = listOf(
+    "Use" to subnet.scope,
+    "Class" to subnet.addressClass,
+    "All addresses" to grouped(subnet.totalAddresses),
+)
+
+private fun binaryRows(subnet: Subnet): List<Pair<String, String>> = listOf(
+    "Address" to ipv4ToBinary(subnet.address),
+    "Subnet mask" to ipv4ToBinary(subnet.mask),
+    "Network" to ipv4ToBinary(subnet.network),
+)
+
+private fun report(subnet: Subnet): String = resultReport(
+    heading = "Subnet of ${longToIpv4(subnet.address)}/${subnet.prefix}",
+    rows = rangeRows(subnet) + ("Usable hosts" to grouped(subnet.usableHosts)) + addressRows(subnet) +
+        binaryRows(subnet).map { (label, value) -> "$label in binary" to value },
+)

@@ -1,46 +1,46 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Construction
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.OutputCard
+import cv.toolkit.ui.components.SectionCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TextCaseConverterScreen(navController: NavController) {
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Case Converter") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Filled.Construction, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-                    Spacer(Modifier.height(16.dp))
-                    Text(stringResource(R.string.coming_soon), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.feature_in_development), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var text by rememberTextInput()
+    var case by rememberSaveable { mutableStateOf(TextCase.TITLE) }
+    val result by produceState("", text, case) {
+        // Short texts follow every key; long ones wait for a pause in typing.
+        if (text.length > 5000) delay(200)
+        value = withContext(Dispatchers.Default) { convertCase(text, case) }
+    }
+
+    ToolPage(stringResource(R.string.text_case_converter_title), { navController.popBackStack() }) {
+        SectionCard {
+            PasteField(text, { text = it }, "Text", "Type or paste text here", maxLines = 8)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextCase.entries.forEach { option ->
+                    AppFilterChip(selected = option == case, onClick = { case = option }, label = { Text(option.label) })
                 }
             }
         }
+        if (text.isNotBlank()) OutputCard(result, title = case.label, mono = false)
     }
 }

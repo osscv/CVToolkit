@@ -1,392 +1,254 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.Thunderstorm
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.navigation.NavController
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import cv.toolkit.R
+import cv.toolkit.data.AreaForecasts
+import cv.toolkit.data.DayForecast
+import cv.toolkit.data.OutlookDay
+import cv.toolkit.data.PeriodForecast
+import cv.toolkit.data.SgRegion
+import cv.toolkit.data.Sky
+import cv.toolkit.data.ValueRange
+import cv.toolkit.data.dateAndTime
+import cv.toolkit.data.dayLabel
+import cv.toolkit.data.loadParts
+import cv.toolkit.data.readAreas
+import cv.toolkit.data.readDayForecast
+import cv.toolkit.data.readOutlook
+import cv.toolkit.data.readPeriods
+import cv.toolkit.data.sentenceCase
+import cv.toolkit.data.singaporeLive
+import cv.toolkit.data.skyOf
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.EmptyState
+import cv.toolkit.ui.components.InfoRow
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectField
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.formatNumber
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.NumberText
+import cv.toolkit.ui.theme.extendedColors
 
 private const val API_KEY = "v2:3628e11212324251b93eccb69f46844aa70b7877ab736bf17f2f75deb7c19c0b:bmc3TaMdW9V-4pdcz5quf7qP-4VCHR2B"
-private const val BASE_URL = "https://api-open.data.gov.sg/v2/real-time/api"
 
-private val client = OkHttpClient.Builder()
-    .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(15, TimeUnit.SECONDS)
-    .writeTimeout(15, TimeUnit.SECONDS)
-    .build()
+private class SgWeather(val day: DayForecast?, val periods: List<PeriodForecast>, val outlook: List<OutlookDay>, val areas: AreaForecasts?)
 
-private val gson = Gson()
-
-private fun fetchJson(endpoint: String): Map<String, Any?> {
-    val request = Request.Builder()
-        .url("$BASE_URL/$endpoint")
-        .addHeader("x-api-key", API_KEY)
-        .build()
-    val response = client.newCall(request).execute()
-    val body = response.body.string()
-    val type = object : TypeToken<Map<String, Any?>>() {}.type
-    return gson.fromJson(body, type)
+private fun rangeText(range: ValueRange?): String {
+    if (range == null) return "–"
+    val low = formatNumber(range.low, 0)
+    val high = formatNumber(range.high, 0)
+    return if (low == high) low else "$low–$high"
 }
 
-@Suppress("UNCHECKED_CAST")
-private fun Map<String, Any?>.nested(vararg keys: String): Any? {
-    var current: Any? = this
-    for (key in keys) {
-        current = (current as? Map<String, Any?>)?.get(key) ?: return null
-    }
-    return current
-}
+private fun windText(range: ValueRange?, direction: String?): String? =
+    range?.let { listOfNotNull("${rangeText(it)} km/h", direction).joinToString(" ") }
 
-private fun Any?.asString(): String = this?.toString() ?: "N/A"
-private fun Any?.asInt(): Int = (this as? Number)?.toInt() ?: 0
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SgWeatherScreen(navController: NavController) {
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var twentyFourHr by remember { mutableStateOf<Map<String, Any?>?>(null) }
-    var fourDay by remember { mutableStateOf<Map<String, Any?>?>(null) }
-    var twoHr by remember { mutableStateOf<Map<String, Any?>?>(null) }
-
-    val scope = rememberCoroutineScope()
-
-    fun loadData() {
-        isLoading = true
-        errorMessage = null
-        scope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    val d1 = async { fetchJson("twenty-four-hr-forecast") }
-                    val d2 = async { fetchJson("four-day-outlook") }
-                    val d3 = async { fetchJson("two-hr-forecast") }
-                    Triple(d1.await(), d2.await(), d3.await())
-                }
-                twentyFourHr = result.first
-                fourDay = result.second
-                twoHr = result.third
-                isLoading = false
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Unknown error"
-                isLoading = false
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) { loadData() }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("SG Weather") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            when {
-                isLoading -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                }
-                errorMessage != null -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(errorMessage ?: "", textAlign = TextAlign.Center)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        AppButton(onClick = { loadData() }) { Text("Retry") }
-                    }
-                }
-                else -> {
-                    WeatherContent(twentyFourHr, twoHr, fourDay)
-                }
-            }
-        }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-@Composable
-private fun WeatherContent(
-    twentyFourHr: Map<String, Any?>?,
-    twoHr: Map<String, Any?>?,
-    fourDay: Map<String, Any?>?
-) {
-    val record = (twentyFourHr?.nested("data", "records") as? List<Map<String, Any?>>)?.firstOrNull()
-    val general = record?.get("general") as? Map<String, Any?>
-    val periods = record?.get("periods") as? List<Map<String, Any?>>
-
-    val twoHrRecords = (twoHr?.nested("data", "records") as? List<Map<String, Any?>>)?.firstOrNull()
-    val areaForecasts = twoHrRecords?.get("forecasts") as? List<Map<String, Any?>>
-
-    val fourDayRecords = (fourDay?.nested("data", "records") as? List<Map<String, Any?>>)?.firstOrNull()
-    val fourDayForecasts = fourDayRecords?.get("forecasts") as? List<Map<String, Any?>>
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // 1. Current overview card
-        item {
-            CurrentOverviewCard(general)
-        }
-
-        // 2. Two-hour forecast by area
-        item {
-            TwoHourForecastSection(areaForecasts)
-        }
-
-        // 3. Today's periods
-        if (!periods.isNullOrEmpty()) {
-            item {
-                Text(
-                    "Today's Forecast by Period",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            items(periods) { period ->
-                PeriodCard(period)
-            }
-        }
-
-        // 4. Four-day outlook
-        if (!fourDayForecasts.isNullOrEmpty()) {
-            item {
-                Text(
-                    "4-Day Outlook",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            items(fourDayForecasts) { forecast ->
-                FourDayCard(forecast)
-            }
-        }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-@Composable
-private fun CurrentOverviewCard(general: Map<String, Any?>?) {
-    AppCard(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                "Current Overview",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            val tempLow = general?.nested("temperature", "low").asInt()
-            val tempHigh = general?.nested("temperature", "high").asInt()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Thermostat, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Temperature: ${tempLow}\u00B0C - ${tempHigh}\u00B0C", style = MaterialTheme.typography.bodyLarge)
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val humLow = general?.nested("relativeHumidity", "low").asInt()
-            val humHigh = general?.nested("relativeHumidity", "high").asInt()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.WaterDrop, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Humidity: ${humLow}% - ${humHigh}%", style = MaterialTheme.typography.bodyLarge)
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val forecast = general?.nested("forecast", "text").asString()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Cloud, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Forecast: $forecast", style = MaterialTheme.typography.bodyLarge)
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val windLow = general?.nested("wind", "speed", "low").asInt()
-            val windHigh = general?.nested("wind", "speed", "high").asInt()
-            val windDir = general?.nested("wind", "direction").asString()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Air, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Wind: ${windLow}-${windHigh} km/h ($windDir)", style = MaterialTheme.typography.bodyLarge)
-            }
-        }
-    }
-}
-
-@Suppress("UNCHECKED_CAST")
-@Composable
-private fun TwoHourForecastSection(areaForecasts: List<Map<String, Any?>>?) {
-    Column {
-        Text(
-            "2-Hour Forecast by Area",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
+    val title = stringResource(R.string.sg_weather_title)
+    val loader = rememberLoader { refresh ->
+        val (day, outlook, areas) = loadParts(
+            { singaporeLive("twenty-four-hr-forecast", API_KEY, refresh) },
+            { singaporeLive("four-day-outlook", API_KEY, refresh) },
+            { singaporeLive("two-hr-forecast", API_KEY, refresh) },
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        if (areaForecasts.isNullOrEmpty()) {
-            Text("No area forecast data available.", style = MaterialTheme.typography.bodyMedium)
-        } else {
-            @Composable
-            fun weatherChipColor(forecast: String): Color {
-                return when {
-                    "thundery" in forecast.lowercase() -> Color(0xFFFF8F00)
-                    "showers" in forecast.lowercase() || "rain" in forecast.lowercase() -> Color(0xFF42A5F5)
-                    "cloudy" in forecast.lowercase() -> Color(0xFF90A4AE)
-                    "fair" in forecast.lowercase() || "sunny" in forecast.lowercase() -> Color(0xFFFDD835)
-                    "hazy" in forecast.lowercase() -> Color(0xFFBCAAA4)
-                    else -> Color(0xFF78909C)
-                }
+        SgWeather(day?.let(::readDayForecast), day?.let(::readPeriods).orEmpty(), outlook?.let(::readOutlook).orEmpty(), areas?.let(::readAreas))
+    }
+    DataPage(
+        title = title,
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Meteorological Service Singapore, via data.gov.sg",
+        actions = { loader.data?.let { weather -> ShareReport(title, dateAndTime(weather.day?.time)) { weather.report() } } },
+    ) { weather ->
+        val areas = weather.areas?.takeIf { it.areas.isNotEmpty() }
+        if (weather.day == null && weather.outlook.isEmpty() && areas == null) {
+            item(key = "empty") { EmptyState(Icons.Filled.CloudOff, "No forecast right now", message = "Try again in a few minutes.") }
+            return@DataPage
+        }
+        weather.day?.let { day ->
+            item(key = "day") { DayCard(day) }
+            item(key = "figures") {
+                StatGrid(
+                    listOf(
+                        Stat("Humidity", if (day.humidity == null) "–" else "${rangeText(day.humidity)}%"),
+                        Stat("Wind", day.wind?.let { "${rangeText(it)} km/h" } ?: "–", note = day.windDirection?.let { "From $it" }),
+                    ),
+                )
             }
-
-            val columns = 2
-            val rows = areaForecasts.chunked(columns)
-            for (row in rows) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (item in row) {
-                        val area = item["area"].asString()
-                        val forecast = item["forecast"].asString()
-                        AppCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = 4.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                Text(
-                                    area,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                SuggestionChip(
-                                    onClick = {},
-                                    label = {
-                                        Text(
-                                            forecast,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1
-                                        )
-                                    },
-                                    colors = SuggestionChipDefaults.suggestionChipColors(
-                                        containerColor = weatherChipColor(forecast).copy(alpha = 0.25f)
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    if (row.size < columns) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
+        }
+        if (areas != null) item(key = "area") { MyArea(areas) }
+        if (weather.periods.isNotEmpty()) item(key = "periods") { PeriodCard(weather.periods) }
+        if (weather.outlook.isNotEmpty()) item(key = "outlook") { OutlookCard(weather.outlook) }
+        if (areas != null) {
+            item(key = "areas") {
+                LongList(
+                    title = listOfNotNull("All towns", areas.period).joinToString(", "),
+                    items = areas.areas,
+                    hint = "Search towns",
+                    matches = { (area, forecast), words -> area.contains(words, ignoreCase = true) || forecast.contains(words, ignoreCase = true) },
+                ) { (area, forecast) -> InfoRow(area, sentenceCase(forecast), Modifier.padding(vertical = 6.dp)) }
             }
         }
     }
 }
 
-@Suppress("UNCHECKED_CAST")
-@Composable
-private fun PeriodCard(period: Map<String, Any?>) {
-    val timePeriod = (period["timePeriod"] as? Map<String, Any?>)?.get("text").asString()
-    val regions = period["regions"] as? Map<String, Any?> ?: emptyMap()
+private fun SgWeather.report(): List<String> = buildList {
+    day?.let { add("Next 24 hours: ${sentenceCase(it.summary)}, ${rangeText(it.temperature)} °C") }
+    outlook.forEach { add("${it.day}: ${it.summary}, ${rangeText(it.temperature)} °C") }
+}
 
-    AppCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                timePeriod,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            for ((region, data) in regions) {
-                val forecast = (data as? Map<String, Any?>)?.get("text").asString()
-                Row(modifier = Modifier.padding(vertical = 2.dp)) {
-                    Text(
-                        "${region.replaceFirstChar { it.uppercase() }}:",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.width(72.dp)
-                    )
-                    Text(forecast, style = MaterialTheme.typography.bodyMedium)
+private val Sky.icon: ImageVector
+    get() = when (this) {
+        Sky.THUNDER -> Icons.Filled.Thunderstorm
+        Sky.RAIN -> Icons.Filled.WaterDrop
+        Sky.CLOUD -> Icons.Filled.Cloud
+        Sky.HAZE -> Icons.Filled.BlurOn
+        Sky.WIND -> Icons.Filled.Air
+        Sky.SUN -> Icons.Filled.WbSunny
+        Sky.NIGHT -> Icons.Filled.NightsStay
+    }
+
+@Composable
+private fun SkyIcon(forecast: String, size: Dp) {
+    val sky = skyOf(forecast)
+    val tint = when (sky) {
+        Sky.SUN -> extendedColors.chart[1]
+        Sky.RAIN -> extendedColors.info
+        Sky.THUNDER -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Icon(sky.icon, null, Modifier.size(size), tint = tint)
+}
+
+@Composable
+private fun DayCard(day: DayForecast) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Next 24 hours", style = MaterialTheme.typography.titleSmall, color = muted)
+                Row {
+                    Text(rangeText(day.temperature), Modifier.alignByBaseline(), style = NumberText.Hero, maxLines = 1)
+                    Text("°C", Modifier.alignByBaseline().padding(start = 4.dp), style = MaterialTheme.typography.titleSmall, color = muted)
                 }
+                Text(sentenceCase(day.summary), style = MaterialTheme.typography.titleSmall)
+            }
+            Spacer(Modifier.width(12.dp))
+            SkyIcon(day.summary, 56.dp)
+        }
+    }
+}
+
+/** The next two hours in the town the user cares about, remembered for next time. */
+@Composable
+private fun MyArea(areas: AreaForecasts) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("sg_weather", Context.MODE_PRIVATE) }
+    var chosen by rememberSaveable { mutableStateOf(prefs.getString("area", null)) }
+    val area = areas.areas.find { it.first == chosen } ?: areas.areas.first()
+    SectionCard(title = "Next 2 hours") {
+        SelectField(
+            label = "Town",
+            options = areas.areas,
+            selected = area,
+            onSelect = {
+                chosen = it.first
+                prefs.edit { putString("area", it.first) }
+            },
+            optionLabel = { it.first },
+        )
+        ForecastRow(sentenceCase(area.second), areas.period, area.second)
+    }
+}
+
+@Composable
+private fun ForecastRow(title: String, detail: String?, forecast: String, value: String? = null) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        SkyIcon(forecast, 24.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (value != null) {
+            Spacer(Modifier.width(12.dp))
+            Text(value, style = NumberText.Small, maxLines = 1)
+        }
+    }
+}
+
+/** "Cloudy" when it is the same everywhere, otherwise each kind of weather with its regions. */
+private fun byWeather(regions: Map<SgRegion, String>): List<Pair<String, List<SgRegion>>> =
+    regions.entries.groupBy({ it.value }, { it.key }).toList().sortedByDescending { it.second.size }
+
+@Composable
+private fun PeriodCard(periods: List<PeriodForecast>) {
+    SectionCard(title = "By part of the day") {
+        Column {
+            periods.forEachIndexed { i, period ->
+                if (i > 0) RowDivider(Modifier.padding(start = 38.dp))
+                val kinds = byWeather(period.regions)
+                val text = kinds.joinToString("\n") { (forecast, regions) ->
+                    if (kinds.size == 1) sentenceCase(forecast) else "${sentenceCase(forecast)}: ${regions.joinToString { it.label.lowercase() }}"
+                }
+                ForecastRow(period.period, text, kinds.first().first)
             }
         }
     }
 }
 
-@Suppress("UNCHECKED_CAST")
 @Composable
-private fun FourDayCard(forecast: Map<String, Any?>) {
-    val day = forecast["day"].asString()
-    val text = forecast.nested("forecast", "text").asString()
-    val tempLow = forecast.nested("temperature", "low").asInt()
-    val tempHigh = forecast.nested("temperature", "high").asInt()
-    val windLow = forecast.nested("wind", "speed", "low").asInt()
-    val windHigh = forecast.nested("wind", "speed", "high").asInt()
-    val windDir = forecast.nested("wind", "direction").asString()
-
-    AppCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(day, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(text, style = MaterialTheme.typography.bodyLarge)
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Thermostat, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("${tempLow}\u00B0C - ${tempHigh}\u00B0C", style = MaterialTheme.typography.bodyMedium)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Air, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("${windLow}-${windHigh} km/h $windDir", style = MaterialTheme.typography.bodyMedium)
-                }
+private fun OutlookCard(days: List<OutlookDay>) {
+    SectionCard(title = "Coming days") {
+        Column {
+            days.forEachIndexed { i, day ->
+                if (i > 0) RowDivider(Modifier.padding(start = 38.dp))
+                ForecastRow(
+                    // The year is left out: these are the next few days.
+                    title = listOfNotNull(day.day, day.date?.let { dayLabel(it).substringBeforeLast(' ') }).joinToString(", "),
+                    detail = listOfNotNull(day.summary, windText(day.wind, day.windDirection)?.let { "Wind $it" }).joinToString("\n"),
+                    forecast = day.summary,
+                    value = "${rangeText(day.temperature)} °C",
+                )
             }
         }
     }

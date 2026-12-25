@@ -1,246 +1,176 @@
 package cv.toolkit.screens
 
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
-import android.os.Build
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
+import cv.toolkit.device.BatteryReading
+import cv.toolkit.device.BatteryState
+import cv.toolkit.device.FactGroup
+import cv.toolkit.device.decimalText
+import cv.toolkit.device.durationText
+import cv.toolkit.device.readBattery
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.Gauge
+import cv.toolkit.ui.components.LoadingState
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SimpleLineChart
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.theme.NumberText
+import cv.toolkit.ui.theme.extendedColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import java.io.File
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
-private data class BatteryDetail(
-    val label: String,
-    val value: String,
-    val icon: ImageVector
-)
+private const val READ_EVERY_MS = 3_000L
+private const val CHART_POINTS = 60
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BatteryInfoScreen(navController: NavController) {
     val context = LocalContext.current
-    var details by remember { mutableStateOf(getBatteryDetails(context)) }
+    var reading by remember { mutableStateOf<BatteryReading?>(null) }
+    val power = remember { mutableStateListOf<ChartPoint>() }
+    val start = remember { System.nanoTime() }
 
-    // Auto-refresh every 3 seconds
-    LaunchedEffect(Unit) {
+    WhileVisible {
         while (true) {
-            delay(3000)
-            details = getBatteryDetails(context)
+            val now = withContext(Dispatchers.IO) { readBattery(context) }
+            reading = now
+            now.watts?.let { watts ->
+                val seconds = (System.nanoTime() - start) / 1_000_000_000
+                power += ChartPoint(String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60), watts.toFloat())
+                if (power.size > CHART_POINTS) power.removeAt(0)
+            }
+            delay(READ_EVERY_MS)
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.battery_info_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { details = getBatteryDetails(context) }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                // Battery level header card
-                item {
-                    val levelDetail = details.find { it.label == "Level" }
-                    val statusDetail = details.find { it.label == "Status" }
-                    val healthDetail = details.find { it.label == "Health" }
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                Icons.Filled.BatteryFull,
-                                contentDescription = null,
-                                modifier = Modifier.size(48.dp),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                levelDetail?.value ?: "N/A",
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "${statusDetail?.value ?: "Unknown"} • ${healthDetail?.value ?: "Unknown"}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
-                }
-
-                item { Spacer(Modifier.height(8.dp)) }
-
-                items(details.filter { it.label != "Level" && it.label != "Status" && it.label != "Health" }) { detail ->
-                    BatteryDetailCard(detail)
-                }
+    ToolPage(
+        title = stringResource(R.string.battery_info_title),
+        onBack = { navController.popBackStack() },
+        actions = { ShareResultAction(reading != null) { factsReport("Battery", listOfNotNull(reading?.let(::batteryDetails))) } },
+    ) {
+        val battery = reading
+        if (battery == null) {
+            LoadingState()
+            return@ToolPage
+        }
+        LevelCard(battery)
+        StatGrid(
+            listOf(
+                Stat("Health", battery.health ?: "–", color = healthColor(battery.isHealthy)),
+                temperatureStat(battery.celsius),
+                Stat(if (battery.state == BatteryState.CHARGING) "Charging power" else "Power use", battery.watts?.let { "${decimalText(it, 2)} W" } ?: "–", note = battery.milliamps?.let { "$it mA" }),
+                Stat("Charge left", battery.chargeLeftMah?.let { "$it mAh" } ?: "–", note = battery.fullChargeMah?.let { "About $it mAh when full" }),
+            ),
+        )
+        if (power.size > 1) {
+            SectionCard(title = if (battery.state == BatteryState.CHARGING) "Charging power" else "Power use") {
+                SimpleLineChart(
+                    listOf(ChartLine("Power", power.toList(), extendedColors.chart[0])),
+                    valueFormat = { "${decimalText(it, 2)} W" },
+                )
             }
         }
+        batteryDetails(battery).let { InfoRowsCard(it.title, it.facts) }
     }
 }
 
 @Composable
-private fun BatteryDetailCard(detail: BatteryDetail) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                detail.icon,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    detail.label,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    detail.value,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium
-                )
+private fun LevelCard(battery: BatteryReading) {
+    val percent = battery.percent
+    val isPlugged = battery.state != BatteryState.DISCHARGING
+    val color = when {
+        percent == null -> MaterialTheme.colorScheme.primary
+        percent <= 15 && !isPlugged -> extendedColors.danger
+        percent <= 30 && !isPlugged -> extendedColors.warning
+        else -> extendedColors.success
+    }
+    SectionCard {
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+            Gauge((percent ?: 0) / 100f, diameter = 200.dp, color = color) {
+                Text(percent?.let { "$it%" } ?: "–", style = NumberText.Hero)
+                Text(battery.state.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
+            Text(levelSentence(battery), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         }
     }
 }
 
-private fun getBatteryDetails(context: Context): List<BatteryDetail> {
-    val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-    val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-
-    val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-    val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-    val percent = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
-
-    val status = when (batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
-        BatteryManager.BATTERY_STATUS_CHARGING -> "Charging"
-        BatteryManager.BATTERY_STATUS_DISCHARGING -> "Discharging"
-        BatteryManager.BATTERY_STATUS_FULL -> "Full"
-        BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not Charging"
-        else -> "Unknown"
-    }
-
-    val health = when (batteryIntent?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)) {
-        BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
-        BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheat"
-        BatteryManager.BATTERY_HEALTH_DEAD -> "Dead"
-        BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over Voltage"
-        BatteryManager.BATTERY_HEALTH_COLD -> "Cold"
-        BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "Failure"
-        else -> "Unknown"
-    }
-
-    val plugged = when (batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)) {
-        BatteryManager.BATTERY_PLUGGED_AC -> "AC Charger"
-        BatteryManager.BATTERY_PLUGGED_USB -> "USB"
-        BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless"
-        else -> "Unplugged"
-    }
-
-    val temp = (batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
-    val voltage = batteryIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
-    val technology = batteryIntent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "Unknown"
-
-    val currentNow = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-    val currentMa = currentNow / 1000
-    val currentAvg = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE) / 1000
-
-    val powerNow = if (currentMa != 0 && voltage != 0) {
-        "%.2f W".format(kotlin.math.abs(currentMa * voltage / 1000000.0))
-    } else "N/A"
-
-    val capacity = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) / 1000
-    val energyCounter = if (Build.VERSION.SDK_INT >= 21) {
-        val energy = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
-        if (energy > 0) "%.2f mWh".format(energy / 1000000.0) else "N/A"
-    } else "N/A"
-
-    val chargeTimeRemaining = if (Build.VERSION.SDK_INT >= 28) {
-        val time = bm.computeChargeTimeRemaining()
-        if (time > 0) {
-            val hours = time / 3600000
-            val mins = (time % 3600000) / 60000
-            if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
-        } else "N/A"
-    } else "N/A"
-
-    val cycleCount = try {
-        File("/sys/class/power_supply/battery/cycle_count").readText().trim()
-    } catch (_: Exception) { "N/A" }
-
-    val chargeType = try {
-        File("/sys/class/power_supply/battery/charge_type").readText().trim()
-    } catch (_: Exception) { "N/A" }
-
-    return listOf(
-        BatteryDetail("Level", "$percent%", Icons.Filled.BatteryFull),
-        BatteryDetail("Status", status, Icons.Filled.Info),
-        BatteryDetail("Health", health, Icons.Filled.HealthAndSafety),
-        BatteryDetail("Temperature", "%.1f\u00B0C / %.1f\u00B0F".format(temp, temp * 9 / 5 + 32), Icons.Filled.Thermostat),
-        BatteryDetail("Voltage", "$voltage mV", Icons.Filled.ElectricBolt),
-        BatteryDetail("Current", "${kotlin.math.abs(currentMa)} mA", Icons.Filled.ElectricMeter),
-        BatteryDetail("Average Current", "${kotlin.math.abs(currentAvg)} mA", @Suppress("DEPRECATION") Icons.Filled.ShowChart),
-        BatteryDetail("Power", powerNow, Icons.Filled.Power),
-        BatteryDetail("Power Source", plugged, Icons.Filled.SettingsInputHdmi),
-        BatteryDetail("Technology", technology, Icons.Filled.Science),
-        BatteryDetail("Capacity", if (capacity > 0) "$capacity mAh" else "N/A", Icons.Filled.Battery5Bar),
-        BatteryDetail("Energy", energyCounter, Icons.Filled.EnergySavingsLeaf),
-        BatteryDetail("Charge Cycles", cycleCount, Icons.Filled.Loop),
-        BatteryDetail("Charge Type", chargeType, Icons.Filled.ChargingStation),
-        BatteryDetail("Time to Full", chargeTimeRemaining, Icons.Filled.Schedule)
-    )
+private fun levelSentence(battery: BatteryReading): String = when {
+    battery.millisToFull != null -> "Full in about ${durationText(battery.millisToFull)}."
+    battery.millisToEmpty != null -> "Lasts about ${durationText(battery.millisToEmpty)} more."
+    battery.state == BatteryState.FULL -> "The battery is full."
+    battery.state == BatteryState.CHARGING -> "Charging from ${sourceWords(battery.source)}."
+    battery.state == BatteryState.NOT_CHARGING -> "Connected to ${sourceWords(battery.source)}, but the battery isn't filling up."
+    battery.percent != null && battery.percent <= 15 -> "Low battery, charge soon."
+    battery.state == BatteryState.DISCHARGING -> "Running on battery."
+    else -> "The phone doesn't report the battery's state."
 }
+
+private fun sourceWords(source: String?): String = when (source) {
+    "USB" -> "USB"
+    "Wireless charger" -> "a wireless charger"
+    "Dock" -> "a dock"
+    else -> "a charger"
+}
+
+@Composable
+private fun healthColor(isHealthy: Boolean?) = when (isHealthy) {
+    true -> extendedColors.success
+    false -> extendedColors.danger
+    null -> null
+}
+
+@Composable
+private fun temperatureStat(celsius: Double?): Stat {
+    if (celsius == null) return Stat("Temperature", "–")
+    val (word, color) = when {
+        celsius >= 45 -> "Too hot" to extendedColors.danger
+        celsius >= 40 -> "Warm" to extendedColors.warning
+        celsius <= 0 -> "Too cold" to extendedColors.danger
+        celsius < 10 -> "Cold" to extendedColors.warning
+        else -> "Normal" to extendedColors.success
+    }
+    return Stat("Temperature", "${decimalText(celsius)} °C", note = word, color = color)
+}
+
+private fun batteryDetails(battery: BatteryReading) = FactGroup(
+    "Details",
+    listOf(
+        "Level" to battery.percent?.let { "$it%" },
+        "Status" to battery.state.takeIf { it != BatteryState.UNKNOWN }?.label,
+        "Health" to battery.health,
+        "Power source" to battery.source,
+        "Temperature" to battery.celsius?.let { "${decimalText(it)} °C / ${decimalText(it * 9 / 5 + 32)} °F" },
+        "Voltage" to battery.millivolts?.let { "$it mV" },
+        "Current" to battery.milliamps?.let { "$it mA" },
+        "Average current" to battery.averageMilliamps?.let { "$it mA" },
+        "Power" to battery.watts?.let { "${decimalText(it, 2)} W" },
+        "Charge left" to battery.chargeLeftMah?.let { "$it mAh" },
+        "Energy left" to battery.energyMilliwattHours?.let { "${decimalText(it, 0)} mWh" },
+        "Technology" to battery.technology,
+        "Charge cycles" to battery.cycles?.toString(),
+        "Charge type" to battery.chargeType,
+        "Time to full" to battery.millisToFull?.let(::durationText),
+        "Time left" to battery.millisToEmpty?.let(::durationText),
+    ),
+)

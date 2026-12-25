@@ -1,648 +1,178 @@
 package cv.toolkit.screens
 
-import android.content.Context
-import android.graphics.*
-import android.graphics.pdf.PdfDocument
-import android.net.Uri
-import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import kotlinx.coroutines.Dispatchers
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.PickCard
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SwitchRow
+import cv.toolkit.ui.components.ToolScaffold
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
 
-private data class SlideItem(
-    val uri: Uri,
-    val name: String,
-    val thumbnail: Bitmap?
-)
-
-private enum class SlidePageSize(val label: String, val widthPt: Int, val heightPt: Int) {
-    WIDESCREEN_16_9("16:9 Widescreen", 1280, 720),
-    STANDARD_4_3("4:3 Standard", 1024, 768),
-    A4_LANDSCAPE("A4 Landscape", 842, 595)
+private enum class SlideSize(val label: String, val width: Int, val height: Int) {
+    WIDE("16:9 widescreen", 1280, 720),
+    STANDARD("4:3 standard", 1024, 768),
+    A4("A4 landscape", 842, 595),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SlidesToPdfScreen(navController: NavController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    var slides by remember { mutableStateOf(emptyList<PageImage>()) }
+    var nextId by remember { mutableLongStateOf(0L) }
+    var previewing by remember { mutableStateOf(false) }
+    var size by rememberSaveable { mutableStateOf(SlideSize.WIDE) }
+    var numbers by rememberSaveable { mutableStateOf(false) }
+    val run = rememberPdfRun()
+    val result = rememberOutput()
+    val layout = PageLayout(size.width, size.height, 0, ImageFit.FIT, numbers = numbers)
 
-    var slides by remember { mutableStateOf(listOf<SlideItem>()) }
-    var pageSize by remember { mutableStateOf(SlidePageSize.WIDESCREEN_16_9) }
-    var addSlideNumbers by remember { mutableStateOf(false) }
-    var isConverting by remember { mutableStateOf(false) }
-    var conversionProgress by remember { mutableFloatStateOf(0f) }
-    var pageSizeMenuExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(slides, layout) {
+        result.set(null)
+        run.error = null
+    }
 
-    var pendingPdfBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var pendingPageCount by remember { mutableIntStateOf(0) }
-
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
-    ) { uris ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) {
+            val first = nextId
+            nextId += uris.size
             scope.launch {
-                val newItems = withContext(Dispatchers.IO) {
-                    uris.mapNotNull { uri ->
-                        val name = getSlideDisplayName(context, uri)
-                        val thumbnail = decodeSlideThumb(context, uri, 256)
-                        if (thumbnail != null) SlideItem(uri, name, thumbnail) else null
-                    }
-                }
-                slides = slides + newItems
+                val added = pageImagesOf(context, uris, first)
+                slides = slides + added
             }
         }
     }
+    val choose = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
-    val savePdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        uri?.let { destUri ->
-            val bytes = pendingPdfBytes
-            if (bytes != null) {
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            context.contentResolver.openOutputStream(destUri)?.use { os ->
-                                os.write(bytes)
-                            }
-                        }
-                        snackbarHostState.showSnackbar("PDF saved successfully ($pendingPageCount pages)")
-                    } catch (e: Exception) {
-                        snackbarHostState.showSnackbar("Failed to save PDF: ${e.message}")
-                    } finally {
-                        pendingPdfBytes = null
-                    }
-                }
+    BackHandler(previewing) { previewing = false }
+
+    ToolScaffold(
+        title = if (previewing) "Preview" else stringResource(R.string.slides_to_pdf_title),
+        onBack = {
+            if (previewing) {
+                previewing = false
+            } else {
+                navController.popBackStack()
             }
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.slides_to_pdf_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
+        actions = {
+            if (!previewing && slides.isNotEmpty()) {
+                IconButton(onClick = choose, enabled = !run.running) { Icon(Icons.Filled.AddPhotoAlternate, "Add slides") }
+                IconButton(onClick = { previewing = true }) { Icon(Icons.Filled.Visibility, "Preview pages") }
+                IconButton(onClick = { slides = emptyList() }, enabled = !run.running) { Icon(Icons.Filled.DeleteSweep, "Remove all slides") }
+            }
+        },
+    ) { padding ->
+        if (previewing) {
+            PagePreviews(slides, layout, Modifier.fillMaxSize().padding(padding))
+            return@ToolScaffold
+        }
+        val list = rememberLazyListState()
+        val reorder = rememberReorderState(list) { from, to ->
+            val a = slides.indexOfFirst { it.id == from }
+            val b = slides.indexOfFirst { it.id == to }
+            if (a < 0 || b < 0 || run.running) false else {
+                slides = slides.moved(a, b)
+                true
+            }
+        }
+        LazyColumn(
+            state = list,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Scrollable content area
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Spacer(Modifier.height(4.dp))
-
-                // Info note at top
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Info,
-                            null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.width(8.dp))
+            if (slides.isEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        PickCard(Icons.Filled.Slideshow, "Choose slide images", choose, subtitle = "Each one becomes a page")
                         Text(
-                            "Export your PowerPoint/Google Slides as images, then convert them to PDF here.",
-                            style = MaterialTheme.typography.bodySmall
+                            "Export your PowerPoint or Google Slides as images, then convert them to PDF here.",
+                            Modifier.padding(horizontal = 4.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-
-                // Add slides button
-                AppButton(
-                    onClick = { imagePickerLauncher.launch("image/*") },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isConverting
-                ) {
-                    Icon(Icons.Filled.AddPhotoAlternate, null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add Slide Images")
-                }
-
-                // Empty state
-                if (slides.isEmpty() && !isConverting) {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+            }
+            itemsIndexed(slides, key = { _, slide -> slide.id }) { index, slide ->
+                PageImageRow(
+                    slide,
+                    index + 1,
+                    reorder,
+                    enabled = !run.running,
+                    onMove = { step -> slides = slides.moved(index, index + step) },
+                    onRotate = { slides = slides.map { if (it.id == slide.id) it.turned() else it } },
+                    onRemove = { slides = slides.filter { it.id != slide.id } },
+                )
+            }
+            if (slides.isNotEmpty()) {
+                item {
+                    SectionCard(title = "Page") {
+                        ChipSelector(SlideSize.entries, size, { size = it }, enabled = !run.running) { it.label }
+                        SwitchRow(
+                            "Slide numbers",
+                            numbers,
+                            { numbers = it },
+                            subtitle = "At the bottom of each page",
+                            enabled = !run.running,
                         )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                Icons.Filled.Slideshow,
-                                null,
-                                modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Text(
-                                "No Slides Added",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "Select slide images exported from PowerPoint or Google Slides.\nEach image becomes one page in the PDF.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-
-                // Slide list header
-                if (slides.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "${slides.size} slide(s)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
+                        PdfRunButton(
+                            run,
+                            "Create PDF",
+                            onClick = {
+                                val pages = slides
+                                run.start(pages.size) {
+                                    val file = buildFile(context, "pdf") { file ->
+                                        writeImagesPdf(context, pages, layout, file) { run.done = it }
+                                    }
+                                    result.set(ToolOutput(file, "slides.pdf", PDF_MIME, countOf(pages.size, "page")))
+                                }
+                            },
+                            tone = if (result.output == null) ActionTone.PRIMARY else ActionTone.SECONDARY,
                         )
-                        TextButton(
-                            onClick = { slides = emptyList() },
-                            enabled = !isConverting
-                        ) {
-                            Text("Clear All")
-                        }
-                    }
-
-                    // Slide thumbnail grid
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        itemsIndexed(slides, key = { index, item -> "${item.uri}_$index" }) { index, item ->
-                            AppCard(
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    // Slide number label
-                                    Text(
-                                        "Slide ${index + 1}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-
-                                    // Thumbnail
-                                    item.thumbnail?.let { bmp ->
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(16f / 9f)
-                                                .border(
-                                                    1.dp,
-                                                    MaterialTheme.colorScheme.outlineVariant,
-                                                    MaterialTheme.shapes.small
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Image(
-                                                bitmap = bmp.asImageBitmap(),
-                                                contentDescription = "Slide ${index + 1}",
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentScale = ContentScale.Fit
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(Modifier.height(4.dp))
-
-                                    // Action buttons row
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceEvenly,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        // Move up
-                                        IconButton(
-                                            onClick = {
-                                                if (index > 0) {
-                                                    val mutable = slides.toMutableList()
-                                                    val temp = mutable[index]
-                                                    mutable[index] = mutable[index - 1]
-                                                    mutable[index - 1] = temp
-                                                    slides = mutable
-                                                }
-                                            },
-                                            enabled = index > 0 && !isConverting,
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.KeyboardArrowUp,
-                                                "Move up",
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-
-                                        // Move down
-                                        IconButton(
-                                            onClick = {
-                                                if (index < slides.size - 1) {
-                                                    val mutable = slides.toMutableList()
-                                                    val temp = mutable[index]
-                                                    mutable[index] = mutable[index + 1]
-                                                    mutable[index + 1] = temp
-                                                    slides = mutable
-                                                }
-                                            },
-                                            enabled = index < slides.size - 1 && !isConverting,
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.KeyboardArrowDown,
-                                                "Move down",
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-
-                                        // Remove
-                                        IconButton(
-                                            onClick = {
-                                                slides = slides.toMutableList().also { it.removeAt(index) }
-                                            },
-                                            enabled = !isConverting,
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Close,
-                                                "Remove",
-                                                modifier = Modifier.size(18.dp),
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Settings section
-                    Text(
-                        "Settings",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-
-                    // Page size dropdown
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                "Page Size",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            ExposedDropdownMenuBox(
-                                expanded = pageSizeMenuExpanded,
-                                onExpandedChange = { pageSizeMenuExpanded = it }
-                            ) {
-                                AppTextField(
-                                    value = pageSize.label,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    trailingIcon = {
-                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = pageSizeMenuExpanded)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                                )
-                                ExposedDropdownMenu(
-                                    expanded = pageSizeMenuExpanded,
-                                    onDismissRequest = { pageSizeMenuExpanded = false }
-                                ) {
-                                    SlidePageSize.entries.forEach { size ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text("${size.label} (${size.widthPt}x${size.heightPt})")
-                                            },
-                                            onClick = {
-                                                pageSize = size
-                                                pageSizeMenuExpanded = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Slide numbers toggle
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "Add Slide Numbers",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "Overlay page number at the bottom of each slide",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = addSlideNumbers,
-                                onCheckedChange = { addSlideNumbers = it }
-                            )
-                        }
-                    }
-
-                    // Progress bar
-                    if (isConverting) {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text("Converting...", style = MaterialTheme.typography.bodyMedium)
-                                Spacer(Modifier.height(12.dp))
-                                LinearProgressIndicator(
-                                    progress = { conversionProgress },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "${(conversionProgress * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    // Convert button
-                    AppButton(
-                        onClick = {
-                            isConverting = true
-                            conversionProgress = 0f
-                            scope.launch {
-                                try {
-                                    val result = withContext(Dispatchers.IO) {
-                                        convertSlidesToPdf(
-                                            context = context,
-                                            slides = slides,
-                                            pageSize = pageSize,
-                                            addSlideNumbers = addSlideNumbers,
-                                            onProgress = { progress ->
-                                                conversionProgress = progress
-                                            }
-                                        )
-                                    }
-                                    pendingPdfBytes = result.first
-                                    pendingPageCount = result.second
-                                    savePdfLauncher.launch("slides.pdf")
-                                } catch (e: Exception) {
-                                    snackbarHostState.showSnackbar("Conversion failed: ${e.message}")
-                                } finally {
-                                    isConverting = false
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = slides.isNotEmpty() && !isConverting
-                    ) {
-                        if (isConverting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Icon(Icons.Filled.PictureAsPdf, null, modifier = Modifier.size(20.dp))
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (isConverting) "Converting..." else "Convert to PDF")
                     }
                 }
-
-                Spacer(Modifier.height(8.dp))
             }
-
-            // Banner ad at bottom
+            run.error?.let { item { ErrorCard(it) } }
+            result.output?.let { item { OutputFileCard(it) } }
         }
-    }
-}
-
-private fun getSlideDisplayName(context: Context, uri: Uri): String {
-    var name = "Unknown"
-    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (nameIndex >= 0) {
-                name = cursor.getString(nameIndex) ?: "Unknown"
-            }
-        }
-    }
-    return name
-}
-
-private fun decodeSlideThumb(context: Context, uri: Uri, maxSize: Int): Bitmap? {
-    return try {
-        val options = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-        }
-        context.contentResolver.openInputStream(uri)?.use { inputStream ->
-            BitmapFactory.decodeStream(inputStream, null, options)
-        }
-
-        val width = options.outWidth
-        val height = options.outHeight
-        var sampleSize = 1
-        while (width / sampleSize > maxSize || height / sampleSize > maxSize) {
-            sampleSize *= 2
-        }
-
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-        }
-        context.contentResolver.openInputStream(uri)?.use { inputStream ->
-            BitmapFactory.decodeStream(inputStream, null, decodeOptions)
-        }
-    } catch (_: Exception) {
-        null
-    }
-}
-
-private fun decodeSlideFullBitmap(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
-    return try {
-        val options = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-        }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
-        }
-
-        val width = options.outWidth
-        val height = options.outHeight
-        var sampleSize = 1
-        while (width / sampleSize > maxDimension || height / sampleSize > maxDimension) {
-            sampleSize *= 2
-        }
-
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, decodeOptions)
-        }
-    } catch (_: Exception) {
-        null
-    }
-}
-
-private fun convertSlidesToPdf(
-    context: Context,
-    slides: List<SlideItem>,
-    pageSize: SlidePageSize,
-    addSlideNumbers: Boolean,
-    onProgress: (Float) -> Unit
-): Pair<ByteArray, Int> {
-    val pageWidth = pageSize.widthPt
-    val pageHeight = pageSize.heightPt
-
-    val document = PdfDocument()
-    var pageCount = 0
-
-    try {
-        slides.forEachIndexed { index, slideItem ->
-            val bitmap = decodeSlideFullBitmap(context, slideItem.uri, 4096)
-            if (bitmap != null) {
-                val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, index + 1).create()
-                val page = document.startPage(pageInfo)
-                val canvas = page.canvas
-
-                // White background
-                canvas.drawColor(Color.WHITE)
-
-                // Calculate scaling to fit image centered on page while maintaining aspect ratio
-                val scaleX = pageWidth.toFloat() / bitmap.width
-                val scaleY = pageHeight.toFloat() / bitmap.height
-                val scale = minOf(scaleX, scaleY)
-
-                val scaledWidth = (bitmap.width * scale).toInt()
-                val scaledHeight = (bitmap.height * scale).toInt()
-                val left = (pageWidth - scaledWidth) / 2f
-                val top = (pageHeight - scaledHeight) / 2f
-
-                val destRect = RectF(left, top, left + scaledWidth, top + scaledHeight)
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                canvas.drawBitmap(bitmap, null, destRect, paint)
-
-                // Draw slide number if enabled
-                if (addSlideNumbers) {
-                    val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.DKGRAY
-                        textSize = pageHeight * 0.03f
-                        textAlign = Paint.Align.CENTER
-                        typeface = Typeface.DEFAULT
-                    }
-                    val slideNumberText = "${index + 1}"
-                    val xPos = pageWidth / 2f
-                    val yPos = pageHeight - (pageHeight * 0.02f)
-                    canvas.drawText(slideNumberText, xPos, yPos, numberPaint)
-                }
-
-                document.finishPage(page)
-                bitmap.recycle()
-                pageCount++
-            }
-            onProgress((index + 1).toFloat() / slides.size)
-        }
-
-        val outputStream = ByteArrayOutputStream()
-        document.writeTo(outputStream)
-        return Pair(outputStream.toByteArray(), pageCount)
-    } finally {
-        document.close()
     }
 }

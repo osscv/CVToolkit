@@ -1,351 +1,200 @@
 package cv.toolkit.screens
 
-import cv.toolkit.ui.components.ChartPoint
-import cv.toolkit.ui.components.ChartLine
-import cv.toolkit.ui.components.SimpleLineChart
-import cv.toolkit.ui.components.StatCard
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import cv.toolkit.R
+import cv.toolkit.data.BankNegaraHeaders
+import cv.toolkit.data.Dated
+import cv.toolkit.data.OpenData
+import cv.toolkit.data.bankNegaraUrl
+import cv.toolkit.data.dayLabel
+import cv.toolkit.data.fixedNumber
+import cv.toolkit.data.loadOrNull
+import cv.toolkit.data.malaysiaDataset
+import cv.toolkit.data.malaysiaNow
+import cv.toolkit.data.monthLabel
+import cv.toolkit.data.pointsText
+import cv.toolkit.data.roundTo
+import cv.toolkit.data.yearBefore
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SectionTitle
+import cv.toolkit.ui.components.SimpleBarChart
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.extendedColors
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
-private data class InterestRateRecord(
-    val bank: String? = null,
-    val date: String? = null,
-    val rate: String? = null,
-    val value: Double? = null
+internal data class BankRateRow(val bank: String?, val date: String?, val rate: String?, val value: Double?)
+
+/** A Bank Negara decision on the overnight policy rate. */
+internal data class PolicyDecision(
+    val date: String?,
+    @SerializedName("change_in_opr") val change: Double?,
+    @SerializedName("new_opr_level") val level: Double?,
 )
 
-private data class MonthlyRates(
-    val date: String,
-    val opr: Double?,
-    val baseRate: Double?,
-    val fd12m: Double?,
-    val savings: Double?
-)
+private data class PolicyReply(val data: List<PolicyDecision>?)
 
-private val KEY_RATE_TYPES = listOf("opr", "br", "fdr_12mo", "savings")
+private class RateData(val decisions: List<PolicyDecision>, val banks: Map<String, List<Dated>>)
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class BankRate(val code: String, val label: String) {
+    LENDING("alr", "Average lending rate"),
+    BASE("br", "Base rate"),
+    DEPOSIT("fdr_12mo", "12-month fixed deposit"),
+    SAVINGS("sr", "Savings account"),
+}
+
+private val depositTerms = listOf(1, 3, 6, 9, 12)
+
+/** Commercial bank rates by code, each oldest first. */
+internal fun commercialRates(rows: List<BankRateRow>): Map<String, List<Dated>> =
+    rows.filter { it.bank == "commercial" && it.rate != null && it.date != null && it.value != null }
+        .sortedBy { it.date }
+        .groupBy({ it.rate.orEmpty() }, { Dated(it.date.orEmpty(), it.value ?: 0.0) })
+
+/** The decision that last moved the rate, given [decisions] oldest first. */
+internal fun lastMove(decisions: List<PolicyDecision>): PolicyDecision? = decisions.lastOrNull { (it.change ?: 0.0) != 0.0 }
+
+private fun percentRate(value: Double?): String = if (value == null) "–" else "${fixedNumber(value)}%"
+
+private suspend fun loadRates(refresh: Boolean): RateData = coroutineScope {
+    val year = malaysiaNow().take(4).toInt()
+    val decisions = (year - 2..year).map {
+        async {
+            loadOrNull {
+                OpenData.json<PolicyReply>(
+                    bankNegaraUrl("opr/year/$it"), PolicyReply::class.java, refresh, headers = BankNegaraHeaders,
+                ).data.orEmpty()
+            }.orEmpty()
+        }
+    }
+    val rows = OpenData.json<List<BankRateRow>>(
+        malaysiaDataset("interestrates", limit = 6000, filter = "commercial@bank"),
+        object : TypeToken<List<BankRateRow>>() {}.type,
+        refresh,
+    )
+    RateData(
+        decisions.awaitAll().flatten().filter { it.date != null && it.level != null }.sortedBy { it.date },
+        commercialRates(rows),
+    )
+}
+
 @Composable
 fun InterestRateScreen(navController: NavController) {
-    val scope = rememberCoroutineScope()
-    var records by remember { mutableStateOf<List<InterestRateRecord>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val loader = rememberLoader { refresh -> loadRates(refresh) }
 
-    fun fetchData() {
-        isLoading = true
-        error = null
-        scope.launch {
-            try {
-                val data = withContext(Dispatchers.IO) {
-                    val client = OkHttpClient.Builder()
-                        .connectTimeout(15, TimeUnit.SECONDS)
-                        .readTimeout(15, TimeUnit.SECONDS)
-                        .build()
-                    val request = Request.Builder()
-                        .url("https://api.data.gov.my/data-catalogue?id=interestrates&sort=-date&limit=120")
-                        .build()
-                    val response = client.newCall(request).execute()
-                    val body = response.body.string()
-                    val type = object : TypeToken<List<InterestRateRecord>>() {}.type
-                    Gson().fromJson<List<InterestRateRecord>>(body, type)
+    DataPage(
+        title = stringResource(R.string.interest_rate_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Bank Negara Malaysia; commercial bank averages via data.gov.my",
+    ) { data ->
+        val month = data.banks.values.mapNotNull { it.lastOrNull()?.date }.maxOrNull().orEmpty()
+        if (data.decisions.isNotEmpty()) item(key = "opr") { PolicyRateHero(data.decisions) }
+        if (month.isNotEmpty()) {
+            item(key = "heading") { SectionTitle("Commercial banks, ${monthLabel(month)}") }
+        }
+        item(key = "tiles") {
+            val colors = extendedColors.chart
+            StatGrid(BankRate.entries.mapIndexed { i, rate -> bankStat(rate.label, data.banks[rate.code].orEmpty(), colors[i]) })
+        }
+        item(key = "chart") {
+            val colors = extendedColors.chart
+            RangeChartCard(
+                title = "Rates over time",
+                series = BankRate.entries.mapIndexed { i, rate -> RangeSeries(rate.label, colors[i], data.banks[rate.code].orEmpty()) },
+                ranges = listOf(HistoryRange.ONE_YEAR, HistoryRange.FIVE_YEARS, HistoryRange.TEN_YEARS, HistoryRange.ALL),
+                unit = "% a year",
+                initial = HistoryRange.FIVE_YEARS,
+                valueFormat = ::percentRate,
+            )
+        }
+        val terms = depositTerms.mapNotNull { term ->
+            val rate = data.banks["fdr_${term}mo"]?.lastOrNull()?.takeIf { it.date == month } ?: return@mapNotNull null
+            ChartPoint("$term mo", rate.value.toFloat())
+        }
+        if (terms.size > 1) {
+            item(key = "terms") {
+                SectionCard(title = "Fixed deposit by term") {
+                    SimpleBarChart(terms, yAxisLabel = "% a year, ${monthLabel(month)}", valueFormat = ::percentRate)
                 }
-                records = data
-                isLoading = false
-            } catch (e: Exception) {
-                error = e.message ?: "Failed to fetch interest rates"
-                isLoading = false
             }
         }
-    }
-
-    LaunchedEffect(Unit) { fetchData() }
-
-    // Filter for commercial bank and key variables
-    val commercialRecords = remember(records) {
-        records.filter { it.bank == "commercial" && it.rate in KEY_RATE_TYPES }
-    }
-
-    // Group by date into MonthlyRates (chronological - oldest first)
-    val monthlyRates = remember(commercialRecords) {
-        commercialRecords
-            .groupBy { it.date ?: "" }
-            .map { (date, recs) ->
-                MonthlyRates(
-                    date = date,
-                    opr = recs.find { it.rate == "opr" }?.value,
-                    baseRate = recs.find { it.rate == "br" }?.value,
-                    fd12m = recs.find { it.rate == "fdr_12mo" }?.value,
-                    savings = recs.find { it.rate == "savings" }?.value
+        if (data.decisions.isNotEmpty()) {
+            item(key = "decisions") {
+                DataTable(
+                    title = "Policy rate decisions",
+                    columns = listOf("Date", "Rate", "Change"),
+                    rows = data.decisions.asReversed().map {
+                        DataRow(dayLabel(it.date.orEmpty()), listOf(percentRate(it.level), changeText(it.change ?: 0.0)))
+                    },
+                    initialRows = 4,
                 )
             }
-            .sortedBy { it.date }
-    }
-
-    val latestRates = remember(monthlyRates) { monthlyRates.lastOrNull() }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("MY Interest Rates") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
+        }
+        item(key = "table") {
+            fun byMonth(rate: BankRate) = data.banks[rate.code].orEmpty().associate { it.date to it.value }
+            val columns = listOf(BankRate.LENDING, BankRate.DEPOSIT, BankRate.SAVINGS).map(::byMonth)
+            // Four columns of figures would not fit a narrow phone, so the base rate sits under the month.
+            val base = byMonth(BankRate.BASE)
+            DataTable(
+                title = "Bank rates by month",
+                columns = listOf("Month", "Lending", "12-mo FD", "Savings"),
+                rows = columns.flatMap { it.keys }.distinct().sortedDescending().map { date ->
+                    DataRow(
+                        monthLabel(date),
+                        columns.map { percentRate(it[date]) },
+                        note = base[date]?.let { "Base ${percentRate(it)}" },
+                    )
+                },
             )
-        },
-    ) { padding ->
-        if (isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
-        } else if (error != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Error", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Text(error!!, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(16.dp))
-                    AppButton(onClick = { fetchData() }) {
-                        Text("Retry")
-                    }
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Current rates card
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        )
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                "Current Rates",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            if (latestRates != null) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    latestRates.date,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    StatCard(
-                                        label = "OPR",
-                                        value = latestRates.opr?.let { "${String.format("%.2f", it)}%" } ?: "-",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    StatCard(
-                                        label = "Base Rate",
-                                        value = latestRates.baseRate?.let { "${String.format("%.2f", it)}%" } ?: "-",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    StatCard(
-                                        label = "FD 12M",
-                                        value = latestRates.fd12m?.let { "${String.format("%.2f", it)}%" } ?: "-",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    StatCard(
-                                        label = "Savings",
-                                        value = latestRates.savings?.let { "${String.format("%.2f", it)}%" } ?: "-",
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            } else {
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "No data available",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // OPR trend chart
-                val oprPoints = monthlyRates.mapNotNull { m ->
-                    m.opr?.let { ChartPoint(formatRateDate(m.date), it.toFloat()) }
-                }
-                if (oprPoints.size >= 2) {
-                    item {
-                        AppCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "OPR Trend",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                SimpleLineChart(
-                                    lines = listOf(
-                                        ChartLine(
-                                            label = "OPR",
-                                            points = oprPoints,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    ),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    yAxisLabel = "Rate (%)"
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Multi-line comparison chart
-                val baseRatePoints = monthlyRates.mapNotNull { m ->
-                    m.baseRate?.let { ChartPoint(formatRateDate(m.date), it.toFloat()) }
-                }
-                val fd12mPoints = monthlyRates.mapNotNull { m ->
-                    m.fd12m?.let { ChartPoint(formatRateDate(m.date), it.toFloat()) }
-                }
-                if (oprPoints.size >= 2 && baseRatePoints.size >= 2) {
-                    item {
-                        AppCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Rate Comparison",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                val lines = mutableListOf(
-                                    ChartLine("OPR", oprPoints, Color(0xFF1976D2)),
-                                    ChartLine("Base Rate", baseRatePoints, Color(0xFF388E3C))
-                                )
-                                if (fd12mPoints.size >= 2) {
-                                    lines.add(ChartLine("FD 12M", fd12mPoints, Color(0xFFF57C00)))
-                                }
-                                SimpleLineChart(
-                                    lines = lines,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    yAxisLabel = "Rate (%)"
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // History header
-                if (monthlyRates.isNotEmpty()) {
-                    item {
-                        Text(
-                            "Monthly History",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    // History list (newest first)
-                    items(monthlyRates.reversed()) { monthly ->
-                        AppCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                            ) {
-                                Text(
-                                    monthly.date,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    RateItem("OPR", monthly.opr)
-                                    RateItem("Base", monthly.baseRate)
-                                    RateItem("FD 12M", monthly.fd12m)
-                                    RateItem("Savings", monthly.savings)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
+}
+
+private fun changeText(change: Double): String = if (change == 0.0) "–" else (if (change > 0) "+" else "") + fixedNumber(change)
+
+private fun bankStat(label: String, rates: List<Dated>, color: Color): Stat {
+    val latest = rates.lastOrNull()
+    val before = latest?.let { rates.yearBefore(it) }
+    val change = if (latest == null || before == null) null else roundTo(latest.value - before.value, 2)
+    return Stat(
+        label = label,
+        value = percentRate(latest?.value),
+        note = change?.let { "in a year" },
+        color = color,
+        change = change,
+        changeText = change?.let { pointsText(it) },
+    )
 }
 
 @Composable
-private fun RateItem(label: String, rate: Double?) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            rate?.let { "${String.format("%.2f", it)}%" } ?: "-",
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-private fun formatRateDate(date: String): String {
-    return try {
-        val parts = date.split("-")
-        "${parts[0].takeLast(2)}-${parts[1]}"
-    } catch (e: Exception) {
-        date
-    }
+private fun PolicyRateHero(decisions: List<PolicyDecision>) {
+    val latest = decisions.last()
+    val change = latest.change ?: 0.0
+    val move = lastMove(decisions)
+    HeroStat(
+        label = "Overnight policy rate (OPR)",
+        value = percentRate(latest.level),
+        period = dayLabel(latest.date.orEmpty()),
+        change = change,
+        changeText = pointsText(change),
+        changeNote = when {
+            change != 0.0 || move == null -> "at the latest meeting"
+            else -> "since ${dayLabel(move.date.orEmpty())}"
+        },
+        history = decisions.map { (it.level ?: 0.0).toFloat() },
+    )
 }

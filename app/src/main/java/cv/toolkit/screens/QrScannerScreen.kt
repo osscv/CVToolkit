@@ -1,799 +1,561 @@
 package cv.toolkit.screens
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import android.util.Size
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
-import java.util.concurrent.Executors
-import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.R
+import cv.toolkit.imaging.BusyCard
+import cv.toolkit.imaging.Hint
+import cv.toolkit.imaging.ImageToolPage
+import cv.toolkit.imaging.decodeUpright
+import cv.toolkit.imaging.describeImageProblem
+import cv.toolkit.imaging.emailContent
+import cv.toolkit.imaging.imageWork
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionRow
+import cv.toolkit.ui.components.ActionTone
 import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.CopyButton
+import cv.toolkit.ui.components.EmptyState
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.InfoRow
+import cv.toolkit.ui.components.ListRow
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SearchField
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SectionTitle
+import cv.toolkit.ui.components.shareText
+import cv.toolkit.ui.theme.findActivity
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
 
-data class ScanResult(
-    val rawValue: String,
+private const val HISTORY_SIZE = 50
+
+/** Enough for small codes, and small enough to read quickly. */
+private const val PHOTO_PIXELS = 12_000_000L
+
+/** @property open what the button named [openText] starts, or null when there is nothing to open */
+private class Scan(
+    val text: String,
+    val kind: String,
     val format: String,
-    val type: String,
-    val displayValue: String,
-    val timestamp: Long = System.currentTimeMillis()
-)
+    val details: List<Pair<String, String>>,
+    val openText: String,
+    val open: Intent?,
+) {
+    val time: String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+}
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QrScannerScreen(navController: NavController) {
     val context = LocalContext.current
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.CAMERA
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    val scope = rememberCoroutineScope()
+    val history = remember { mutableStateListOf<Scan>() }
+    var shown by remember { mutableStateOf<Scan?>(null) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var readingPhoto by remember { mutableStateOf(false) }
+
+    fun onFound(barcode: Barcode) {
+        if (shown != null) return
+        val scan = describeScan(barcode) ?: return
+        problem = null
+        shown = scan
+        history.add(0, scan)
+        if (history.size > HISTORY_SIZE) history.removeAt(history.lastIndex)
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            readingPhoto = true
+            problem = null
+            shown = null
+            showHistory = false
+            imageWork { readPhoto(context, uri) }
+                .onSuccess { if (it != null) onFound(it) else problem = "No code found in this photo. Try a sharper or closer one." }
+                .onFailure { problem = describeImageProblem(it) }
+            readingPhoto = false
+        }
+    }
+    val pickPhoto: () -> Unit = {
+        try {
+            photoPicker.launch("image/*")
+        } catch (_: ActivityNotFoundException) {
+            problem = "This phone has no app to choose pictures with."
+        }
+    }
+
+    BackHandler(enabled = shown != null || showHistory) {
+        if (shown != null) shown = null else showHistory = false
+    }
+
+    ImageToolPage(
+        stringResource(R.string.qr_scanner_title),
+        { navController.popBackStack() },
+        actions = {
+            IconButton(onClick = pickPhoto) { Icon(Icons.Filled.PhotoLibrary, "Scan a photo") }
+            IconButton(
+                onClick = {
+                    showHistory = shown != null || !showHistory
+                    shown = null
+                },
+            ) {
+                if (showHistory && shown == null) {
+                    Icon(Icons.Filled.PhotoCamera, "Back to the camera")
+                } else {
+                    Icon(Icons.Filled.History, "Earlier scans")
+                }
+            }
+        },
+    ) {
+        val scan = shown
+        when {
+            scan != null -> ScanResultCards(scan) {
+                shown = null
+                showHistory = false
+            }
+            showHistory -> ScanHistory(history, onOpen = { shown = it }, onClear = history::clear)
+            readingPhoto -> BusyCard("Reading the photo")
+            else -> {
+                problem?.let { ErrorCard(it) }
+                CameraStep(::onFound)
+            }
+        }
+    }
+}
+
+// ─── Camera ─────────────────────────────────────────────────────────────────
+
+private fun Context.mayUseCamera() =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+@Composable
+private fun CameraStep(onFound: (Barcode) -> Unit) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(context.mayUseCamera()) }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    var blocked by rememberSaveable { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        allowed = granted
+        // Android stops showing the question after it was turned down twice.
+        val activity = context.findActivity()
+        blocked = !granted && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+    }
+    LaunchedEffect(Unit) {
+        if (!allowed && !asked) {
+            asked = true
+            permission.launch(Manifest.permission.CAMERA)
+        }
+    }
+    LifecycleResumeEffect(Unit) {
+        allowed = context.mayUseCamera()
+        onPauseOrDispose { }
+    }
+
+    if (allowed) {
+        CameraCard(onFound)
+        Hint("Reads QR, Aztec, Data Matrix and PDF417 codes, and product and shipping barcodes.")
+        return
+    }
+    AppCard(Modifier.fillMaxWidth()) {
+        EmptyState(
+            Icons.Filled.PhotoCamera,
+            "Allow the camera to scan",
+            message = "Or scan a photo with the button at the top.",
+            action = {
+                if (blocked) {
+                    ActionButton("Open settings", onClick = { openAppSettings(context) })
+                } else {
+                    ActionButton("Allow camera", onClick = { permission.launch(Manifest.permission.CAMERA) })
+                }
+            },
         )
     }
-    var scanResult by remember { mutableStateOf<ScanResult?>(null) }
-    var isScanning by remember { mutableStateOf(true) }
-    var flashEnabled by remember { mutableStateOf(false) }
-    var scanHistory by remember { mutableStateOf<List<ScanResult>>(emptyList()) }
-    var showHistory by remember { mutableStateOf(false) }
-    var copyMessage by remember { mutableStateOf<String?>(null) }
+}
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasCameraPermission = granted
-        if (!granted) {
-            // Permission denied
-        }
-    }
-
-    // Check and request permission
-    DisposableEffect(Unit) {
-        val currentPermission = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.CAMERA
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        
-        if (currentPermission != hasCameraPermission) {
-            hasCameraPermission = currentPermission
-        }
-        
-        if (!hasCameraPermission) {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
-        }
-        
-        onDispose { }
-    }
-
-    // Clear copy message after delay
-    LaunchedEffect(copyMessage) {
-        if (copyMessage != null) {
-            kotlinx.coroutines.delay(2000)
-            copyMessage = null
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("QR/Barcode Scanner") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showHistory = !showHistory }) {
-                        Icon(
-                            if (showHistory) Icons.Filled.CameraAlt else Icons.Filled.History,
-                            if (showHistory) "Camera" else "History"
-                        )
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (!hasCameraPermission) {
-                // Permission denied state
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            Icons.Filled.CameraAlt,
-                            null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            "Camera Permission Required",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Please grant camera permission to scan QR codes and barcodes.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        AppButton(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
-                            Text("Grant Permission")
-                        }
-                    }
-                }
-            } else if (showHistory) {
-                // History view
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Scan History",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            if (scanHistory.isNotEmpty()) {
-                                TextButton(onClick = { scanHistory = emptyList() }) {
-                                    Text("Clear All")
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        if (scanHistory.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        Icons.Filled.History,
-                                        null,
-                                        modifier = Modifier.size(48.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        "No scan history yet",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                scanHistory.forEach { result ->
-                                    HistoryItem(
-                                        result = result,
-                                        onCopy = {
-                                            copyToClipboard(context, result.rawValue)
-                                            copyMessage = "Copied to clipboard"
-                                        },
-                                        onOpen = {
-                                            openContent(context, result)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Camera preview
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CameraPreview(
-                            isScanning = isScanning,
-                            flashEnabled = flashEnabled,
-                            onBarcodeDetected = { barcode ->
-                                if (isScanning) {
-                                    val result = ScanResult(
-                                        rawValue = barcode.rawValue ?: "",
-                                        format = getBarcodeFormatName(barcode.format),
-                                        type = getBarcodeTypeName(barcode.valueType),
-                                        displayValue = barcode.displayValue ?: barcode.rawValue ?: ""
-                                    )
-                                    scanResult = result
-                                    scanHistory = listOf(result) + scanHistory.take(49)
-                                    isScanning = false
-                                }
-                            }
-                        )
-
-                        // Scan overlay
-                        Box(
-                            modifier = Modifier
-                                .size(250.dp)
-                                .border(
-                                    width = 3.dp,
-                                    color = if (isScanning) MaterialTheme.colorScheme.primary else Color.Green,
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                        )
-
-                        // Flash toggle
-                        IconButton(
-                            onClick = { flashEnabled = !flashEnabled },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                    RoundedCornerShape(50)
-                                )
-                        ) {
-                            Icon(
-                                if (flashEnabled) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
-                                "Toggle flash",
-                                tint = if (flashEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        // Scanning indicator
-                        if (isScanning) {
-                            Text(
-                                "Point camera at a QR code or barcode",
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(16.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                                        RoundedCornerShape(8.dp)
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-                }
-
-                // Scan result
-                scanResult?.let { result ->
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        Icons.Filled.CheckCircle,
-                                        null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "Scan Successful",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                TextButton(onClick = {
-                                    scanResult = null
-                                    isScanning = true
-                                }) {
-                                    Text("Scan Again")
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AssistChip(
-                                    onClick = {},
-                                    label = { Text(result.format) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.QrCode2,
-                                            null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                )
-                                AssistChip(
-                                    onClick = {},
-                                    label = { Text(result.type) },
-                                    leadingIcon = {
-                                        Icon(
-                                            getTypeIcon(result.type),
-                                            null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    // Content card
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                "Content",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            SelectionContainer {
-                                Text(
-                                    result.displayValue,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                AppSecondaryButton(
-                                    onClick = {
-                                        copyToClipboard(context, result.rawValue)
-                                        copyMessage = "Copied to clipboard"
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.ContentCopy,
-                                        null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Copy")
-                                }
-                                if (canOpenContent(result)) {
-                                    AppButton(
-                                        onClick = { openContent(context, result) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.OpenInNew,
-                                            null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(getOpenButtonText(result))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Copy message
-                copyMessage?.let {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Filled.CheckCircle,
-                                null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(it, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-
-                // Info card
-                if (scanResult == null) {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Filled.Info,
-                                null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Supports QR codes, barcodes (EAN, UPC, Code 128, Code 39), Data Matrix, PDF417, and Aztec codes.",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-        }
-    }
+private fun openAppSettings(context: Context) {
+    val page = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+    startOrTell(context, page, "Open the settings of this app and allow the camera.")
 }
 
 @Composable
-private fun HistoryItem(
-    result: ScanResult,
-    onCopy: () -> Unit,
-    onOpen: () -> Unit
-) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        result.format,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        "•",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        result.type,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Row {
-                    IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.Filled.ContentCopy,
-                            "Copy",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    if (canOpenContent(result)) {
-                        IconButton(onClick = onOpen, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.OpenInNew,
-                                "Open",
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            Text(
-                result.displayValue,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-    }
-}
-
-@Composable
-@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
-private fun CameraPreview(
-    isScanning: Boolean,
-    flashEnabled: Boolean,
-    onBarcodeDetected: (Barcode) -> Unit
-) {
+private fun CameraCard(onFound: (Barcode) -> Unit) {
     val context = LocalContext.current
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
-    var camera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
-
-    // Update flash
-    LaunchedEffect(flashEnabled, camera) {
-        camera?.cameraControl?.enableTorch(flashEnabled)
+    val owner = LocalLifecycleOwner.current
+    val found by rememberUpdatedState(onFound)
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var light by remember { mutableStateOf(false) }
+    val view = remember(context) {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(owner, view) {
         val executor = Executors.newSingleThreadExecutor()
-        
-        onDispose {
-            try {
-                cameraProviderFuture.get()?.unbindAll()
-            } catch (e: Exception) {
-                e.printStackTrace()
+        val reader = BarcodeScanning.getClient()
+        val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+        val closest = ResolutionStrategy(Size(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+        val analysis = ImageAnalysis.Builder()
+            .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(closest).build())
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+        var active = true
+        analysis.setAnalyzer(executor) { frame -> readFrame(frame, reader) { if (active) found(it) } }
+
+        val opening = ProcessCameraProvider.getInstance(context)
+        opening.addListener({
+            if (active) {
+                try {
+                    val provider = opening.get()
+                    val side = if (provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+                        CameraSelector.DEFAULT_BACK_CAMERA
+                    } else {
+                        CameraSelector.DEFAULT_FRONT_CAMERA
+                    }
+                    camera = provider.bindToLifecycle(owner, side, preview, analysis)
+                } catch (_: Exception) {
+                    failed = true
+                }
             }
+        }, ContextCompat.getMainExecutor(context))
+
+        onDispose {
+            active = false
+            analysis.clearAnalyzer()
+            if (camera != null) opening.get().unbind(preview, analysis)
+            camera = null
+            reader.close()
             executor.shutdown()
         }
     }
 
-    AndroidView(
-        factory = { ctx ->
-            val previewView = PreviewView(ctx).apply {
-                scaleType = PreviewView.ScaleType.FILL_CENTER
-                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            }
+    LifecycleResumeEffect(Unit) {
+        onPauseOrDispose {
+            camera?.cameraControl?.enableTorch(false)
+            light = false
+        }
+    }
 
-            val executor = Executors.newSingleThreadExecutor()
-            val barcodeScanner = BarcodeScanning.getClient()
-
-            cameraProviderFuture.addListener({
-                try {
-                    val cameraProvider = cameraProviderFuture.get()
-
-                    val preview = Preview.Builder()
-                        .build()
-                        .also {
-                            it.surfaceProvider = previewView.surfaceProvider
-                        }
-
-                    val resolutionSelector = ResolutionSelector.Builder()
-                        .setResolutionStrategy(
-                            ResolutionStrategy(
-                                android.util.Size(1280, 720),
-                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
-                            )
-                        )
-                        .build()
-                    
-                    val imageAnalysis = ImageAnalysis.Builder()
-                        .setResolutionSelector(resolutionSelector)
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .build()
-                        .also { analysis ->
-                            analysis.setAnalyzer(executor) { imageProxy ->
-                                val mediaImage = imageProxy.image
-                                if (mediaImage != null && isScanning) {
-                                    val image = InputImage.fromMediaImage(
-                                        mediaImage,
-                                        imageProxy.imageInfo.rotationDegrees
-                                    )
-                                    barcodeScanner.process(image)
-                                        .addOnSuccessListener { barcodes ->
-                                            barcodes.firstOrNull()?.let { barcode ->
-                                                if (barcode.rawValue != null) {
-                                                    onBarcodeDetected(barcode)
-                                                }
-                                            }
-                                        }
-                                        .addOnFailureListener { e ->
-                                            e.printStackTrace()
-                                        }
-                                        .addOnCompleteListener {
-                                            imageProxy.close()
-                                        }
-                                } else {
-                                    imageProxy.close()
-                                }
-                            }
-                        }
-
-                    val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-
-                    try {
-                        cameraProvider.unbindAll()
-                        camera = cameraProvider.bindToLifecycle(
-                            lifecycleOwner,
-                            cameraSelector,
-                            preview,
-                            imageAnalysis
-                        )
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
+    if (failed) {
+        ErrorCard("The camera didn't start. Close other camera apps, or scan a photo instead.")
+        return
+    }
+    AppCard(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .fillMaxSize(0.7f)
+                    .border(3.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large),
+            )
+            if (camera?.cameraInfo?.hasFlashUnit() == true) {
+                FilledTonalIconButton(
+                    onClick = {
+                        light = !light
+                        camera?.cameraControl?.enableTorch(light)
+                    },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp),
+                ) {
+                    if (light) Icon(Icons.Filled.FlashOn, "Turn the light off") else Icon(Icons.Filled.FlashOff, "Turn the light on")
                 }
-            }, ContextCompat.getMainExecutor(ctx))
+            }
+        }
+    }
+}
 
-            previewView
+@OptIn(ExperimentalGetImage::class)
+private fun readFrame(frame: ImageProxy, reader: BarcodeScanner, onFound: (Barcode) -> Unit) {
+    val image = frame.image
+    if (image == null) {
+        frame.close()
+        return
+    }
+    reader.process(InputImage.fromMediaImage(image, frame.imageInfo.rotationDegrees))
+        .addOnSuccessListener { codes -> codes.firstOrNull { it.rawValue != null }?.let(onFound) }
+        .addOnCompleteListener { frame.close() }
+}
+
+private fun readPhoto(context: Context, uri: Uri): Barcode? {
+    val bitmap = decodeUpright(context.contentResolver, uri, PHOTO_PIXELS).bitmap
+    return BarcodeScanning.getClient().use { reader ->
+        Tasks.await(reader.process(InputImage.fromBitmap(bitmap, 0))).firstOrNull { it.rawValue != null }
+    }
+}
+
+// ─── Result ─────────────────────────────────────────────────────────────────
+
+@Composable
+private fun ScanResultCards(scan: Scan, onScanAgain: () -> Unit) {
+    val context = LocalContext.current
+    SectionCard(
+        title = scan.kind,
+        trailing = {
+            CopyButton(scan.text)
+            IconButton(onClick = { context.shareText(scan.text) }) { Icon(Icons.Filled.Share, "Share", Modifier.size(20.dp)) }
         },
-        update = { previewView ->
-            // Update if needed
-        },
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(12.dp))
-    )
+    ) {
+        if (scan.details.isEmpty()) {
+            SelectionContainer { Text(scan.text, style = MaterialTheme.typography.bodyMedium) }
+        } else {
+            Column { scan.details.forEach { (label, value) -> InfoRow(label, value) } }
+        }
+        Hint(scan.format)
+        if (scan.open == null) {
+            ScanAgainButton(ActionTone.PRIMARY, onScanAgain, Modifier.fillMaxWidth())
+        } else {
+            ActionRow {
+                ScanAgainButton(ActionTone.SECONDARY, onScanAgain, Modifier.weight(1f))
+                ActionButton(
+                    scan.openText,
+                    onClick = { startOrTell(context, scan.open, "This phone has no app that opens this.") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
 }
 
 @Composable
-private fun SelectionContainer(content: @Composable () -> Unit) {
-    androidx.compose.foundation.text.selection.SelectionContainer {
-        content()
-    }
+private fun ScanAgainButton(tone: ActionTone, onClick: () -> Unit, modifier: Modifier) {
+    ActionButton("Scan again", onClick, modifier, tone, Icons.Filled.QrCodeScanner)
 }
 
-private fun getBarcodeFormatName(format: Int): String {
-    return when (format) {
-        Barcode.FORMAT_QR_CODE -> "QR Code"
-        Barcode.FORMAT_AZTEC -> "Aztec"
-        Barcode.FORMAT_CODABAR -> "Codabar"
-        Barcode.FORMAT_CODE_39 -> "Code 39"
-        Barcode.FORMAT_CODE_93 -> "Code 93"
-        Barcode.FORMAT_CODE_128 -> "Code 128"
-        Barcode.FORMAT_DATA_MATRIX -> "Data Matrix"
-        Barcode.FORMAT_EAN_8 -> "EAN-8"
-        Barcode.FORMAT_EAN_13 -> "EAN-13"
-        Barcode.FORMAT_ITF -> "ITF"
-        Barcode.FORMAT_PDF417 -> "PDF417"
-        Barcode.FORMAT_UPC_A -> "UPC-A"
-        Barcode.FORMAT_UPC_E -> "UPC-E"
-        else -> "Unknown"
-    }
-}
-
-private fun getBarcodeTypeName(type: Int): String {
-    return when (type) {
-        Barcode.TYPE_URL -> "URL"
-        Barcode.TYPE_WIFI -> "WiFi"
-        Barcode.TYPE_EMAIL -> "Email"
-        Barcode.TYPE_PHONE -> "Phone"
-        Barcode.TYPE_SMS -> "SMS"
-        Barcode.TYPE_GEO -> "Location"
-        Barcode.TYPE_CONTACT_INFO -> "Contact"
-        Barcode.TYPE_CALENDAR_EVENT -> "Calendar"
-        Barcode.TYPE_PRODUCT -> "Product"
-        Barcode.TYPE_ISBN -> "ISBN"
-        Barcode.TYPE_TEXT -> "Text"
-        Barcode.TYPE_DRIVER_LICENSE -> "Driver License"
-        else -> "Text"
-    }
-}
-
-private fun getTypeIcon(type: String) = when (type) {
-    "URL" -> Icons.Filled.Link
-    "WiFi" -> Icons.Filled.Wifi
-    "Email" -> Icons.Filled.Email
-    "Phone" -> Icons.Filled.Phone
-    "SMS" -> Icons.Filled.Sms
-    "Location" -> Icons.Filled.LocationOn
-    "Contact" -> Icons.Filled.Person
-    "Calendar" -> Icons.Filled.CalendarMonth
-    "Product" -> Icons.Filled.ShoppingCart
-    "ISBN" -> Icons.Filled.Book
-    else -> Icons.Filled.TextFields
-}
-
-private fun canOpenContent(result: ScanResult): Boolean {
-    return result.type in listOf("URL", "Phone", "Email", "SMS", "Location")
-}
-
-private fun getOpenButtonText(result: ScanResult): String {
-    return when (result.type) {
-        "URL" -> "Open"
-        "Phone" -> "Call"
-        "Email" -> "Email"
-        "SMS" -> "Message"
-        "Location" -> "Map"
-        else -> "Open"
-    }
-}
-
-private fun copyToClipboard(context: Context, text: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val clip = ClipData.newPlainText("Scanned content", text)
-    clipboard.setPrimaryClip(clip)
-}
-
-private fun openContent(context: Context, result: ScanResult) {
+private fun startOrTell(context: Context, intent: Intent, problem: String) {
     try {
-        val intent = when (result.type) {
-            "URL" -> {
-                val url = if (result.rawValue.startsWith("http://") || result.rawValue.startsWith("https://")) {
-                    result.rawValue
-                } else {
-                    "https://${result.rawValue}"
-                }
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            }
-            "Phone" -> {
-                val phone = result.rawValue.removePrefix("tel:")
-                Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
-            }
-            "Email" -> {
-                if (result.rawValue.startsWith("mailto:")) {
-                    Intent(Intent.ACTION_VIEW, Uri.parse(result.rawValue))
-                } else {
-                    Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${result.rawValue}"))
-                }
-            }
-            "SMS" -> {
-                if (result.rawValue.startsWith("sms:") || result.rawValue.startsWith("smsto:")) {
-                    Intent(Intent.ACTION_VIEW, Uri.parse(result.rawValue))
-                } else {
-                    Intent(Intent.ACTION_VIEW, Uri.parse("sms:${result.rawValue}"))
-                }
-            }
-            "Location" -> {
-                Intent(Intent.ACTION_VIEW, Uri.parse(result.rawValue))
-            }
-            else -> null
-        }
-        intent?.let { context.startActivity(it) }
-    } catch (e: Exception) {
-        e.printStackTrace()
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
     }
+}
+
+@Composable
+private fun ScanHistory(history: List<Scan>, onOpen: (Scan) -> Unit, onClear: () -> Unit) {
+    if (history.isEmpty()) {
+        AppCard(Modifier.fillMaxWidth()) {
+            EmptyState(Icons.Filled.History, "No scans yet", message = "Codes you scan are listed here until you leave.")
+        }
+        return
+    }
+    var query by rememberSaveable { mutableStateOf("") }
+    if (history.size > 15) SearchField(query, { query = it }, "Search scans", Modifier.fillMaxWidth())
+    val matches = history.filter { query.isBlank() || it.text.contains(query.trim(), ignoreCase = true) }
+    SectionTitle("Earlier scans") {
+        IconButton(onClick = onClear) { Icon(Icons.Filled.DeleteSweep, "Clear the list", Modifier.size(20.dp)) }
+    }
+    if (matches.isEmpty()) {
+        Hint("No scan contains “${query.trim()}”.", Modifier.padding(horizontal = 4.dp))
+    } else {
+        AppCard(Modifier.fillMaxWidth()) {
+            matches.forEachIndexed { index, scan ->
+                if (index > 0) RowDivider()
+                ListRow(
+                    scan.text,
+                    onClick = { onOpen(scan) },
+                    subtitle = "${scan.kind} · ${scan.format} · ${scan.time}",
+                    trailing = { CopyButton(scan.text) },
+                )
+            }
+        }
+    }
+}
+
+// ─── What a code holds ──────────────────────────────────────────────────────
+
+private fun describeScan(barcode: Barcode): Scan? {
+    val text = barcode.rawValue ?: return null
+    fun scan(kind: String, details: List<Pair<String, String?>> = emptyList(), openText: String = "", open: Intent? = null) =
+        Scan(
+            text,
+            kind,
+            formatName(barcode.format),
+            details.mapNotNull { (label, value) -> value?.takeIf { it.isNotBlank() }?.let { label to it } },
+            openText,
+            open,
+        )
+    return when (barcode.valueType) {
+        Barcode.TYPE_URL -> scan("Link", openText = "Open", open = view(webAddress(barcode.url?.url ?: text)))
+        Barcode.TYPE_PHONE -> {
+            val number = barcode.phone?.number ?: text.removePrefix("tel:")
+            scan("Phone number", listOf("Number" to number), "Call", Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+        }
+        Barcode.TYPE_EMAIL -> {
+            val email = barcode.email
+            val address = email?.address ?: text.removePrefix("mailto:")
+            val target = emailContent(address, email?.subject.orEmpty(), email?.body.orEmpty())
+            scan(
+                "Email",
+                listOf("To" to address, "Subject" to email?.subject, "Message" to email?.body),
+                "Write email",
+                Intent(Intent.ACTION_SENDTO, Uri.parse(target)),
+            )
+        }
+        Barcode.TYPE_SMS -> {
+            val number = barcode.sms?.phoneNumber.orEmpty()
+            val message = barcode.sms?.message
+            scan(
+                "Text message",
+                listOf("To" to number, "Message" to message),
+                "Write message",
+                Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).putExtra("sms_body", message),
+            )
+        }
+        Barcode.TYPE_GEO -> {
+            val place = barcode.geoPoint?.let { "${it.lat},${it.lng}" }
+            scan(
+                "Location",
+                listOf("Latitude" to barcode.geoPoint?.lat?.toString(), "Longitude" to barcode.geoPoint?.lng?.toString()),
+                "Show on map",
+                view(if (place != null) "geo:$place?q=$place" else text),
+            )
+        }
+        Barcode.TYPE_WIFI -> scan(
+            "Wi-Fi network",
+            listOf(
+                "Network" to barcode.wifi?.ssid,
+                "Password" to barcode.wifi?.password,
+                "Security" to when (barcode.wifi?.encryptionType) {
+                    Barcode.WiFi.TYPE_OPEN -> "None"
+                    Barcode.WiFi.TYPE_WEP -> "WEP"
+                    Barcode.WiFi.TYPE_WPA -> "WPA"
+                    else -> null
+                },
+            ),
+        )
+        Barcode.TYPE_CONTACT_INFO -> {
+            val contact = barcode.contactInfo
+            scan(
+                "Contact",
+                listOf("Name" to contact?.name?.formattedName, "Company" to contact?.organization, "Job title" to contact?.title) +
+                    contact?.phones.orEmpty().map { "Phone" to it.number } +
+                    contact?.emails.orEmpty().map { "Email" to it.address } +
+                    contact?.urls.orEmpty().map { "Website" to it },
+            )
+        }
+        Barcode.TYPE_CALENDAR_EVENT -> {
+            val event = barcode.calendarEvent
+            scan(
+                "Calendar event",
+                listOf(
+                    "Event" to event?.summary,
+                    "Starts" to event?.start?.let(::momentText),
+                    "Ends" to event?.end?.let(::momentText),
+                    "Place" to event?.location,
+                ),
+            )
+        }
+        Barcode.TYPE_PRODUCT -> scan("Product")
+        Barcode.TYPE_ISBN -> scan("Book")
+        Barcode.TYPE_DRIVER_LICENSE -> scan("Driver license")
+        else -> scan("Text")
+    }
+}
+
+private fun view(address: String) = Intent(Intent.ACTION_VIEW, Uri.parse(address))
+
+private fun webAddress(text: String) =
+    if (text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true)) text else "https://$text"
+
+private fun momentText(moment: Barcode.CalendarDateTime): String {
+    val day = "%04d-%02d-%02d".format(Locale.ROOT, moment.year, moment.month, moment.day)
+    val date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(day) ?: return day
+    val shownDay = SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(date)
+    return if (moment.hours < 0) shownDay else shownDay + ", %02d:%02d".format(Locale.ROOT, moment.hours, maxOf(0, moment.minutes))
+}
+
+private fun formatName(format: Int): String = when (format) {
+    Barcode.FORMAT_QR_CODE -> "QR code"
+    Barcode.FORMAT_AZTEC -> "Aztec"
+    Barcode.FORMAT_CODABAR -> "Codabar"
+    Barcode.FORMAT_CODE_39 -> "Code 39"
+    Barcode.FORMAT_CODE_93 -> "Code 93"
+    Barcode.FORMAT_CODE_128 -> "Code 128"
+    Barcode.FORMAT_DATA_MATRIX -> "Data Matrix"
+    Barcode.FORMAT_EAN_8 -> "EAN-8"
+    Barcode.FORMAT_EAN_13 -> "EAN-13"
+    Barcode.FORMAT_ITF -> "ITF"
+    Barcode.FORMAT_PDF417 -> "PDF417"
+    Barcode.FORMAT_UPC_A -> "UPC-A"
+    Barcode.FORMAT_UPC_E -> "UPC-E"
+    else -> "Barcode"
 }

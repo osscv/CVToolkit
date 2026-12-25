@@ -1,5 +1,6 @@
 package cv.toolkit.ui.components
 
+import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -108,7 +110,8 @@ fun HostField(
     enabled: Boolean = true,
     error: String? = null,
 ) {
-    val recent = HostHistory.get(LocalContext.current).hosts
+    val context = LocalContext.current
+    val recent = HostHistory.get(context).hosts
     val focus = LocalFocusManager.current
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         AppTextField(
@@ -118,8 +121,16 @@ fun HostField(
             enabled = enabled,
             label = { Text(label) },
             placeholder = { Text(placeholder) },
-            trailingIcon = if (value.isEmpty() || !enabled) null else {
-                { IconButton(onClick = { onValueChange("") }) { Icon(Icons.Filled.Close, "Clear", Modifier.size(20.dp)) } }
+            trailingIcon = if (!enabled) null else {
+                {
+                    if (value.isEmpty()) {
+                        IconButton(onClick = { context.clipboardHost()?.let(onValueChange) }) {
+                            Icon(Icons.Filled.ContentPaste, "Paste", Modifier.size(20.dp))
+                        }
+                    } else {
+                        IconButton(onClick = { onValueChange("") }) { Icon(Icons.Filled.Close, "Clear", Modifier.size(20.dp)) }
+                    }
+                }
             },
             supportingText = error?.let { { Text(it) } },
             isError = error != null,
@@ -215,4 +226,11 @@ fun HostActionsSheet(host: String, onDismiss: () -> Unit, name: String? = null, 
             }
         }
     }
+}
+
+/** The first line of the clipboard without spaces, short enough to be a host name. */
+private fun Context.clipboardHost(): String? {
+    val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.primaryClip
+    val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text ?: return null
+    return text.trim().lineSequence().first().filterNot(Char::isWhitespace).take(253).ifEmpty { null }
 }

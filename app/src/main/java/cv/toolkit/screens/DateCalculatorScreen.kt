@@ -1,688 +1,190 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import java.text.SimpleDateFormat
-import java.util.*
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppSecondaryButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.R
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SwitchRow
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+private enum class DateMode(val label: String) { BETWEEN("Days between"), SHIFT("Add or subtract"), AGE("Age") }
 
-private fun formatDate(cal: Calendar): String {
-    val sdf = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
-    return sdf.format(cal.time)
-}
-
-private fun calendarOf(year: Int, month: Int, day: Int): Calendar {
-    return Calendar.getInstance().apply {
-        set(Calendar.YEAR, year)
-        set(Calendar.MONTH, month)
-        set(Calendar.DAY_OF_MONTH, day)
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-}
-
-private fun calendarFromMillis(millis: Long): Calendar {
-    return Calendar.getInstance().apply {
-        timeInMillis = millis
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-}
-
-private fun daysBetween(start: Calendar, end: Calendar): Long {
-    val startMs = start.clone() as Calendar
-    val endMs = end.clone() as Calendar
-    startMs.set(Calendar.HOUR_OF_DAY, 0); startMs.set(Calendar.MINUTE, 0)
-    startMs.set(Calendar.SECOND, 0); startMs.set(Calendar.MILLISECOND, 0)
-    endMs.set(Calendar.HOUR_OF_DAY, 0); endMs.set(Calendar.MINUTE, 0)
-    endMs.set(Calendar.SECOND, 0); endMs.set(Calendar.MILLISECOND, 0)
-    val diffMs = endMs.timeInMillis - startMs.timeInMillis
-    return diffMs / (24 * 60 * 60 * 1000)
-}
-
-private fun calculateYearsMonthsDays(start: Calendar, end: Calendar): Triple<Int, Int, Int> {
-    // Ensure start <= end
-    val (s, e) = if (start.before(end)) Pair(start.clone() as Calendar, end.clone() as Calendar)
-    else Pair(end.clone() as Calendar, start.clone() as Calendar)
-
-    var years = e.get(Calendar.YEAR) - s.get(Calendar.YEAR)
-    var months = e.get(Calendar.MONTH) - s.get(Calendar.MONTH)
-    var days = e.get(Calendar.DAY_OF_MONTH) - s.get(Calendar.DAY_OF_MONTH)
-
-    if (days < 0) {
-        months--
-        val temp = s.clone() as Calendar
-        temp.add(Calendar.YEAR, years)
-        temp.add(Calendar.MONTH, months + 1) // go one month ahead
-        // days in previous month
-        val prevMonth = temp.clone() as Calendar
-        prevMonth.add(Calendar.MONTH, -1)
-        val daysInPrevMonth = prevMonth.getActualMaximum(Calendar.DAY_OF_MONTH)
-        days += daysInPrevMonth
-    }
-    if (months < 0) {
-        years--
-        months += 12
-    }
-    return Triple(years, months, days)
-}
-
-private fun getDayOfWeekName(cal: Calendar): String {
-    val sdf = SimpleDateFormat("EEEE", Locale.getDefault())
-    return sdf.format(cal.time)
-}
-
-// ─── Screen ──────────────────────────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateCalculatorScreen(navController: NavController) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabTitles = listOf("Days Between", "Add/Subtract", "Age Calculator")
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Date Calculator") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selectedTab,
-                modifier = Modifier.fillMaxWidth(),
-                edgePadding = 16.dp,
-                divider = {}
-            ) {
-                tabTitles.forEachIndexed { index, title ->
-                    Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        text = { Text(title) }
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                when (selectedTab) {
-                    0 -> DaysBetweenTab()
-                    1 -> AddSubtractTab()
-                    2 -> AgeCalculatorTab()
-                }
-            }
-
+    var mode by rememberSaveable { mutableStateOf(DateMode.BETWEEN) }
+    val report = remember { mutableStateOf(emptyList<Pair<String, String?>>()) }
+    ToolPage(
+        stringResource(R.string.date_calculator_title),
+        { navController.popBackStack() },
+        actions = { ShareResultAction(report.value.isNotEmpty()) { resultReport(mode.label, report.value) } },
+    ) {
+        ChipSelector(DateMode.entries, mode, { mode = it }) { it.label }
+        when (mode) {
+            DateMode.BETWEEN -> DaysBetween { report.value = it }
+            DateMode.SHIFT -> ShiftDate { report.value = it }
+            DateMode.AGE -> Age { report.value = it }
         }
     }
 }
 
-// ─── Tab 1: Days Between Dates ───────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DaysBetweenTab() {
-    val today = Calendar.getInstance()
-    var startDate by remember {
-        mutableStateOf(calendarOf(today.get(Calendar.YEAR), today.get(Calendar.MONTH), today.get(Calendar.DAY_OF_MONTH)))
-    }
-    var endDate by remember {
-        mutableStateOf(calendarOf(today.get(Calendar.YEAR), today.get(Calendar.MONTH), today.get(Calendar.DAY_OF_MONTH)))
-    }
-    var includeEndDate by remember { mutableStateOf(false) }
-    var showStartPicker by remember { mutableStateOf(false) }
-    var showEndPicker by remember { mutableStateOf(false) }
+private fun DaysBetween(onReport: (List<Pair<String, String?>>) -> Unit) {
+    var start by rememberSaveable { mutableLongStateOf(epochDayToday()) }
+    var end by rememberSaveable { mutableLongStateOf(epochDayToday() + 30) }
+    var countEnd by rememberSaveable { mutableStateOf(false) }
+    val first = min(start, end)
+    val last = max(start, end) + if (countEnd) 1 else 0
+    val days = last - first
 
-    // Date picker dialogs
-    if (showStartPicker) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = startDate.timeInMillis
+    SectionCard {
+        SwapFields(
+            onSwap = { start = end.also { end = start } },
+            from = { DayField("From", start, { start = it }) },
+            to = { DayField("To", end, { end = it }) },
         )
-        DatePickerDialog(
-            onDismissRequest = { showStartPicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { millis ->
-                        startDate = calendarFromMillis(millis)
-                    }
-                    showStartPicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showStartPicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = state)
+        SwitchRow("Count the last day too", countEnd, { countEnd = it })
+    }
+    val span = spanText(spanBetween(first, last))
+    val units = listOf(
+        "Weeks" to if (days % 7 == 0L) amount(days / 7, "week") else "${amount(days / 7, "week")}, ${amount(days % 7, "day")}",
+        "Monday to Friday" to amount(workdaysBetween(first, last), "day"),
+        "Hours" to amount(days * 24, "hour"),
+    )
+    SideEffect {
+        onReport(listOf("From" to dateText(start), "To" to dateText(end), "Time between" to amount(days, "day"), "Years, months, days" to span) + units)
+    }
+    ResultFigure(
+        if (end < start) "Counted backwards" else "Time between",
+        amount(days, "day"),
+        note = span,
+        copy = days.toString(),
+    )
+    InfoRowsCard("In other units", units)
+}
+
+@Composable
+private fun ShiftDate(onReport: (List<Pair<String, String?>>) -> Unit) {
+    var start by rememberSaveable { mutableLongStateOf(epochDayToday()) }
+    var subtract by rememberSaveable { mutableStateOf(false) }
+    var years by rememberSaveable { mutableStateOf("") }
+    var months by rememberSaveable { mutableStateOf("") }
+    var weeks by rememberSaveable { mutableStateOf("") }
+    var days by rememberSaveable { mutableStateOf("") }
+
+    SectionCard {
+        DayField("Start date", start, { start = it })
+        PillTabs(listOf(false, true), subtract, { subtract = it }) { if (it) "Subtract" else "Add" }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            NumberField("Years", years, { years = it }, {}, Modifier.weight(1f), placeholder = "0")
+            NumberField("Months", months, { months = it }, {}, Modifier.weight(1f), placeholder = "0")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            NumberField("Weeks", weeks, { weeks = it }, {}, Modifier.weight(1f), placeholder = "0")
+            NumberField("Days", days, { days = it }, {}, Modifier.weight(1f), placeholder = "0")
         }
     }
-
-    if (showEndPicker) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = endDate.timeInMillis
+    val label = if (subtract) "Date before" else "Date after"
+    val result = shiftDate(start, years.count(), months.count(), weeks.count(), days.count(), subtract)
+    SideEffect {
+        val amounts = listOf("Years" to years, "Months" to months, "Weeks" to weeks, "Days" to days).filter { it.second.count() > 0 }
+        onReport(if (result == null) emptyList() else listOf("Start date" to dateText(start)) + amounts + (label to dateText(result, "EEE, d MMM yyyy")))
+    }
+    if (result == null) {
+        ErrorCard("The result has to be between the years 1 and 9999.")
+    } else {
+        ResultFigure(
+            label,
+            dateText(result),
+            note = "${dateText(result, "EEEE")}, ${amount(abs(result - start), "day")} ${if (subtract) "earlier" else "later"}",
         )
-        DatePickerDialog(
-            onDismissRequest = { showEndPicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { millis ->
-                        endDate = calendarFromMillis(millis)
-                    }
-                    showEndPicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEndPicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = state)
-        }
-    }
-
-    // Start date
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Start Date", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            AppSecondaryButton(
-                onClick = { showStartPicker = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(formatDate(startDate))
-            }
-        }
-    }
-
-    // End date
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("End Date", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            AppSecondaryButton(
-                onClick = { showEndPicker = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(formatDate(endDate))
-            }
-        }
-    }
-
-    // Include end date toggle
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Include end date", style = MaterialTheme.typography.bodyMedium)
-            Switch(checked = includeEndDate, onCheckedChange = { includeEndDate = it })
-        }
-    }
-
-    // Results
-    val rawDays = daysBetween(startDate, endDate)
-    val totalDays = kotlin.math.abs(rawDays) + if (includeEndDate) 1 else 0
-    val (years, months, days) = calculateYearsMonthsDays(startDate, endDate)
-
-    val weeksWhole = totalDays / 7
-    val weeksDaysRemainder = totalDays % 7
-
-    // Months + days breakdown
-    val adjustedMonths = if (includeEndDate && days == 0 && (years > 0 || months > 0)) {
-        // edge case: exact month boundary with include end date
-        months
-    } else months
-    val adjustedDays = if (includeEndDate) days + 1 else days
-    val carryMonth = if (adjustedDays >= 30) 1 else 0
-    val finalMonths = adjustedMonths + carryMonth + (years * 12)
-    val finalDaysInMonthBreakdown = if (carryMonth > 0) adjustedDays - 30 else adjustedDays
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("Results", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            HorizontalDivider()
-
-            ResultRow("Total Days", "$totalDays days")
-            ResultRow("Weeks + Days", "$weeksWhole weeks, $weeksDaysRemainder days")
-
-            val yearsAdj = if (includeEndDate) {
-                calculateYearsMonthsDays(
-                    startDate,
-                    (endDate.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
-                )
-            } else {
-                Triple(years, months, days)
-            }
-            ResultRow(
-                "Years + Months + Days",
-                "${yearsAdj.first} years, ${yearsAdj.second} months, ${yearsAdj.third} days"
-            )
-
-            if (rawDays < 0) {
-                Text(
-                    "Note: Start date is after end date",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-        }
     }
 }
 
-// ─── Tab 2: Add / Subtract Days ──────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddSubtractTab() {
-    val today = Calendar.getInstance()
-    var startDate by remember {
-        mutableStateOf(calendarOf(today.get(Calendar.YEAR), today.get(Calendar.MONTH), today.get(Calendar.DAY_OF_MONTH)))
-    }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var isAdd by remember { mutableStateOf(true) }
-    var daysInput by remember { mutableStateOf("0") }
-    var weeksInput by remember { mutableStateOf("0") }
-    var monthsInput by remember { mutableStateOf("0") }
-    var yearsInput by remember { mutableStateOf("0") }
-
-    if (showDatePicker) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = startDate.timeInMillis
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { millis ->
-                        startDate = calendarFromMillis(millis)
-                    }
-                    showDatePicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = state)
-        }
-    }
-
-    // Start date
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Start Date", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            AppSecondaryButton(
-                onClick = { showDatePicker = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(formatDate(startDate))
-            }
-        }
-    }
-
-    // Add / Subtract toggle
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Operation", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppFilterChip(
-                    selected = isAdd,
-                    onClick = { isAdd = true },
-                    label = { Text("Add") },
-                    leadingIcon = if (isAdd) {
-                        { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    } else null,
-                    modifier = Modifier.weight(1f)
-                )
-                AppFilterChip(
-                    selected = !isAdd,
-                    onClick = { isAdd = false },
-                    label = { Text("Subtract") },
-                    leadingIcon = if (!isAdd) {
-                        { Icon(Icons.Default.Remove, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                    } else null,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-
-    // Duration inputs
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("Duration", style = MaterialTheme.typography.labelLarge)
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppTextField(
-                    value = yearsInput,
-                    onValueChange = { yearsInput = it.filter { c -> c.isDigit() } },
-                    label = { Text("Years") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-                AppTextField(
-                    value = monthsInput,
-                    onValueChange = { monthsInput = it.filter { c -> c.isDigit() } },
-                    label = { Text("Months") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppTextField(
-                    value = weeksInput,
-                    onValueChange = { weeksInput = it.filter { c -> c.isDigit() } },
-                    label = { Text("Weeks") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-                AppTextField(
-                    value = daysInput,
-                    onValueChange = { daysInput = it.filter { c -> c.isDigit() } },
-                    label = { Text("Days") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-            }
-        }
-    }
-
-    // Result
-    val resultDate = remember(startDate, isAdd, daysInput, weeksInput, monthsInput, yearsInput) {
-        try {
-            val d = daysInput.toIntOrNull() ?: 0
-            val w = weeksInput.toIntOrNull() ?: 0
-            val m = monthsInput.toIntOrNull() ?: 0
-            val y = yearsInput.toIntOrNull() ?: 0
-            val sign = if (isAdd) 1 else -1
-
-            (startDate.clone() as Calendar).apply {
-                add(Calendar.YEAR, y * sign)
-                add(Calendar.MONTH, m * sign)
-                add(Calendar.DAY_OF_MONTH, (w * 7 + d) * sign)
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    resultDate?.let { result ->
-        AppCard(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Result", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                HorizontalDivider()
-
-                Text(
-                    formatDate(result),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-
-                Text(
-                    getDayOfWeekName(result),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                )
-
-                val totalDiff = kotlin.math.abs(daysBetween(startDate, result))
-                Text(
-                    "$totalDiff days ${if (isAdd) "after" else "before"} start date",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                )
-            }
-        }
-    }
-}
-
-// ─── Tab 3: Age Calculator ───────────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AgeCalculatorTab() {
-    val today = Calendar.getInstance()
-    var birthDate by remember {
-        mutableStateOf(calendarOf(2000, Calendar.JANUARY, 1))
-    }
-    var showDatePicker by remember { mutableStateOf(false) }
-
-    if (showDatePicker) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = birthDate.timeInMillis
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { millis ->
-                        birthDate = calendarFromMillis(millis)
-                    }
-                    showDatePicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = state)
-        }
-    }
-
-    // Birth date
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Date of Birth", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            AppSecondaryButton(
-                onClick = { showDatePicker = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.Cake, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(formatDate(birthDate))
-            }
-        }
-    }
-
-    // Validation
-    if (!birthDate.before(today)) {
-        AppCard(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-        ) {
-            Text(
-                "Please select a birth date in the past",
-                modifier = Modifier.padding(16.dp),
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
+private fun Age(onReport: (List<Pair<String, String?>>) -> Unit) {
+    var born by rememberSaveable { mutableLongStateOf(epochDay(Ymd(2000, 1, 1))) }
+    val now = epochDayToday()
+    SectionCard { DayField("Date of birth", born, { born = it }) }
+    if (born > now) {
+        SideEffect { onReport(emptyList()) }
+        ErrorCard("This date is in the future. Choose a date of birth up to today.")
         return
     }
-
-    // Age calculation
-    val (years, months, days) = calculateYearsMonthsDays(birthDate, today)
-    val totalDaysLived = daysBetween(birthDate, today)
-    val dayOfWeekBorn = getDayOfWeekName(birthDate)
-
-    // Next birthday
-    val nextBirthday = (birthDate.clone() as Calendar).apply {
-        set(Calendar.YEAR, today.get(Calendar.YEAR))
-        if (!after(today)) {
-            add(Calendar.YEAR, 1)
-        }
+    val age = spanBetween(born, now)
+    val next = nextBirthday(born, now)
+    val wait = next - now
+    val birthday = listOf(
+        "Date" to dateText(next, "EEE, d MMM yyyy"),
+        "Turns" to (dateOf(next).year - dateOf(born).year).toString(),
+        "In" to when (wait) {
+            0L -> "Today"
+            1L -> "Tomorrow"
+            else -> amount(wait, "day")
+        },
+    )
+    val lived = listOf(
+        "Born on a" to dateText(born, "EEEE"),
+        "Months" to number(age.years * 12L + age.months),
+        "Weeks" to number((now - born) / 7),
+        "Days" to number(now - born),
+        "Hours" to number((now - born) * 24),
+    )
+    SideEffect {
+        onReport(listOf("Date of birth" to dateText(born), "Age" to spanText(age), "Next birthday" to dateText(next, "EEE, d MMM yyyy")) + lived)
     }
-    val daysUntilBirthday = daysBetween(today, nextBirthday)
-
-    // Exact age
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("Your Age", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            HorizontalDivider()
-
-            Text(
-                "$years years, $months months, $days days",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-        }
-    }
-
-    // Details
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            HorizontalDivider()
-
-            ResultRow("Total Days Lived", "$totalDaysLived days")
-            ResultRow("Total Weeks Lived", "${totalDaysLived / 7} weeks")
-            ResultRow("Total Months", "${years * 12 + months} months")
-            ResultRow("Born on", dayOfWeekBorn)
-        }
-    }
-
-    // Next birthday
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("Next Birthday", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            HorizontalDivider()
-
-            Text(
-                formatDate(nextBirthday),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onTertiaryContainer
-            )
-
-            val turningAge = nextBirthday.get(Calendar.YEAR) - birthDate.get(Calendar.YEAR)
-            Text(
-                "Turning $turningAge in $daysUntilBirthday days",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f)
-            )
-
-            Text(
-                getDayOfWeekName(nextBirthday),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f)
-            )
-        }
-    }
+    ResultFigure(
+        "Age",
+        amount(age.years.toLong(), "year"),
+        note = "${amount(age.months.toLong(), "month")} and ${amount(age.days.toLong(), "day")} since the last birthday",
+        copy = spanText(age),
+    )
+    InfoRowsCard("Next birthday", birthday)
+    InfoRowsCard("Since birth", lived)
+    if (dateOf(born).let { it.month == 2 && it.day == 29 }) HintText("In years without a 29 February, the birthday counts on 1 March.")
 }
 
-// ─── Shared Components ───────────────────────────────────────────────────────
+private fun String.count(): Long = toLongOrNull() ?: 0
 
-@Composable
-private fun ResultRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold
-        )
-    }
+private fun number(value: Long): String = String.format(Locale.US, "%,d", value)
+
+private fun amount(value: Long, unit: String): String = "${number(value)} $unit${if (value == 1L) "" else "s"}"
+
+/** "1 year, 2 months, 3 days"; parts that are zero are left out. */
+internal fun spanText(span: DateSpan): String {
+    val parts = listOf(span.years to "year", span.months to "month", span.days to "day").filter { it.first > 0 }
+    return if (parts.isEmpty()) "0 days" else parts.joinToString(", ") { amount(it.first.toLong(), it.second) }
+}
+
+/** Years and months move first, then weeks and days. Null outside the years 1 to 9999. */
+internal fun shiftDate(start: Long, years: Long, months: Long, weeks: Long, days: Long, subtract: Boolean): Long? {
+    val sign = if (subtract) -1 else 1
+    val result = plusMonths(start, sign * (years * 12 + months)) + sign * (weeks * 7 + days)
+    return result.takeIf { dateOf(it).year in 1..9999 }
+}
+
+/** The next birthday from [now] on, which may be today. */
+internal fun nextBirthday(born: Long, now: Long): Long {
+    val birth = dateOf(born)
+    fun inYear(year: Int) =
+        epochDay(if (birth.month == 2 && birth.day == 29 && !isLeapYear(year)) Ymd(year, 3, 1) else Ymd(year, birth.month, birth.day))
+    val year = dateOf(now).year
+    return inYear(year).takeIf { it >= now } ?: inYear(year + 1)
 }

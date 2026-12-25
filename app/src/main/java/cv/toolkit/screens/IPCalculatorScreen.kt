@@ -1,507 +1,210 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import kotlinx.coroutines.launch
+import cv.toolkit.R
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppSegmentedRow
-import cv.toolkit.ui.components.AppSegment
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.theme.MonoText
+import java.util.Locale
 
-enum class IPInputFormat(val label: String) {
-    DECIMAL("Decimal (192.168.1.1)"),
-    BINARY("Binary"),
-    HEX("Hexadecimal"),
-    INTEGER("Integer (32-bit)")
+internal enum class Ipv4Format(val label: String, val example: String, val help: String, val keyboard: KeyboardType) {
+    DECIMAL("Decimal", "192.168.1.1", "Four numbers from 0 to 255 with dots between them", KeyboardType.Decimal),
+    BINARY("Binary", "11000000.10101000.00000001.00000001", "32 digits, 0 or 1. Dots are optional.", KeyboardType.Decimal),
+    HEX("Hex", "C0.A8.01.01", "8 digits, 0 to 9 and A to F. Dots are optional.", KeyboardType.Ascii),
+    INTEGER("Integer", "3232235777", "A whole number from 0 to 4294967295", KeyboardType.Number),
 }
 
-data class IPConversionResult(
-    val decimal: String,
-    val binary: String,
-    val binaryDotted: String,
-    val hex: String,
-    val hexDotted: String,
-    val integer: Long,
-    val octalDotted: String,
-    val ipClass: String,
-    val ipType: String,
-    val isValid: Boolean,
-    val octets: List<Int>
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IPCalculatorScreen(navController: NavController) {
-    var inputValue by remember { mutableStateOf("192.168.1.1") }
-    var selectedFormat by remember { mutableStateOf(IPInputFormat.DECIMAL) }
-    var result by remember { mutableStateOf<IPConversionResult?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+    var format by rememberSaveable { mutableStateOf(Ipv4Format.DECIMAL) }
+    var input by rememberSaveable { mutableStateOf(Ipv4Format.DECIMAL.example) }
+    val address = parseIpv4(input, format)
+    val invalid = input.isNotBlank() && address == null
 
-    fun convertIP() {
-        errorMessage = null
-        result = null
+    val kind = address?.let(::ipv4Kind)
+    val written = address?.let(::writtenForms).orEmpty()
+    val type = if (address == null) emptyList() else listOf("Use" to kind?.name, "Range" to kind?.range, "Class" to ipv4Class(address))
 
-        try {
-            val octets = when (selectedFormat) {
-                IPInputFormat.DECIMAL -> parseDecimalIP(inputValue.trim())
-                IPInputFormat.BINARY -> parseBinaryIP(inputValue.trim())
-                IPInputFormat.HEX -> parseHexIP(inputValue.trim())
-                IPInputFormat.INTEGER -> parseIntegerIP(inputValue.trim())
-            }
-
-            if (octets.any { it < 0 || it > 255 }) {
-                errorMessage = "Each octet must be between 0 and 255"
-                return
-            }
-
-            result = calculateConversions(octets)
-        } catch (e: Exception) {
-            errorMessage = e.message ?: "Invalid input format"
-        }
-    }
-
-    // Auto-convert when input changes
-    LaunchedEffect(inputValue, selectedFormat) {
-        if (inputValue.isNotBlank()) {
-            convertIP()
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("IP Calculator") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Input format selector
-            Text("Input Format", style = MaterialTheme.typography.labelMedium)
-            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
-                IPInputFormat.entries.forEachIndexed { index, format ->
-                    AppSegment(
-                        selected = selectedFormat == format,
-                        onClick = {
-                            selectedFormat = format
-                            // Clear input when changing format
-                            inputValue = when (format) {
-                                IPInputFormat.DECIMAL -> "192.168.1.1"
-                                IPInputFormat.BINARY -> "11000000.10101000.00000001.00000001"
-                                IPInputFormat.HEX -> "C0.A8.01.01"
-                                IPInputFormat.INTEGER -> "3232235777"
-                            }
-                        }
-                    ) {
-                        Text(
-                            when (format) {
-                                IPInputFormat.DECIMAL -> "Decimal"
-                                IPInputFormat.BINARY -> "Binary"
-                                IPInputFormat.HEX -> "Hex"
-                                IPInputFormat.INTEGER -> "Integer"
-                            },
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                }
-            }
-
-            // Input field
+    ToolPage(
+        stringResource(R.string.ip_calc_title),
+        { navController.popBackStack() },
+        actions = { ShareResultAction(address != null) { resultReport("IP address $input", written + type) } },
+    ) {
+        SectionCard {
+            ChipSelector(Ipv4Format.entries, format, { next ->
+                // The address stays the same, only the way it is written changes.
+                input = address?.let { formatIpv4(it, next) } ?: ""
+                format = next
+            }) { it.label }
             AppTextField(
-                value = inputValue,
-                onValueChange = { inputValue = it },
-                label = { Text(selectedFormat.label) },
-                placeholder = {
-                    Text(
-                        when (selectedFormat) {
-                            IPInputFormat.DECIMAL -> "192.168.1.1"
-                            IPInputFormat.BINARY -> "11000000.10101000.00000001.00000001"
-                            IPInputFormat.HEX -> "C0.A8.01.01 or C0A80101"
-                            IPInputFormat.INTEGER -> "3232235777"
-                        }
-                    )
-                },
+                value = input,
+                onValueChange = { input = it },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Calculate, null) },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = if (selectedFormat == IPInputFormat.INTEGER)
-                        KeyboardType.Number else KeyboardType.Ascii
-                ),
-                isError = errorMessage != null
+                textStyle = MonoText.Body,
+                label = { Text("IPv4 address") },
+                placeholder = { Text(format.example) },
+                trailingIcon = if (input.isEmpty()) null else {
+                    { ClearButton { input = "" } }
+                },
+                supportingText = { Text(format.help) },
+                isError = invalid,
+                keyboardOptions = KeyboardOptions(keyboardType = format.keyboard, imeAction = ImeAction.Done),
+                singleLine = format != Ipv4Format.BINARY,
             )
-
-            // Error message
-            errorMessage?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        if (address != null) {
+            CopyRowsCard("Written as", written)
+            InfoRowsCard("Type", type)
+            SectionCard(title = "Octets") {
+                ByteTable(octetsOf(address))
             }
-
-            // Results
-            result?.let { r ->
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    item {
-                        Text("Conversion Results", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-
-                    // All Formats Card
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text("IP Address Formats", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-
-                                ConversionRow("Decimal (Dotted)", r.decimal, clipboard)
-                                ConversionRow("Binary (Dotted)", r.binaryDotted, clipboard)
-                                ConversionRow("Binary (Full)", r.binary, clipboard)
-                                ConversionRow("Hexadecimal (Dotted)", r.hexDotted, clipboard)
-                                ConversionRow("Hexadecimal", r.hex, clipboard)
-                                ConversionRow("Integer (32-bit)", r.integer.toString(), clipboard)
-                                ConversionRow("Octal (Dotted)", r.octalDotted, clipboard)
-                            }
-                        }
-                    }
-
-                    // Octet Breakdown Card
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("Octet Breakdown", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    r.octets.forEachIndexed { index, octet ->
-                                        OctetCard(index + 1, octet)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // IP Classification Card
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("IP Classification", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                                InfoRow("IP Class", r.ipClass)
-                                InfoRow("IP Type", r.ipType)
-                            }
-                        }
-                    }
-
-                    // Bit Position Reference
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("Bit Position Reference", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Position:  128  64  32  16   8   4   2   1",
-                                    fontFamily = FontFamily.Monospace,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Text(
-                                    "Bit:         7   6   5   4   3   2   1   0",
-                                    fontFamily = FontFamily.Monospace,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text("Common Values:", style = MaterialTheme.typography.labelMedium)
-                                Text("255 = 11111111, 254 = 11111110, 252 = 11111100", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                                Text("248 = 11111000, 240 = 11110000, 224 = 11100000", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                                Text("192 = 11000000, 128 = 10000000, 0 = 00000000", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                            }
-                        }
-                    }
-                }
-            }
-
+        }
+        SectionCard(title = "Common mask values") {
+            ByteTable(listOf(255, 254, 252, 248, 240, 224, 192, 128, 0))
+            HintText("Bits from left to right are worth 128, 64, 32, 16, 8, 4, 2 and 1.")
         }
     }
 }
 
-@Composable
-private fun ConversionRow(
-    label: String,
-    value: String,
-    clipboard: androidx.compose.ui.platform.Clipboard
-) {
-    var showCopied by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(showCopied) {
-        if (showCopied) {
-            kotlinx.coroutines.delay(1500)
-            showCopied = false
-        }
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                value,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-        IconButton(
-            onClick = {
-                scope.launch {
-                    clipboard.setClipEntry(
-                        androidx.compose.ui.platform.ClipEntry(
-                            android.content.ClipData.newPlainText("ip", value)
-                        )
-                    )
-                }
-                showCopied = true
-            },
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                if (showCopied) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                contentDescription = "Copy",
-                modifier = Modifier.size(18.dp),
-                tint = if (showCopied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
+private fun writtenForms(address: Long): List<Pair<String, String>> = listOf(
+    "Decimal" to formatIpv4(address, Ipv4Format.DECIMAL),
+    "Binary" to formatIpv4(address, Ipv4Format.BINARY),
+    "Binary without dots" to formatIpv4(address, Ipv4Format.BINARY).replace(".", ""),
+    "Hexadecimal" to "0x" + formatIpv4(address, Ipv4Format.HEX).replace(".", ""),
+    "Hexadecimal with dots" to formatIpv4(address, Ipv4Format.HEX),
+    "Integer" to address.toString(),
+    "Octal" to octetsOf(address).joinToString(".") { it.toString(8).padStart(3, '0') },
+)
 
 @Composable
-private fun OctetCard(octetNumber: Int, value: Int) {
-    AppCard(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("Octet $octetNumber", style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.height(4.dp))
-            Text(value.toString(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Text(
+private fun ByteTable(values: List<Int>) {
+    Column {
+        ByteRow("Decimal", "Hex", "Binary", MaterialTheme.typography.labelMedium, MaterialTheme.colorScheme.onSurfaceVariant)
+        values.forEach { value ->
+            RowDivider()
+            ByteRow(
+                "$value",
+                String.format(Locale.US, "%02X", value),
                 value.toString(2).padStart(8, '0'),
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall
-            )
-            Text(
-                "0x${value.toString(16).uppercase().padStart(2, '0')}",
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                MonoText.Body,
+                MaterialTheme.colorScheme.onSurface,
             )
         }
     }
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontWeight = FontWeight.Medium)
+private fun ByteRow(decimal: String, hex: String, binary: String, style: TextStyle, color: Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(decimal, Modifier.weight(1f), style = style, color = color)
+        Text(hex, Modifier.weight(0.8f), style = style, color = color, textAlign = TextAlign.End)
+        Text(binary, Modifier.weight(1.6f), style = style, color = color, textAlign = TextAlign.End)
     }
 }
 
-// Parsing functions
-private fun parseDecimalIP(input: String): List<Int> {
-    val parts = input.split(".")
-    if (parts.size != 4) throw IllegalArgumentException("Invalid decimal IP format. Use: 192.168.1.1")
-    return parts.map {
-        it.toIntOrNull() ?: throw IllegalArgumentException("Invalid octet: $it")
-    }
-}
+// ─── Addresses ──────────────────────────────────────────────────────────────
 
-private fun parseBinaryIP(input: String): List<Int> {
-    // Remove spaces and dots for flexibility
-    val cleaned = input.replace(" ", "").replace(".", "")
-
-    if (cleaned.length != 32 || !cleaned.all { it == '0' || it == '1' }) {
-        // Try dotted binary format
-        val parts = input.split(".")
-        if (parts.size == 4) {
-            return parts.map { part ->
-                val cleanPart = part.replace(" ", "")
-                if (cleanPart.length != 8 || !cleanPart.all { it == '0' || it == '1' }) {
-                    throw IllegalArgumentException("Invalid binary octet: $part")
-                }
-                cleanPart.toInt(2)
-            }
+/** The address as a number from 0 to 4294967295, or null when [text] isn't one in this [format]. */
+internal fun parseIpv4(text: String, format: Ipv4Format): Long? {
+    // Number keyboards in some languages only offer a comma.
+    val compact = text.filterNot { it.isWhitespace() }.replace(',', '.')
+    return when (format) {
+        Ipv4Format.DECIMAL -> {
+            val parts = compact.split('.')
+            if (parts.size != 4) return null
+            joinOctets(parts.map { it.toOctet(10, 3) ?: return null })
         }
-        throw IllegalArgumentException("Invalid binary format. Use: 11000000.10101000.00000001.00000001")
+        Ipv4Format.BINARY -> digitsToOctets(compact, 2, 8)
+        Ipv4Format.HEX -> digitsToOctets(compact.removePrefix("0x").removePrefix("0X"), 16, 2)
+        Ipv4Format.INTEGER -> compact.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toLongOrNull()?.takeIf { it in 0..0xFFFFFFFFL }
     }
-
-    return listOf(
-        cleaned.substring(0, 8).toInt(2),
-        cleaned.substring(8, 16).toInt(2),
-        cleaned.substring(16, 24).toInt(2),
-        cleaned.substring(24, 32).toInt(2)
-    )
 }
 
-private fun parseHexIP(input: String): List<Int> {
-    val cleaned = input.replace(" ", "").replace("0x", "").replace("0X", "")
-
-    // Try dotted hex format (C0.A8.01.01)
-    if (cleaned.contains(".")) {
-        val parts = cleaned.split(".")
-        if (parts.size != 4) throw IllegalArgumentException("Invalid hex format")
-        return parts.map {
-            it.toIntOrNull(16) ?: throw IllegalArgumentException("Invalid hex octet: $it")
-        }
+/** With dots each part may drop its leading zeros; without them every digit is needed. */
+private fun digitsToOctets(text: String, radix: Int, width: Int): Long? {
+    val parts = if ('.' in text) text.split('.') else {
+        if (text.length != width * 4) return null
+        text.chunked(width)
     }
-
-    // Try continuous hex format (C0A80101)
-    if (cleaned.length == 8 && cleaned.all { it.isDigit() || it.uppercaseChar() in 'A'..'F' }) {
-        return listOf(
-            cleaned.substring(0, 2).toInt(16),
-            cleaned.substring(2, 4).toInt(16),
-            cleaned.substring(4, 6).toInt(16),
-            cleaned.substring(6, 8).toInt(16)
-        )
-    }
-
-    throw IllegalArgumentException("Invalid hex format. Use: C0.A8.01.01 or C0A80101")
+    if (parts.size != 4) return null
+    return joinOctets(parts.map { it.toOctet(radix, width) ?: return null })
 }
 
-private fun parseIntegerIP(input: String): List<Int> {
-    val value = input.toLongOrNull()
-        ?: throw IllegalArgumentException("Invalid integer value")
-
-    if (value < 0 || value > 4294967295L) {
-        throw IllegalArgumentException("Integer must be between 0 and 4294967295")
-    }
-
-    return listOf(
-        ((value shr 24) and 0xFF).toInt(),
-        ((value shr 16) and 0xFF).toInt(),
-        ((value shr 8) and 0xFF).toInt(),
-        (value and 0xFF).toInt()
-    )
+private fun String.toOctet(radix: Int, maxLength: Int): Int? {
+    if (isEmpty() || length > maxLength || any { Character.digit(it, radix) < 0 }) return null
+    return toInt(radix).takeIf { it in 0..255 }
 }
 
-private fun calculateConversions(octets: List<Int>): IPConversionResult {
-    val decimal = octets.joinToString(".")
+private fun joinOctets(octets: List<Int>): Long = octets.fold(0L) { sum, octet -> (sum shl 8) or octet.toLong() }
 
-    val binaryOctets = octets.map { it.toString(2).padStart(8, '0') }
-    val binaryDotted = binaryOctets.joinToString(".")
-    val binary = binaryOctets.joinToString("")
+internal fun octetsOf(address: Long): List<Int> = listOf(24, 16, 8, 0).map { ((address shr it) and 0xFF).toInt() }
 
-    val hexOctets = octets.map { it.toString(16).uppercase().padStart(2, '0') }
-    val hexDotted = hexOctets.joinToString(".")
-    val hex = "0x${hexOctets.joinToString("")}"
+internal fun formatIpv4(address: Long, format: Ipv4Format): String = when (format) {
+    Ipv4Format.DECIMAL -> octetsOf(address).joinToString(".")
+    Ipv4Format.BINARY -> octetsOf(address).joinToString(".") { it.toString(2).padStart(8, '0') }
+    Ipv4Format.HEX -> octetsOf(address).joinToString(".") { String.format(Locale.US, "%02X", it) }
+    Ipv4Format.INTEGER -> address.toString()
+}
 
-    val integer = (octets[0].toLong() shl 24) or
-            (octets[1].toLong() shl 16) or
-            (octets[2].toLong() shl 8) or
-            octets[3].toLong()
+internal data class Ipv4Kind(val name: String, val range: String? = null)
 
-    val octalDotted = octets.joinToString(".") { it.toString(8).padStart(3, '0') }
+private class SpecialRange(val network: String, val prefix: Int, val name: String)
 
-    // Determine IP class
-    val ipClass = when {
-        octets[0] in 1..126 -> "Class A (1.0.0.0 - 126.255.255.255)"
-        octets[0] in 128..191 -> "Class B (128.0.0.0 - 191.255.255.255)"
-        octets[0] in 192..223 -> "Class C (192.0.0.0 - 223.255.255.255)"
-        octets[0] in 224..239 -> "Class D - Multicast (224.0.0.0 - 239.255.255.255)"
-        octets[0] in 240..255 -> "Class E - Reserved (240.0.0.0 - 255.255.255.255)"
-        octets[0] == 0 -> "Reserved (0.0.0.0/8)"
-        octets[0] == 127 -> "Loopback (127.0.0.0/8)"
-        else -> "Unknown"
-    }
+// The first match wins, so narrow ranges stand before the wide ones around them.
+private val specialRanges = listOf(
+    SpecialRange("0.0.0.0", 32, "Unspecified address"),
+    SpecialRange("0.0.0.0", 8, "This network"),
+    SpecialRange("10.0.0.0", 8, "Private (RFC 1918)"),
+    SpecialRange("100.64.0.0", 10, "Carrier-grade NAT (RFC 6598)"),
+    SpecialRange("127.0.0.0", 8, "Loopback"),
+    SpecialRange("169.254.0.0", 16, "Link-local (APIPA)"),
+    SpecialRange("172.16.0.0", 12, "Private (RFC 1918)"),
+    SpecialRange("192.0.0.0", 24, "IETF protocol assignments"),
+    SpecialRange("192.0.2.0", 24, "Documentation (TEST-NET-1)"),
+    SpecialRange("192.168.0.0", 16, "Private (RFC 1918)"),
+    SpecialRange("198.18.0.0", 15, "Benchmarking (RFC 2544)"),
+    SpecialRange("198.51.100.0", 24, "Documentation (TEST-NET-2)"),
+    SpecialRange("203.0.113.0", 24, "Documentation (TEST-NET-3)"),
+    SpecialRange("224.0.0.0", 4, "Multicast"),
+    SpecialRange("255.255.255.255", 32, "Limited broadcast"),
+    SpecialRange("240.0.0.0", 4, "Reserved for future use"),
+)
 
-    // Determine IP type
-    val ipType = when {
-        octets[0] == 10 -> "Private (RFC 1918) - 10.0.0.0/8"
-        octets[0] == 172 && octets[1] in 16..31 -> "Private (RFC 1918) - 172.16.0.0/12"
-        octets[0] == 192 && octets[1] == 168 -> "Private (RFC 1918) - 192.168.0.0/16"
-        octets[0] == 127 -> "Loopback - 127.0.0.0/8"
-        octets[0] == 169 && octets[1] == 254 -> "Link-Local (APIPA) - 169.254.0.0/16"
-        octets[0] == 100 && octets[1] in 64..127 -> "Carrier-Grade NAT (RFC 6598) - 100.64.0.0/10"
-        octets[0] == 192 && octets[1] == 0 && octets[2] == 0 -> "IETF Protocol Assignments - 192.0.0.0/24"
-        octets[0] == 192 && octets[1] == 0 && octets[2] == 2 -> "Documentation (TEST-NET-1) - 192.0.2.0/24"
-        octets[0] == 198 && octets[1] == 51 && octets[2] == 100 -> "Documentation (TEST-NET-2) - 198.51.100.0/24"
-        octets[0] == 203 && octets[1] == 0 && octets[2] == 113 -> "Documentation (TEST-NET-3) - 203.0.113.0/24"
-        octets[0] in 224..239 -> "Multicast - 224.0.0.0/4"
-        octets[0] >= 240 -> "Reserved for Future Use - 240.0.0.0/4"
-        octets.all { it == 0 } -> "This Network - 0.0.0.0"
-        octets.all { it == 255 } -> "Limited Broadcast - 255.255.255.255"
-        else -> "Public (Globally Routable)"
-    }
+internal fun ipv4Kind(address: Long): Ipv4Kind {
+    val match = specialRanges.firstOrNull {
+        val network = parseIpv4(it.network, Ipv4Format.DECIMAL) ?: return@firstOrNull false
+        (address shr (32 - it.prefix)) == (network shr (32 - it.prefix))
+    } ?: return Ipv4Kind("Public")
+    return Ipv4Kind(match.name, "${match.network}/${match.prefix}")
+}
 
-    return IPConversionResult(
-        decimal = decimal,
-        binary = binary,
-        binaryDotted = binaryDotted,
-        hex = hex,
-        hexDotted = hexDotted,
-        integer = integer,
-        octalDotted = octalDotted,
-        ipClass = ipClass,
-        ipType = ipType,
-        isValid = true,
-        octets = octets
-    )
+internal fun ipv4Class(address: Long): String = when (octetsOf(address)[0]) {
+    in 0..127 -> "A (0–127)"
+    in 128..191 -> "B (128–191)"
+    in 192..223 -> "C (192–223)"
+    in 224..239 -> "D, multicast (224–239)"
+    else -> "E, reserved (240–255)"
 }

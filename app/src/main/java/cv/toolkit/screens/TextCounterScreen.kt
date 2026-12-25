@@ -1,304 +1,236 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import kotlinx.coroutines.launch
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.R
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.text.BreakIterator
+import java.util.Locale
+import kotlin.math.ceil
 
-data class TextStats(
-    val characters: Int,
-    val charactersNoSpaces: Int,
-    val words: Int,
-    val sentences: Int,
-    val paragraphs: Int,
-    val lines: Int,
-    val uniqueWords: Int,
-    val avgWordLength: Double,
-    val readingTime: Int,
-    val speakingTime: Int
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TextCounterScreen(navController: NavController) {
-    var inputText by remember { mutableStateOf("") }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-
-    val stats = remember(inputText) {
-        calculateTextStats(inputText)
+    var text by rememberTextInput()
+    val counts by produceState(TextCounts(), text) {
+        // Short texts count on every key; long ones wait for a pause in typing.
+        if (text.length > 5000) delay(200)
+        value = withContext(Dispatchers.Default) { textCounts(text) }
     }
+    val details = detailRows(counts)
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Text Counter") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
+    ToolPage(
+        stringResource(R.string.text_counter_title),
+        { navController.popBackStack() },
+        actions = {
+            ShareResultAction(counts.characters > 0) {
+                resultReport("Text count", listOf("Words" to number(counts.words), "Characters" to number(counts.characters)) + details)
+            }
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Input field
-            AppTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                label = { Text("Enter your text") },
-                placeholder = { Text("Type or paste text here...") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                minLines = 8,
-                trailingIcon = {
-                    if (inputText.isNotEmpty()) {
-                        IconButton(onClick = { inputText = "" }) {
-                            Icon(Icons.Filled.Clear, "Clear")
-                        }
-                    }
-                }
-            )
-
-            // Action buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppSecondaryButton(
-                    onClick = {
-                        scope.launch {
-                            clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
-                                inputText = it.toString()
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Filled.ContentPaste, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Paste")
-                }
-                AppButton(
-                    onClick = { inputText = "" },
-                    modifier = Modifier.weight(1f),
-                    enabled = inputText.isNotEmpty()
-                ) {
-                    Icon(Icons.Filled.DeleteOutline, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Clear")
-                }
-            }
-
-            // Main stats
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    StatColumn("Characters", stats.characters.toString())
-                    StatColumn("Words", stats.words.toString())
-                    StatColumn("Sentences", stats.sentences.toString())
-                    StatColumn("Paragraphs", stats.paragraphs.toString())
-                }
-            }
-
-            // Detailed stats
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Detailed Statistics",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(12.dp))
-
-                    StatRow("Characters (no spaces)", stats.charactersNoSpaces.toString())
-                    StatRow("Lines", stats.lines.toString())
-                    StatRow("Unique Words", stats.uniqueWords.toString())
-                    StatRow("Avg. Word Length", String.format("%.1f", stats.avgWordLength))
-                }
-            }
-
-            // Reading/Speaking time
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Estimated Time",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        TimeCard(
-                            icon = Icons.AutoMirrored.Filled.MenuBook,
-                            label = "Reading",
-                            time = formatTime(stats.readingTime)
-                        )
-                        TimeCard(
-                            icon = Icons.Filled.RecordVoiceOver,
-                            label = "Speaking",
-                            time = formatTime(stats.speakingTime)
-                        )
-                    }
-                }
-            }
-
-        }
-    }
-}
-
-@Composable
-private fun StatColumn(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            value,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer
-        )
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-        )
-    }
-}
-
-@Composable
-private fun StatRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        SectionCard {
+            PasteField(text, { text = it }, "Text", "Type or paste text here", minLines = 6, maxLines = 12)
+        }
+        StatGrid(
+            listOf(
+                Stat("Words", number(counts.words)),
+                Stat("Characters", number(counts.characters)),
+                Stat("Sentences", number(counts.sentences)),
+                Stat("Paragraphs", number(counts.paragraphs)),
+            ),
         )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
-        )
+        InfoRowsCard("Details", details)
     }
 }
 
-@Composable
-private fun TimeCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    time: String
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(
-            icon,
-            null,
-            modifier = Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            time,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+private fun detailRows(counts: TextCounts): List<Pair<String, String>> = listOf(
+    "Characters without spaces" to number(counts.withoutSpaces),
+    "Lines" to number(counts.lines),
+    "Different words" to number(counts.differentWords),
+    "Average word length" to if (counts.words == 0) "–" else String.format(Locale.US, "%.1f letters", counts.wordLength),
+    "Reading time" to minutesText(counts.readingSeconds),
+    "Speaking time" to minutesText(counts.speakingSeconds),
+)
+
+private fun number(value: Int) = String.format(Locale.US, "%,d", value)
+
+/** "45 sec", "3 min 20 sec", "1 h 5 min". */
+internal fun minutesText(seconds: Int): String = when {
+    seconds == 0 -> "–"
+    seconds < 60 -> "$seconds sec"
+    seconds < 3600 -> "${seconds / 60} min" + if (seconds % 60 > 0) " ${seconds % 60} sec" else ""
+    else -> "${seconds / 3600} h" + if (seconds % 3600 >= 60) " ${seconds % 3600 / 60} min" else ""
 }
 
-private fun calculateTextStats(text: String): TextStats {
-    if (text.isEmpty()) {
-        return TextStats(0, 0, 0, 0, 0, 0, 0, 0.0, 0, 0)
-    }
+// ─── Counting ───────────────────────────────────────────────────────────────
 
-    val characters = text.length
-    val charactersNoSpaces = text.replace(Regex("\\s"), "").length
+internal data class TextCounts(
+    val characters: Int = 0,
+    val withoutSpaces: Int = 0,
+    val words: Int = 0,
+    val differentWords: Int = 0,
+    val sentences: Int = 0,
+    val paragraphs: Int = 0,
+    val lines: Int = 0,
+    val wordLength: Double = 0.0,
+    val readingSeconds: Int = 0,
+    val speakingSeconds: Int = 0,
+)
 
-    val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val wordCount = words.size
+private const val WORDS_READ_PER_MINUTE = 200.0
+private const val WORDS_SPOKEN_PER_MINUTE = 130.0
 
-    val sentences = text.split(Regex("[.!?]+")).filter { it.trim().isNotEmpty() }.size
+// Chinese and Japanese are counted by character, and characters go by faster than words.
+private const val SIGNS_READ_PER_MINUTE = 400.0
+private const val SIGNS_SPOKEN_PER_MINUTE = 240.0
 
-    val paragraphs = text.split(Regex("\n\\s*\n")).filter { it.trim().isNotEmpty() }.size
-
-    val lines = if (text.isEmpty()) 0 else text.lines().size
-
-    val uniqueWords = words.map { it.lowercase().replace(Regex("[^a-zA-Z0-9]"), "") }
-        .filter { it.isNotEmpty() }
-        .toSet()
-        .size
-
-    val avgWordLength = if (words.isNotEmpty()) {
-        words.sumOf { it.replace(Regex("[^a-zA-Z0-9]"), "").length } / words.size.toDouble()
-    } else 0.0
-
-    // Average reading speed: 200-250 words per minute
-    val readingTime = (wordCount / 200.0 * 60).toInt()
-
-    // Average speaking speed: 125-150 words per minute
-    val speakingTime = (wordCount / 130.0 * 60).toInt()
-
-    return TextStats(
-        characters = characters,
-        charactersNoSpaces = charactersNoSpaces,
-        words = wordCount,
-        sentences = sentences,
-        paragraphs = paragraphs,
-        lines = lines,
-        uniqueWords = uniqueWords,
-        avgWordLength = avgWordLength,
-        readingTime = readingTime,
-        speakingTime = speakingTime
+internal fun textCounts(text: String): TextCounts {
+    if (text.isEmpty()) return TextCounts()
+    val words = wordsOf(text)
+    val signs = words.count { isSign(it.codePointAt(0)) }
+    val spaced = words.size - signs
+    val visible = visibleCharacters(text)
+    return TextCounts(
+        characters = visible.first,
+        withoutSpaces = visible.second,
+        words = words.size,
+        differentWords = words.mapTo(HashSet()) { it.lowercase(Locale.ROOT) }.size,
+        sentences = countSentences(text),
+        paragraphs = text.split(Regex("\\n[ \\t\\r]*\\n")).count { it.isNotBlank() },
+        lines = text.count { it == '\n' } + 1,
+        wordLength = if (words.isEmpty()) 0.0 else words.sumOf { word -> lettersIn(word) } / words.size.toDouble(),
+        readingSeconds = ceil((spaced / WORDS_READ_PER_MINUTE + signs / SIGNS_READ_PER_MINUTE) * 60).toInt(),
+        speakingSeconds = ceil((spaced / WORDS_SPOKEN_PER_MINUTE + signs / SIGNS_SPOKEN_PER_MINUTE) * 60).toInt(),
     )
 }
 
-private fun formatTime(seconds: Int): String {
-    return when {
-        seconds < 60 -> "${seconds}s"
-        seconds < 3600 -> "${seconds / 60}m ${seconds % 60}s"
-        else -> "${seconds / 3600}h ${(seconds % 3600) / 60}m"
+/** Characters as people see them, with and without spaces: an emoji or é is one, however it is stored. */
+private fun visibleCharacters(text: String): Pair<Int, Int> {
+    val breaks = BreakIterator.getCharacterInstance(Locale.ROOT)
+    breaks.setText(text)
+    var all = 0
+    var solid = 0
+    var start = breaks.first()
+    var end = breaks.next()
+    while (end != BreakIterator.DONE) {
+        all++
+        if (!text[start].isWhitespace()) solid++
+        start = end
+        end = breaks.next()
     }
+    return all to solid
+}
+
+/** Chinese characters and Japanese kana, which are written without spaces between words. */
+private fun isSign(codePoint: Int): Boolean =
+    Character.isIdeographic(codePoint) || codePoint in 0x3041..0x30FF && Character.isLetter(codePoint)
+
+private fun lettersIn(word: String): Int {
+    var count = 0
+    var at = 0
+    while (at < word.length) {
+        val codePoint = word.codePointAt(at)
+        if (Character.isLetterOrDigit(codePoint)) count++
+        at += Character.charCount(codePoint)
+    }
+    return count
+}
+
+/**
+ * Words without the punctuation around them. "well-known" and "don't" are one word each,
+ * a lone dash is none, and every Chinese or Japanese character counts as one.
+ */
+internal fun wordsOf(text: String): List<String> {
+    val words = ArrayList<String>()
+    var start = -1
+    var end = -1
+
+    fun finish() {
+        if (start >= 0) words += text.substring(start, end)
+        start = -1
+    }
+
+    var at = 0
+    while (at < text.length) {
+        val codePoint = text.codePointAt(at)
+        val next = at + Character.charCount(codePoint)
+        when {
+            isSign(codePoint) -> {
+                finish()
+                words += text.substring(at, next)
+            }
+            Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) -> finish()
+            Character.isLetterOrDigit(codePoint) || (start >= 0 && Character.getType(codePoint) == Character.NON_SPACING_MARK.toInt()) -> {
+                if (start < 0) start = at
+                end = next
+            }
+        }
+        at = next
+    }
+    finish()
+    return words
+}
+
+private val abbreviations = setOf("mr", "mrs", "ms", "dr", "prof", "st", "vs", "e.g", "i.e", "fig")
+private const val CLOSING_MARKS = "\"'”’)]»"
+
+/** A sentence ends at . ! ? before a space, or at a blank line. The points in 3.14 and "e.g. this" don't count. */
+internal fun countSentences(text: String): Int {
+    var sentences = 0
+    var hasWords = false
+    var at = 0
+    while (at < text.length) {
+        val char = text[at]
+        when {
+            char in "。！？" -> {
+                if (hasWords) sentences++
+                hasWords = false
+            }
+            char in ".!?…" -> {
+                var after = at + 1
+                while (after < text.length && (text[after] in ".!?…" || text[after] in CLOSING_MARKS)) after++
+                if (hasWords && endsSentence(text, at, after)) {
+                    sentences++
+                    hasWords = false
+                }
+                at = after - 1
+            }
+            char == '\n' && hasWords && blankLineAfter(text, at) -> {
+                sentences++
+                hasWords = false
+            }
+            char.isLetterOrDigit() || char.isSurrogate() -> hasWords = true
+        }
+        at++
+    }
+    return if (hasWords) sentences + 1 else sentences
+}
+
+/** True when the line after the break at [at] is empty. */
+private fun blankLineAfter(text: String, at: Int): Boolean {
+    var next = at + 1
+    while (next < text.length && text[next] in " \t\r") next++
+    return next < text.length && text[next] == '\n'
+}
+
+private fun endsSentence(text: String, mark: Int, after: Int): Boolean {
+    if (after >= text.length) return true
+    if (!text[after].isWhitespace()) return false
+    if (text[mark] != '.' || after != mark + 1) return true
+    var start = mark
+    while (start > 0 && !text[start - 1].isWhitespace() && text[start - 1] != '(') start--
+    val word = text.substring(start, mark).lowercase(Locale.ROOT)
+    if (word in abbreviations) return false
+    // "approx. five" goes on in lower case, so the point only shortened the word.
+    var next = after
+    while (next < text.length && text[next].isWhitespace()) next++
+    return next >= text.length || !text[next].isLowerCase()
 }

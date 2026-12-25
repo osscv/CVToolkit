@@ -1,702 +1,239 @@
 package cv.toolkit.screens
 
-import android.graphics.Bitmap
-import android.graphics.Color
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import java.net.URLEncoder
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Subject
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import android.content.ContentValues
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
-import java.io.File
-import java.io.FileOutputStream
+import cv.toolkit.R
+import cv.toolkit.imaging.ExportItem
+import cv.toolkit.imaging.Hint
+import cv.toolkit.imaging.ImageToolPage
+import cv.toolkit.imaging.PictureBox
+import cv.toolkit.imaging.PictureFormat
+import cv.toolkit.imaging.SaveShareRow
+import cv.toolkit.imaging.contactContent
+import cv.toolkit.imaging.drawCode
+import cv.toolkit.imaging.emailContent
+import cv.toolkit.imaging.encodeTo
+import cv.toolkit.imaging.linkContent
+import cv.toolkit.imaging.locationContent
+import cv.toolkit.imaging.phoneContent
+import cv.toolkit.imaging.rememberComputed
+import cv.toolkit.imaging.rememberImageExporter
+import cv.toolkit.imaging.smsContent
+import cv.toolkit.imaging.wifiContent
+import cv.toolkit.ui.components.AppSlider
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SwitchRow
+import kotlin.math.roundToInt
 
-enum class QrCodeType(val displayName: String, val icon: @Composable () -> Unit) {
-    TEXT("Text", { Icon(Icons.Filled.TextFields, null, modifier = Modifier.size(18.dp)) }),
-    URL("URL/Link", { Icon(Icons.Filled.Link, null, modifier = Modifier.size(18.dp)) }),
-    WIFI("WiFi", { Icon(Icons.Filled.Wifi, null, modifier = Modifier.size(18.dp)) }),
-    CONTACT("Contact (vCard)", { Icon(Icons.Filled.Person, null, modifier = Modifier.size(18.dp)) }),
-    EMAIL("Email", { Icon(Icons.Filled.Email, null, modifier = Modifier.size(18.dp)) }),
-    PHONE("Phone", { Icon(Icons.Filled.Phone, null, modifier = Modifier.size(18.dp)) }),
-    SMS("SMS", { Icon(Icons.Filled.Sms, null, modifier = Modifier.size(18.dp)) }),
-    LOCATION("Location", { Icon(Icons.Filled.LocationOn, null, modifier = Modifier.size(18.dp)) })
+private enum class QrField(
+    val label: String,
+    val example: String? = null,
+    val keyboard: KeyboardType = KeyboardType.Text,
+    val isLong: Boolean = false,
+) {
+    TEXT("Text", "Anything you like", isLong = true),
+    LINK("Link", "example.com", KeyboardType.Uri),
+    NETWORK("Network name", "Home Wi-Fi"),
+    PASSWORD("Password", keyboard = KeyboardType.Password),
+    NAME("Name", "Alex Tan"),
+    PHONE("Phone number", "+60 12-345 6789", KeyboardType.Phone),
+    EMAIL("Email address", "name@example.com", KeyboardType.Email),
+    COMPANY("Company (optional)"),
+    SUBJECT("Subject (optional)"),
+    MESSAGE("Message (optional)", isLong = true),
+    LATITUDE("Latitude", "3.1390"),
+    LONGITUDE("Longitude", "101.6869"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class QrKind(val label: String, val effect: String, vararg val fields: QrField) {
+    TEXT("Text", "Scanning shows the text.", QrField.TEXT),
+    LINK("Link", "Scanning opens the page.", QrField.LINK),
+    WIFI("Wi-Fi", "Scanning joins the network.", QrField.NETWORK, QrField.PASSWORD),
+    CONTACT(
+        "Contact",
+        "Scanning adds the person to the contacts.",
+        QrField.NAME, QrField.PHONE, QrField.EMAIL, QrField.COMPANY,
+    ),
+    EMAIL("Email", "Scanning starts an email.", QrField.EMAIL, QrField.SUBJECT, QrField.MESSAGE),
+    PHONE("Phone", "Scanning dials the number.", QrField.PHONE),
+    SMS("SMS", "Scanning starts a text message.", QrField.PHONE, QrField.MESSAGE),
+    LOCATION("Location", "Scanning shows the place on a map.", QrField.LATITUDE, QrField.LONGITUDE),
+}
+
+private enum class WifiSecurity(val label: String, val code: String) {
+    WPA("WPA", "WPA"),
+    WEP("WEP", "WEP"),
+    OPEN("None", "nopass"),
+}
+
+private data class QrOrder(val content: String, val side: Int)
+
+private val typedSaver = listSaver<SnapshotStateMap<QrField, String>, String>(
+    save = { typed -> typed.flatMap { listOf(it.key.name, it.value) } },
+    restore = { saved ->
+        mutableStateMapOf<QrField, String>().apply {
+            saved.chunked(2).forEach { (field, text) -> put(QrField.valueOf(field), text) }
+        }
+    },
+)
+
 @Composable
 fun QrGeneratorScreen(navController: NavController) {
-    var selectedType by remember { mutableStateOf(QrCodeType.TEXT) }
-    var inputText by remember { mutableStateOf("") }
-    var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var qrSize by remember { mutableFloatStateOf(512f) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var saveMessage by remember { mutableStateOf<String?>(null) }
-    val clipboard = LocalClipboard.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val exporter = rememberImageExporter()
+    var kind by rememberSaveable { mutableStateOf(QrKind.TEXT) }
+    val typed = rememberSaveable(saver = typedSaver) { mutableStateMapOf() }
+    var security by rememberSaveable { mutableStateOf(WifiSecurity.WPA) }
+    var hidden by rememberSaveable { mutableStateOf(false) }
+    var side by rememberSaveable { mutableFloatStateOf(512f) }
 
-    // WiFi fields
-    var wifiSsid by remember { mutableStateOf("") }
-    var wifiPassword by remember { mutableStateOf("") }
-    var wifiEncryption by remember { mutableStateOf("WPA") }
-    var wifiHidden by remember { mutableStateOf(false) }
-    var showWifiPassword by remember { mutableStateOf(false) }
-
-    // Contact fields
-    var contactName by remember { mutableStateOf("") }
-    var contactPhone by remember { mutableStateOf("") }
-    var contactEmail by remember { mutableStateOf("") }
-    var contactOrg by remember { mutableStateOf("") }
-
-    // Email fields
-    var emailAddress by remember { mutableStateOf("") }
-    var emailSubject by remember { mutableStateOf("") }
-    var emailBody by remember { mutableStateOf("") }
-
-    // Phone field
-    var phoneNumber by remember { mutableStateOf("") }
-
-    // SMS fields
-    var smsNumber by remember { mutableStateOf("") }
-    var smsMessage by remember { mutableStateOf("") }
-
-    // Location fields
-    var latitude by remember { mutableStateOf("") }
-    var longitude by remember { mutableStateOf("") }
-
-    // Generate content based on type
-    fun getQrContent(): String {
-        return when (selectedType) {
-            QrCodeType.TEXT -> inputText
-            QrCodeType.URL -> {
-                val url = inputText.trim()
-                if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
-                    "https://$url"
-                } else url
+    ImageToolPage(stringResource(R.string.qr_generator_title), { navController.popBackStack() }, exporter) {
+        ChipSelector(QrKind.entries, kind, onSelect = { kind = it }) { it.label }
+        SectionCard {
+            Hint(kind.effect)
+            val fields = kind.fields.filter { it != QrField.PASSWORD || security != WifiSecurity.OPEN }
+            fields.forEach { field ->
+                QrTextField(field, typed[field].orEmpty(), isLast = field == fields.last()) { typed[field] = it }
             }
-            QrCodeType.WIFI -> {
-                if (wifiSsid.isBlank()) ""
-                else "WIFI:T:$wifiEncryption;S:${wifiSsid.escapeWifi()};P:${wifiPassword.escapeWifi()};H:$wifiHidden;;"
-            }
-            QrCodeType.CONTACT -> {
-                if (contactName.isBlank()) ""
-                else buildString {
-                    append("BEGIN:VCARD\n")
-                    append("VERSION:3.0\n")
-                    append("N:$contactName\n")
-                    append("FN:$contactName\n")
-                    if (contactPhone.isNotBlank()) append("TEL:$contactPhone\n")
-                    if (contactEmail.isNotBlank()) append("EMAIL:$contactEmail\n")
-                    if (contactOrg.isNotBlank()) append("ORG:$contactOrg\n")
-                    append("END:VCARD")
-                }
-            }
-            QrCodeType.EMAIL -> {
-                if (emailAddress.isBlank()) ""
-                else buildString {
-                    append("mailto:$emailAddress")
-                    val params = mutableListOf<String>()
-                    if (emailSubject.isNotBlank()) params.add("subject=${emailSubject.encodeUrl()}")
-                    if (emailBody.isNotBlank()) params.add("body=${emailBody.encodeUrl()}")
-                    if (params.isNotEmpty()) append("?${params.joinToString("&")}")
-                }
-            }
-            QrCodeType.PHONE -> if (phoneNumber.isBlank()) "" else "tel:$phoneNumber"
-            QrCodeType.SMS -> {
-                if (smsNumber.isBlank()) ""
-                else if (smsMessage.isBlank()) "sms:$smsNumber"
-                else "sms:$smsNumber?body=${smsMessage.encodeUrl()}"
-            }
-            QrCodeType.LOCATION -> {
-                val lat = latitude.toDoubleOrNull()
-                val lng = longitude.toDoubleOrNull()
-                if (lat != null && lng != null) "geo:$lat,$lng" else ""
+            if (kind == QrKind.WIFI) {
+                PillTabs(WifiSecurity.entries, security, onSelect = { security = it }) { it.label }
+                SwitchRow("Hidden network", hidden, onCheckedChange = { hidden = it })
             }
         }
-    }
-
-    fun generateQrCode() {
-        val content = getQrContent()
-        if (content.isBlank()) {
-            qrBitmap = null
-            return
+        val content = qrContent(kind, security, hidden) { typed[it].orEmpty() }
+        val code = rememberComputed(Unit, QrOrder(content, side.roundToInt())) { order ->
+            if (order.content.isBlank()) null else drawCode(order.content, BarcodeFormat.QR_CODE, order.side, order.side)
         }
-
-        errorMessage = null
-        scope.launch {
-            try {
-                val bitmap = withContext(Dispatchers.Default) {
-                    generateQrBitmap(content, qrSize.toInt())
-                }
-                qrBitmap = bitmap
-            } catch (e: Exception) {
-                errorMessage = "Failed to generate QR code: ${e.message}"
-                qrBitmap = null
-            }
-        }
-    }
-
-    fun saveQrCode() {
-        val bitmap = qrBitmap ?: return
-        scope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    val filename = "QR_${System.currentTimeMillis()}.png"
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val contentValues = ContentValues().apply {
-                            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-                            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CVToolkit")
-                        }
-                        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                        uri?.let {
-                            context.contentResolver.openOutputStream(it)?.use { stream ->
-                                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-                            }
-                        }
-                    } else {
-                        @Suppress("DEPRECATION")
-                        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "CVToolkit")
-                        if (!dir.exists()) dir.mkdirs()
-                        val file = File(dir, filename)
-                        FileOutputStream(file).use { stream ->
-                            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-                        }
-                    }
-                }
-                saveMessage = "QR code saved to Pictures/CVToolkit"
-            } catch (e: Exception) {
-                saveMessage = "Failed to save: ${e.message}"
-            }
-        }
-    }
-
-    // Auto-generate when input changes
-    LaunchedEffect(
-        selectedType, inputText, qrSize,
-        wifiSsid, wifiPassword, wifiEncryption, wifiHidden,
-        contactName, contactPhone, contactEmail, contactOrg,
-        emailAddress, emailSubject, emailBody,
-        phoneNumber, smsNumber, smsMessage,
-        latitude, longitude
-    ) {
-        generateQrCode()
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("QR Generator") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
+        SectionCard {
+            val picture = code.value
+            if (picture != null) PictureBox(picture, "QR code", maxHeight = 280.dp, backdrop = Color.White)
+            if (content.isBlank()) Hint(missingText(kind) { typed[it].orEmpty() })
+            AppSlider(
+                "Picture size",
+                side,
+                onValueChange = { side = it },
+                valueText = "${side.roundToInt()} px",
+                valueRange = 256f..1024f,
+                steps = 5,
             )
+        }
+        code.problem?.let { ErrorCard(it) }
+        val picture = code.current
+        val item = remember(picture) {
+            picture?.let { ExportItem("qr_code.png", PictureFormat.PNG.mimeType) { out -> it.encodeTo(out, PictureFormat.PNG) } }
+        }
+        SaveShareRow(exporter, item)
+    }
+}
+
+@Composable
+private fun QrTextField(field: QrField, value: String, isLast: Boolean, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    val problem = coordinateProblem(field, value)
+    var showPassword by rememberSaveable { mutableStateOf(false) }
+    val isPassword = field == QrField.PASSWORD
+    AppTextField(
+        value,
+        onChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(field.label) },
+        placeholder = field.example?.let { { Text(it) } },
+        trailingIcon = when {
+            isPassword -> {
+                {
+                    IconButton(onClick = { showPassword = !showPassword }) {
+                        if (showPassword) {
+                            Icon(Icons.Filled.VisibilityOff, "Hide password", Modifier.size(20.dp))
+                        } else {
+                            Icon(Icons.Filled.Visibility, "Show password", Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+            value.isNotEmpty() -> {
+                { IconButton(onClick = { onChange("") }) { Icon(Icons.Filled.Clear, "Clear", Modifier.size(20.dp)) } }
+            }
+            else -> null
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // QR Type selector
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "QR Code Type",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        QrCodeType.entries.forEach { type ->
-                            AppFilterChip(
-                                selected = selectedType == type,
-                                onClick = { selectedType = type },
-                                label = { Text(type.displayName) },
-                                leadingIcon = { type.icon() }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Type-specific input fields
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    when (selectedType) {
-                        QrCodeType.TEXT -> {
-                            AppTextField(
-                                value = inputText,
-                                onValueChange = { inputText = it },
-                                label = { Text("Text") },
-                                placeholder = { Text("Enter any text...") },
-                                modifier = Modifier.fillMaxWidth(),
-                                minLines = 3,
-                                maxLines = 5,
-                                trailingIcon = {
-                                    if (inputText.isNotEmpty()) {
-                                        IconButton(onClick = { inputText = "" }) {
-                                            Icon(Icons.Filled.Clear, "Clear")
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                        QrCodeType.URL -> {
-                            AppTextField(
-                                value = inputText,
-                                onValueChange = { inputText = it },
-                                label = { Text("URL") },
-                                placeholder = { Text("example.com or https://...") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.Link, null) },
-                                trailingIcon = {
-                                    if (inputText.isNotEmpty()) {
-                                        IconButton(onClick = { inputText = "" }) {
-                                            Icon(Icons.Filled.Clear, "Clear")
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                        QrCodeType.WIFI -> {
-                            AppTextField(
-                                value = wifiSsid,
-                                onValueChange = { wifiSsid = it },
-                                label = { Text("Network Name (SSID)") },
-                                placeholder = { Text("WiFi network name") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.Wifi, null) }
-                            )
-                            AppTextField(
-                                value = wifiPassword,
-                                onValueChange = { wifiPassword = it },
-                                label = { Text("Password") },
-                                placeholder = { Text("WiFi password") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                visualTransformation = if (showWifiPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                leadingIcon = { Icon(Icons.Filled.Lock, null) },
-                                trailingIcon = {
-                                    IconButton(onClick = { showWifiPassword = !showWifiPassword }) {
-                                        Icon(
-                                            if (showWifiPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                            if (showWifiPassword) "Hide password" else "Show password"
-                                        )
-                                    }
-                                }
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf("WPA", "WEP", "nopass").forEach { enc ->
-                                    AppFilterChip(
-                                        selected = wifiEncryption == enc,
-                                        onClick = { wifiEncryption = enc },
-                                        label = { Text(if (enc == "nopass") "Open" else enc) }
-                                    )
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = wifiHidden,
-                                    onCheckedChange = { wifiHidden = it }
-                                )
-                                Text("Hidden network")
-                            }
-                        }
-                        QrCodeType.CONTACT -> {
-                            AppTextField(
-                                value = contactName,
-                                onValueChange = { contactName = it },
-                                label = { Text("Name *") },
-                                placeholder = { Text("Full name") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.Person, null) }
-                            )
-                            AppTextField(
-                                value = contactPhone,
-                                onValueChange = { contactPhone = it },
-                                label = { Text("Phone") },
-                                placeholder = { Text("+1234567890") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.Phone, null) }
-                            )
-                            AppTextField(
-                                value = contactEmail,
-                                onValueChange = { contactEmail = it },
-                                label = { Text("Email") },
-                                placeholder = { Text("email@example.com") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.Email, null) }
-                            )
-                            AppTextField(
-                                value = contactOrg,
-                                onValueChange = { contactOrg = it },
-                                label = { Text("Organization") },
-                                placeholder = { Text("Company name") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.Business, null) }
-                            )
-                        }
-                        QrCodeType.EMAIL -> {
-                            AppTextField(
-                                value = emailAddress,
-                                onValueChange = { emailAddress = it },
-                                label = { Text("Email Address *") },
-                                placeholder = { Text("recipient@example.com") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.Email, null) }
-                            )
-                            AppTextField(
-                                value = emailSubject,
-                                onValueChange = { emailSubject = it },
-                                label = { Text("Subject") },
-                                placeholder = { Text("Email subject") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Subject, null) }
-                            )
-                            AppTextField(
-                                value = emailBody,
-                                onValueChange = { emailBody = it },
-                                label = { Text("Message") },
-                                placeholder = { Text("Email body...") },
-                                modifier = Modifier.fillMaxWidth(),
-                                minLines = 2,
-                                maxLines = 4
-                            )
-                        }
-                        QrCodeType.PHONE -> {
-                            AppTextField(
-                                value = phoneNumber,
-                                onValueChange = { phoneNumber = it },
-                                label = { Text("Phone Number") },
-                                placeholder = { Text("+1234567890") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.Phone, null) }
-                            )
-                        }
-                        QrCodeType.SMS -> {
-                            AppTextField(
-                                value = smsNumber,
-                                onValueChange = { smsNumber = it },
-                                label = { Text("Phone Number *") },
-                                placeholder = { Text("+1234567890") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.Phone, null) }
-                            )
-                            AppTextField(
-                                value = smsMessage,
-                                onValueChange = { smsMessage = it },
-                                label = { Text("Message") },
-                                placeholder = { Text("Pre-filled message...") },
-                                modifier = Modifier.fillMaxWidth(),
-                                minLines = 2,
-                                maxLines = 4,
-                                leadingIcon = { Icon(Icons.Filled.Sms, null) }
-                            )
-                        }
-                        QrCodeType.LOCATION -> {
-                            AppTextField(
-                                value = latitude,
-                                onValueChange = { latitude = it },
-                                label = { Text("Latitude *") },
-                                placeholder = { Text("e.g., 37.7749") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.MyLocation, null) }
-                            )
-                            AppTextField(
-                                value = longitude,
-                                onValueChange = { longitude = it },
-                                label = { Text("Longitude *") },
-                                placeholder = { Text("e.g., -122.4194") },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Filled.LocationOn, null) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Action buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppButton(
-                    onClick = { saveQrCode() },
-                    modifier = Modifier.weight(1f),
-                    enabled = qrBitmap != null
-                ) {
-                    Icon(Icons.Filled.Save, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Save QR Code")
-                }
-            }
-
-            // Size slider
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("QR Code Size", style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            "${qrSize.toInt()}px",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = qrSize,
-                        onValueChange = { qrSize = it },
-                        valueRange = 256f..1024f,
-                        steps = 6,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            // Error message
-            errorMessage?.let {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Error,
-                            null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            it,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
-
-            // Save message
-            saveMessage?.let {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (it.startsWith("Failed"))
-                            MaterialTheme.colorScheme.errorContainer
-                        else
-                            MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            if (it.startsWith("Failed")) Icons.Filled.Error else Icons.Filled.CheckCircle,
-                            null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(it, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            // QR Code display
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    if (qrBitmap != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(280.dp)
-                                .background(androidx.compose.ui.graphics.Color.White)
-                                .padding(16.dp)
-                        ) {
-                            Image(
-                                bitmap = qrBitmap!!.asImageBitmap(),
-                                contentDescription = "QR Code",
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "${selectedType.displayName} QR Code",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(280.dp)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    Icons.Filled.QrCode2,
-                                    null,
-                                    modifier = Modifier.size(64.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "Fill in the fields above",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Info card
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Filled.Info,
-                        null,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        when (selectedType) {
-                            QrCodeType.TEXT -> "Plain text QR codes can store any text content."
-                            QrCodeType.URL -> "URL QR codes open websites when scanned."
-                            QrCodeType.WIFI -> "WiFi QR codes allow instant network connection when scanned."
-                            QrCodeType.CONTACT -> "vCard QR codes add contacts directly to phone."
-                            QrCodeType.EMAIL -> "Email QR codes open email composer with pre-filled fields."
-                            QrCodeType.PHONE -> "Phone QR codes initiate a call when scanned."
-                            QrCodeType.SMS -> "SMS QR codes open messaging app with pre-filled content."
-                            QrCodeType.LOCATION -> "Location QR codes open maps at the specified coordinates."
-                        },
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-
-        }
-    }
-}
-
-private fun generateQrBitmap(content: String, size: Int): Bitmap {
-    val hints = mapOf<EncodeHintType, Any>(
-        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H,
-        EncodeHintType.MARGIN to 1,
-        EncodeHintType.CHARACTER_SET to "UTF-8"
+        supportingText = problem?.let { { Text(it) } },
+        isError = problem != null,
+        visualTransformation = if (isPassword && !showPassword) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = field.keyboard,
+            imeAction = when {
+                field.isLong -> ImeAction.Default
+                isLast -> ImeAction.Done
+                else -> ImeAction.Next
+            },
+        ),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        singleLine = !field.isLong,
+        minLines = if (field.isLong) 3 else 1,
+        maxLines = if (field.isLong) 6 else 1,
     )
+}
 
-    val writer = QRCodeWriter()
-    val bitMatrix = writer.encode(content, BarcodeFormat.QR_CODE, size, size, hints)
-
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    for (x in 0 until size) {
-        for (y in 0 until size) {
-            bitmap.setPixel(x, y, if (bitMatrix.get(x, y)) Color.BLACK else Color.WHITE)
-        }
+private fun coordinateProblem(field: QrField, value: String): String? {
+    val limit = when (field) {
+        QrField.LATITUDE -> 90
+        QrField.LONGITUDE -> 180
+        else -> return null
     }
-
-    return bitmap
+    if (value.isBlank() || value.trim() == "-") return null
+    val degrees = value.trim().toDoubleOrNull()
+    val isValid = degrees != null && degrees in -limit.toDouble()..limit.toDouble()
+    return if (isValid) null else "Enter a number from -$limit to $limit"
 }
 
-// Helper extension functions for QR content formatting
-private fun String.escapeWifi(): String {
-    return this.replace("\\", "\\\\")
-        .replace(";", "\\;")
-        .replace(",", "\\,")
-        .replace(":", "\\:")
-        .replace("\"", "\\\"")
+/** Why there is no code yet. */
+private fun missingText(kind: QrKind, text: (QrField) -> String): String {
+    val needed = kind.fields.take(if (kind == QrKind.LOCATION) 2 else 1)
+    val missing = needed.firstOrNull { text(it).isBlank() }
+    return if (missing != null) "Fill in “${missing.label}” to get the code." else "Check the entry above to get the code."
 }
 
-private fun String.encodeUrl(): String {
-    return URLEncoder.encode(this, "UTF-8")
+/** Empty until everything the code needs is filled in. */
+private fun qrContent(kind: QrKind, security: WifiSecurity, hidden: Boolean, text: (QrField) -> String): String = when (kind) {
+    QrKind.TEXT -> text(QrField.TEXT)
+    QrKind.LINK -> linkContent(text(QrField.LINK))
+    QrKind.WIFI -> wifiContent(text(QrField.NETWORK), text(QrField.PASSWORD), security.code, hidden)
+    QrKind.CONTACT ->
+        contactContent(text(QrField.NAME), text(QrField.PHONE), text(QrField.EMAIL), text(QrField.COMPANY))
+    QrKind.EMAIL -> emailContent(text(QrField.EMAIL), text(QrField.SUBJECT), text(QrField.MESSAGE))
+    QrKind.PHONE -> phoneContent(text(QrField.PHONE))
+    QrKind.SMS -> smsContent(text(QrField.PHONE), text(QrField.MESSAGE))
+    QrKind.LOCATION -> locationContent(text(QrField.LATITUDE), text(QrField.LONGITUDE))
 }

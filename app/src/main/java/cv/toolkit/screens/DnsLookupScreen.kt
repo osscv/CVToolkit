@@ -1,368 +1,315 @@
 package cv.toolkit.screens
 
-import android.app.Activity
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.google.gson.JsonParseException
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import kotlinx.coroutines.*
-import org.json.JSONObject
-import java.net.InetAddress
-import java.net.URL
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
-import cv.toolkit.ui.components.AppSegmentedRow
-import cv.toolkit.ui.components.AppSegment
+import cv.toolkit.data.LocalNetworkAccess
+import cv.toolkit.data.OpenData
+import cv.toolkit.data.rememberLocalNetworkGate
+import cv.toolkit.navigation.Screen
+import cv.toolkit.network.DnsAnswer
+import cv.toolkit.network.DnsRecord
+import cv.toolkit.network.addressScope
+import cv.toolkit.network.allAddresses
+import cv.toolkit.network.hostOf
+import cv.toolkit.network.parseIpAddress
+import cv.toolkit.network.queryDns
+import cv.toolkit.network.reverseDnsName
+import cv.toolkit.network.reverseName
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.CopyButton
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.HostActionsSheet
+import cv.toolkit.ui.components.HostField
+import cv.toolkit.ui.components.HostHistory
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.rememberHostInput
+import cv.toolkit.ui.theme.MonoText
+import cv.toolkit.ui.theme.findActivity
+import java.io.IOException
+import java.net.Inet6Address
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
-data class DnsRecord(val type: String, val value: String)
+/** The order in which records are asked for and shown, with a heading that explains the type. */
+private val recordTitles = mapOf(
+    "PTR" to "Host names (PTR)",
+    "A" to "IPv4 addresses (A)",
+    "AAAA" to "IPv6 addresses (AAAA)",
+    "CNAME" to "Aliases (CNAME)",
+    "MX" to "Mail servers (MX)",
+    "NS" to "Name servers (NS)",
+    "TXT" to "Text records (TXT)",
+    "SOA" to "Zone details (SOA)",
+)
 
-enum class DnsLookupMode {
-    FORWARD, REVERSE
-}
+/** [missing] are the record types nobody answered for. */
+private data class DnsFindings(
+    val question: String,
+    val isAddress: Boolean,
+    val records: List<DnsRecord>,
+    val exists: Boolean,
+    val missing: List<String>,
+    val time: Long = System.currentTimeMillis(),
+)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DnsLookupScreen(navController: NavController) {
     val context = LocalContext.current
-    val activity = context as? Activity
-    var input by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-    val records = remember { mutableStateListOf<DnsRecord>() }
-    var error by remember { mutableStateOf<String?>(null) }
-    var lookupMode by remember { mutableStateOf(DnsLookupMode.FORWARD) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val gate = rememberLocalNetworkGate()
+    val runner = rememberRunner()
 
-    fun queryDns(host: String, type: String): List<String> {
-        return try {
-            val url = URL("https://dns.google/resolve?name=$host&type=$type")
-            val response = url.readText()
-            val json = JSONObject(response)
-            val answers = json.optJSONArray("Answer") ?: return emptyList()
-            (0 until answers.length()).mapNotNull { answers.getJSONObject(it).optString("data") }
-        } catch (_: Exception) { emptyList() }
-    }
+    val input = rememberHostInput()
+    var pressed by remember { mutableStateOf(false) }
+    var lookup by remember { mutableStateOf<DnsFindings?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var sheetHost by remember { mutableStateOf<String?>(null) }
 
-    fun reverseLookup(ip: String): String? {
-        return try {
-            val addr = InetAddress.getByName(ip)
-            val hostname = addr.canonicalHostName
-            if (hostname != ip) hostname else null
-        } catch (_: Exception) { null }
-    }
+    val host = hostOf(input.text)
+    val hostError = if (host.isEmpty()) "Enter a domain or an IP address" else null
 
-    fun queryPtrRecord(ip: String): List<String> {
-        return try {
-            // Convert IP to reverse DNS format
-            val parts = ip.split(".")
-            if (parts.size != 4) return emptyList()
-            val ptrName = "${parts[3]}.${parts[2]}.${parts[1]}.${parts[0]}.in-addr.arpa"
-            queryDns(ptrName, "PTR")
-        } catch (_: Exception) { emptyList() }
-    }
-
-    fun lookup() {
-        if (input.isBlank()) return
-        isLoading = true
-        error = null
-        records.clear()
-
-        scope.launch(Dispatchers.IO) {
-            try {
-                val results = mutableListOf<DnsRecord>()
-                val query = input.trim()
-                    .removePrefix("http://")
-                    .removePrefix("https://")
-                    .split("/").first()
-
-                when (lookupMode) {
-                    DnsLookupMode.FORWARD -> {
-                        // Forward DNS lookup (domain -> IP)
-                        val types = listOf("A", "AAAA", "MX", "TXT", "NS", "CNAME", "SOA")
-                        types.forEach { type ->
-                            queryDns(query, type).forEach { value ->
-                                results.add(DnsRecord(type, value))
-                            }
-                        }
-                    }
-                    DnsLookupMode.REVERSE -> {
-                        // Reverse DNS lookup (IP -> domain)
-                        // Try PTR record first
-                        val ptrRecords = queryPtrRecord(query)
-                        ptrRecords.forEach { ptr ->
-                            results.add(DnsRecord("PTR", ptr.trimEnd('.')))
-                        }
-
-                        // Also try Java's reverse lookup
-                        val hostname = reverseLookup(query)
-                        if (hostname != null && !ptrRecords.any { it.trimEnd('.') == hostname }) {
-                            results.add(DnsRecord("HOST", hostname))
-                        }
-
-                        // Get additional info about the IP
-                        try {
-                            val addr = InetAddress.getByName(query)
-                            results.add(DnsRecord("IP", addr.hostAddress ?: query))
-                            if (addr.isLoopbackAddress) results.add(DnsRecord("INFO", "Loopback Address"))
-                            if (addr.isSiteLocalAddress) results.add(DnsRecord("INFO", "Private/Local Address"))
-                            if (addr.isMulticastAddress) results.add(DnsRecord("INFO", "Multicast Address"))
-                            if (addr.isLinkLocalAddress) results.add(DnsRecord("INFO", "Link-Local Address"))
-                        } catch (_: Exception) {}
+    fun lookUp() {
+        pressed = true
+        if (hostError != null) return
+        focus.clearFocus()
+        gate(host) { granted ->
+            problem = if (granted) null else LOCAL_NETWORK_DENIED
+            if (granted) {
+                HostHistory.get(context).add(host)
+                lookup = null
+                val activity = context.findActivity()
+                runner.start(onEnd = { activity?.let { AdMobManager.trackDnsUsage(it) } }) {
+                    try {
+                        lookup = if (parseIpAddress(host) != null) reverseLookup(host) else forwardLookup(host)
+                    } catch (e: IOException) {
+                        problem = OpenData.describe(e)
+                    } catch (e: JsonParseException) {
+                        problem = OpenData.describe(e)
                     }
                 }
-
-                records.clear()
-                records.addAll(results)
-                if (results.isEmpty()) error = "No records found"
-                activity?.let { AdMobManager.trackDnsUsage(it) }
-            } catch (e: Exception) {
-                error = e.message ?: "Lookup failed"
             }
-            isLoading = false
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.dns_lookup_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Mode selector
-            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
-                AppSegment(
-                    selected = lookupMode == DnsLookupMode.FORWARD,
-                    onClick = {
-                        lookupMode = DnsLookupMode.FORWARD
-                        records.clear()
-                        error = null
+    LaunchedEffect(Unit) { if (input.startNow) lookUp() }
+
+    val shown = lookup
+    ListPage(
+        title = stringResource(R.string.dns_lookup_title),
+        onBack = { navController.popBackStack() },
+        actions = { ShareResultAction(enabled = shown != null) { shown?.let(::report).orEmpty() } },
+    ) {
+        section("input") {
+            SectionCard {
+                HostField(
+                    value = input.text,
+                    onValueChange = {
+                        input.text = it
+                        problem = null
                     },
-                    icon = { Icon(Icons.Filled.Language, null, modifier = Modifier.size(18.dp)) }
-                ) {
-                    Text("Domain → IP")
-                }
-                AppSegment(
-                    selected = lookupMode == DnsLookupMode.REVERSE,
-                    onClick = {
-                        lookupMode = DnsLookupMode.REVERSE
-                        records.clear()
-                        error = null
-                    },
-                    icon = { Icon(Icons.Filled.SwapHoriz, null, modifier = Modifier.size(18.dp)) }
-                ) {
-                    Text("IP → Domain")
-                }
+                    onGo = ::lookUp,
+                    label = "Domain or IP address",
+                    suggestions = listOf("google.com", "cloudflare.com", "8.8.8.8"),
+                    error = hostError?.takeIf { pressed },
+                )
+                ActionButton("Look up", ::lookUp, Modifier.fillMaxWidth(), loading = runner.running)
             }
-
-            AppTextField(
-                value = input,
-                onValueChange = { input = it },
-                label = { Text(if (lookupMode == DnsLookupMode.FORWARD) "Domain" else "IP Address") },
-                placeholder = { Text(if (lookupMode == DnsLookupMode.FORWARD) "example.com" else "8.8.8.8") },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !isLoading,
-                singleLine = true,
-                leadingIcon = {
-                    Icon(
-                        if (lookupMode == DnsLookupMode.FORWARD) Icons.Filled.Language else Icons.Filled.Router,
-                        null
-                    )
-                },
-                trailingIcon = {
-                    if (input.isNotEmpty()) {
-                        IconButton(onClick = { input = "" }) {
-                            Icon(Icons.Filled.Clear, "Clear")
-                        }
-                    }
-                }
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppSecondaryButton(
-                    onClick = {
-                        scope.launch {
-                            clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
-                                input = it.toString()
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Filled.ContentPaste, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Paste")
-                }
-                AppButton(
-                    onClick = { lookup() },
-                    modifier = Modifier.weight(1f),
-                    enabled = !isLoading && input.isNotBlank()
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    } else {
-                        Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Text("Lookup")
-                }
-            }
-
-            error?.let {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Error,
-                            null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            it,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
-
+        }
+        problem?.let { message -> section("problem") { ErrorCard(message) } }
+        if (shown == null) return@ListPage
+        section("verdict") { LookupVerdict(shown) }
+        recordTitles.forEach { (type, title) ->
+            val records = shown.records.filter { it.type == type }
             if (records.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Records: ${records.size}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    IconButton(
-                        onClick = {
-                            val text = records.joinToString("\n") { "${it.type}: ${it.value}" }
-                            scope.launch {
-                                clipboard.setClipEntry(
-                                    androidx.compose.ui.platform.ClipEntry(
-                                        android.content.ClipData.newPlainText("dns", text)
-                                    )
-                                )
-                            }
-                        }
-                    ) {
-                        Icon(Icons.Filled.ContentCopy, "Copy All", modifier = Modifier.size(20.dp))
-                    }
+                section(type) {
+                    if (type == "SOA") InfoRowsCard(title, zoneRows(records.first().value))
+                    else RecordCard(title, records) { sheetHost = it }
                 }
             }
+        }
+        if (shown.isAddress) {
+            section("address") {
+                InfoRowsCard(
+                    title = "Address",
+                    rows = listOf(
+                        "Type" to if (':' in shown.question) "IPv6" else "IPv4",
+                        "Use" to addressScope(shown.question),
+                        "Reverse name" to reverseDnsName(shown.question),
+                    ),
+                )
+            }
+        }
+    }
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                items(records) { record ->
-                    DnsRecordCard(record, clipboard, scope)
+    sheetHost?.let { HostActionsSheet(it, { sheetHost = null }, current = Screen.DnsLookup) }
+}
+
+@Composable
+private fun LookupVerdict(lookup: DnsFindings) {
+    val gaps = if (lookup.missing.isEmpty()) "" else " No answer about ${lookup.missing.joinToString()}, so try again for those."
+    when {
+        lookup.records.isNotEmpty() -> VerdictCard(
+            level = if (lookup.missing.isEmpty()) CheckLevel.GOOD else CheckLevel.WARNING,
+            title = countOf(lookup.records.size, "record") + " found",
+            message = "For ${lookup.question}.$gaps",
+        )
+        lookup.isAddress -> VerdictCard(
+            level = CheckLevel.INFO,
+            title = "No name",
+            message = "Nobody has registered a host name for ${lookup.question}. That is common and not a fault.",
+        )
+        !lookup.exists -> VerdictCard(
+            level = CheckLevel.BAD,
+            title = "Domain not found",
+            message = "${lookup.question} is not registered, or it is misspelled.",
+        )
+        else -> VerdictCard(
+            level = CheckLevel.WARNING,
+            title = "No records",
+            message = "${lookup.question} exists but has no records of the usual types.$gaps",
+        )
+    }
+}
+
+@Composable
+private fun RecordCard(title: String, records: List<DnsRecord>, onHost: (String) -> Unit) {
+    SectionCard(title = title) {
+        Column {
+            records.forEachIndexed { i, record ->
+                if (i > 0) RowDivider()
+                val value = recordValue(record)
+                val isText = record.type == "TXT"
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (isText) Modifier else Modifier.clickable { onHost(value) })
+                        .heightIn(min = 48.dp)
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                        val style = if (record.type == "A" || record.type == "AAAA") MonoText.Body else MaterialTheme.typography.bodyMedium
+                        if (isText) SelectionContainer { Text(value, style = style) } else Text(value, style = style)
+                        recordNote(record)?.let { HintText(it) }
+                    }
+                    CopyButton(value)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun DnsRecordCard(
-    record: DnsRecord,
-    clipboard: androidx.compose.ui.platform.Clipboard,
-    scope: CoroutineScope
-) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                modifier = Modifier.size(48.dp),
-                shape = MaterialTheme.shapes.small,
-                color = when (record.type) {
-                    "A", "AAAA" -> MaterialTheme.colorScheme.primaryContainer
-                    "PTR", "HOST" -> MaterialTheme.colorScheme.secondaryContainer
-                    "MX" -> MaterialTheme.colorScheme.tertiaryContainer
-                    "INFO" -> MaterialTheme.colorScheme.surfaceVariant
-                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                }
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Text(
-                        record.type,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                record.value,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = if (record.type in listOf("A", "AAAA", "IP")) FontFamily.Monospace else FontFamily.Default
-            )
-            IconButton(
-                onClick = {
-                    scope.launch {
-                        clipboard.setClipEntry(
-                            androidx.compose.ui.platform.ClipEntry(
-                                android.content.ClipData.newPlainText(record.type, record.value)
-                            )
-                        )
-                    }
-                },
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(18.dp))
-            }
-        }
+// ─── Lookup ─────────────────────────────────────────────────────────────────
+
+private val forwardTypes = recordTitles.keys - "PTR"
+
+private suspend fun forwardLookup(host: String): DnsFindings {
+    if (LocalNetworkAccess.isLocalTarget(host)) {
+        // Public DNS knows nothing about names on the local network.
+        val records = allAddresses(host).map { DnsRecord(if (it is Inet6Address) "AAAA" else "A", it.hostAddress.orEmpty()) }
+        return DnsFindings(host, false, records, exists = records.isNotEmpty(), missing = emptyList())
     }
+    val answers = coroutineScope {
+        forwardTypes.map { type -> async { type to attempt { queryDns(host, type) } } }.awaitAll()
+    }
+    val good = answers.mapNotNull { (_, result) -> result.getOrNull() }
+    if (good.isEmpty()) throw answers.firstNotNullOf { (_, result) -> result.exceptionOrNull() }
+    return DnsFindings(
+        question = host,
+        isAddress = false,
+        records = good.flatMap(DnsAnswer::records).distinctBy { it.type to it.value },
+        exists = good.any { it.nameExists },
+        missing = answers.filter { (_, result) -> result.isFailure }.map { (type, _) -> type },
+    )
+}
+
+private suspend fun reverseLookup(ip: String): DnsFindings {
+    val records = if (addressScope(ip) == "Public") {
+        queryDns(reverseDnsName(ip).orEmpty(), "PTR").records.filter { it.type == "PTR" }
+    } else {
+        listOfNotNull(reverseName(ip)?.let { DnsRecord("PTR", it) })
+    }
+    return DnsFindings(ip, true, records, exists = true, missing = emptyList())
+}
+
+/** Lets one record type fail without losing the others. Being cancelled is not a failure. */
+private suspend fun attempt(query: suspend () -> DnsAnswer): Result<DnsAnswer> = try {
+    Result.success(query())
+} catch (e: IOException) {
+    Result.failure(e)
+} catch (e: JsonParseException) {
+    Result.failure(e)
+}
+
+// ─── Records ────────────────────────────────────────────────────────────────
+
+/** The part people look for: the server without its priority, names without the final dot. */
+internal fun recordValue(record: DnsRecord): String = when (record.type) {
+    "MX" -> record.value.substringAfter(' ').trimEnd('.')
+    "TXT" -> record.value.replace("\" \"", "")
+    else -> record.value.trimEnd('.')
+}
+
+internal fun recordNote(record: DnsRecord): String? {
+    val priority = if (record.type == "MX") "Priority ${record.value.substringBefore(' ')}" else null
+    val kept = record.ttlSeconds?.let { "kept for ${durationText(it)}" }
+    return listOfNotNull(priority, kept).joinToString(" · ").replaceFirstChar(Char::uppercase).ifEmpty { null }
+}
+
+internal fun durationText(seconds: Long): String = when {
+    seconds < 60 -> countOf(seconds.toInt(), "second")
+    seconds < 3600 -> "${seconds / 60} min"
+    seconds < 86_400 -> "${seconds / 3600} h"
+    else -> countOf((seconds / 86_400).toInt(), "day")
+}
+
+/** Splits "ns1.example.com. admin.example.com. 2024 7200 900 1209600 300" into its parts. */
+internal fun zoneRows(value: String): List<Pair<String, String?>> {
+    val parts = value.split(' ')
+    if (parts.size < 7) return listOf("Record" to value)
+    fun time(index: Int) = parts[index].toLongOrNull()?.let(::durationText)
+    return listOf(
+        "Main server" to parts[0].trimEnd('.'),
+        // The first dot stands for the @ in the mail address.
+        "Contact" to parts[1].trimEnd('.').replaceFirst(".", "@"),
+        "Serial" to parts[2],
+        "Refresh" to time(3),
+        "Retry" to time(4),
+        "Expires" to time(5),
+        "Not found kept for" to time(6),
+    )
+}
+
+private fun report(lookup: DnsFindings): String {
+    val records = recordTitles.keys.flatMap { type -> lookup.records.filter { it.type == type } }
+        .map { it.type to if (it.type == "MX") it.value.trimEnd('.') else recordValue(it) }
+    val rows = records.ifEmpty { listOf("" to "No records found") }
+    return resultReport("DNS lookup of ${lookup.question}", rows, lookup.time)
 }

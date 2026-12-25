@@ -1,1477 +1,272 @@
 package cv.toolkit.screens
 
-import android.content.Context
-import android.graphics.*
-import android.graphics.pdf.PdfDocument
-import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavController
 import cv.toolkit.R
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.zIndex
-import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.IOException
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.AppSlider
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.PickCard
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.ToolScaffold
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-private data class ImageItem(
-    val id: Long,
-    val uri: Uri,
-    val name: String,
-    val thumbnail: Bitmap?,
-    val rotation: Int = 0,
-    val cropRect: RectF? = null
-)
-
-private enum class PageSize(val label: String, val widthPt: Int, val heightPt: Int) {
+private enum class PaperSize(val label: String, val width: Int, val height: Int) {
     A4("A4", 595, 842),
     LETTER("Letter", 612, 792),
     A3("A3", 842, 1191),
-    CUSTOM("Custom", 595, 842)
+    CUSTOM("Custom", 0, 0),
 }
 
-private enum class Orientation(val label: String) {
-    PORTRAIT("Portrait"),
-    LANDSCAPE("Landscape")
-}
-
-private enum class MarginPreset(val label: String, val valuePt: Int) {
+private enum class PaperMargin(val label: String, val points: Int) {
     NONE("None", 0),
     SMALL("Small", 18),
     MEDIUM("Medium", 36),
-    LARGE("Large", 72)
+    LARGE("Large", 72),
 }
 
-private enum class FitMode(val label: String) {
-    FIT("Fit"),
-    FILL("Fill"),
-    ORIGINAL("Original")
-}
+private val customMillimetres = 20.0..2000.0
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Millimetres typed by the user to points, or null outside the range a printer or viewer can use. */
+internal fun millimetresToPoints(text: String): Int? =
+    parseDecimal(text)?.takeIf { it in customMillimetres }?.let { (it / 25.4 * 72).roundToInt() }
+
 @Composable
 fun ImageToPdfScreen(navController: NavController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    var images by remember { mutableStateOf(emptyList<PageImage>()) }
+    var nextId by remember { mutableLongStateOf(0L) }
+    var cropping by remember { mutableStateOf<PageImage?>(null) }
+    var previewing by remember { mutableStateOf(false) }
 
-    var images by remember { mutableStateOf(listOf<ImageItem>()) }
-    var nextImageId by remember { mutableLongStateOf(0L) }
-    var draggedItemId by remember { mutableStateOf<Long?>(null) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val density = LocalDensity.current
-    val itemHeightPx = with(density) { 84.dp.toPx() }
-    var pageSize by remember { mutableStateOf(PageSize.A4) }
-    var customWidthPt by remember { mutableStateOf("595") }
-    var customHeightPt by remember { mutableStateOf("842") }
-    var orientation by remember { mutableStateOf(Orientation.PORTRAIT) }
-    var marginPreset by remember { mutableStateOf(MarginPreset.MEDIUM) }
-    var fitMode by remember { mutableStateOf(FitMode.FIT) }
-    var quality by remember { mutableIntStateOf(85) }
-    var isConverting by remember { mutableStateOf(false) }
-    var conversionProgress by remember { mutableFloatStateOf(0f) }
-    var previewBitmaps by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
-    var pageSizeMenuExpanded by remember { mutableStateOf(false) }
-    var showPreview by remember { mutableStateOf(false) }
-    var cropDialogImageId by remember { mutableStateOf<Long?>(null) }
+    var paper by rememberSaveable { mutableStateOf(PaperSize.A4) }
+    var customWidth by rememberSaveable { mutableStateOf("210") }
+    var customHeight by rememberSaveable { mutableStateOf("297") }
+    var landscape by rememberSaveable { mutableStateOf(false) }
+    var margin by rememberSaveable { mutableStateOf(PaperMargin.MEDIUM) }
+    var fit by rememberSaveable { mutableStateOf(ImageFit.FIT) }
+    var quality by rememberSaveable { mutableIntStateOf(85) }
 
-    // Pending PDF bytes to be saved once the user picks a destination
-    var pendingPdfBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var pendingPageCount by remember { mutableIntStateOf(0) }
+    val run = rememberPdfRun()
+    val result = rememberOutput()
 
-    val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
-    ) { uris ->
+    val width = if (paper == PaperSize.CUSTOM) millimetresToPoints(customWidth) else if (landscape) paper.height else paper.width
+    val height = if (paper == PaperSize.CUSTOM) millimetresToPoints(customHeight) else if (landscape) paper.width else paper.height
+    val layout = if (width == null || height == null) null else PageLayout(width, height, margin.points, fit, quality)
+
+    LaunchedEffect(images, layout) {
+        result.set(null)
+        run.error = null
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) {
+            val first = nextId
+            nextId += uris.size
             scope.launch {
-                val newItems = withContext(Dispatchers.IO) {
-                    uris.mapNotNull { uri ->
-                        val name = getDisplayName(context, uri)
-                        val thumbnail = decodeThumbnail(context, uri, 256)
-                        if (thumbnail != null) ImageItem(0L, uri, name, thumbnail) else null
-                    }
-                }
-                val itemsWithIds = newItems.mapIndexed { i, item ->
-                    item.copy(id = nextImageId + i)
-                }
-                nextImageId += newItems.size
-                images = images + itemsWithIds
+                val added = pageImagesOf(context, uris, first)
+                images = images + added
             }
         }
     }
+    val choose = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
-    val savePdfLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        uri?.let { destUri ->
-            val bytes = pendingPdfBytes
-            if (bytes != null) {
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            context.contentResolver.openOutputStream(destUri)?.use { os ->
-                                os.write(bytes)
-                            }
-                        }
-                        snackbarHostState.showSnackbar("PDF saved successfully ($pendingPageCount pages)")
-                    } catch (e: IOException) {
-                        snackbarHostState.showSnackbar("Failed to save PDF: ${e.message}")
-                    } finally {
-                        pendingPdfBytes = null
-                    }
-                }
-            }
+    fun back() {
+        when {
+            cropping != null -> cropping = null
+            previewing -> previewing = false
+            else -> navController.popBackStack()
         }
     }
+    BackHandler(cropping != null || previewing) { back() }
 
-    // Regenerate previews when settings change
-    LaunchedEffect(images, pageSize, customWidthPt, customHeightPt, orientation, marginPreset, fitMode) {
-        if (images.isNotEmpty()) {
-            previewBitmaps = withContext(Dispatchers.IO) {
-                images.mapNotNull { imageItem ->
-                    generatePreview(context, imageItem, pageSize, customWidthPt, customHeightPt, orientation, marginPreset, fitMode)
-                }
-            }
-        } else {
-            previewBitmaps = emptyList()
-        }
-    }
-
-    if (showPreview) {
-        BackHandler {
-            showPreview = false
-        }
-    }
-
-    // Crop dialog
-    cropDialogImageId?.let { imageId ->
-        val imageItem = images.find { it.id == imageId }
-        if (imageItem != null) {
-            CropDialog(
-                context = context,
-                imageItem = imageItem,
-                onConfirm = { cropRect ->
-                    images = images.map {
-                        if (it.id == imageId) it.copy(cropRect = cropRect) else it
-                    }
-                    cropDialogImageId = null
-                },
-                onReset = {
-                    images = images.map {
-                        if (it.id == imageId) it.copy(cropRect = null) else it
-                    }
-                    cropDialogImageId = null
-                },
-                onDismiss = { cropDialogImageId = null }
-            )
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = {
-                    Text(if (showPreview) "Preview" else stringResource(R.string.image_to_pdf_title))
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (showPreview) {
-                            showPreview = false
-                        } else {
-                            navController.popBackStack()
-                        }
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
+    ToolScaffold(
+        title = when {
+            cropping != null -> "Crop"
+            previewing -> "Preview"
+            else -> stringResource(R.string.image_to_pdf_title)
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        if (showPreview) {
-            // Full-screen preview
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .padding(horizontal = 16.dp)
-            ) {
-                if (previewBitmaps.isNotEmpty()) {
-                    val pagerState = rememberPagerState(pageCount = { previewBitmaps.size })
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "${previewBitmaps.size} pages",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            "Page ${pagerState.currentPage + 1} of ${previewBitmaps.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) { page ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 4.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = MaterialTheme.shapes.medium
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                bitmap = previewBitmaps[page].asImageBitmap(),
-                                contentDescription = "Page ${page + 1}",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    // Progress bar in preview
-                    if (isConverting) {
-                        LinearProgressIndicator(
-                            progress = { conversionProgress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp)
-                        )
-                    }
-
-                    AppButton(
-                        onClick = {
-                            isConverting = true
-                            conversionProgress = 0f
-                            scope.launch {
-                                try {
-                                    val result = withContext(Dispatchers.IO) {
-                                        convertImagesToPdf(
-                                            context = context,
-                                            images = images,
-                                            pageSize = pageSize,
-                                            customWidthPt = customWidthPt,
-                                            customHeightPt = customHeightPt,
-                                            orientation = orientation,
-                                            marginPreset = marginPreset,
-                                            fitMode = fitMode,
-                                            quality = quality,
-                                            onProgress = { progress ->
-                                                conversionProgress = progress
-                                            }
-                                        )
-                                    }
-                                    pendingPdfBytes = result.first
-                                    pendingPageCount = result.second
-                                    showPreview = false
-                                    savePdfLauncher.launch("images.pdf")
-                                } catch (e: Exception) {
-                                    snackbarHostState.showSnackbar("Conversion failed: ${e.message}")
-                                } finally {
-                                    isConverting = false
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isConverting
-                    ) {
-                        if (isConverting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Icon(Icons.Filled.Save, null, modifier = Modifier.size(20.dp))
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (isConverting) "Converting..." else "Export to PDF")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
+        onBack = { back() },
+        actions = {
+            if (cropping == null && !previewing && images.isNotEmpty()) {
+                IconButton(onClick = choose, enabled = !run.running) { Icon(Icons.Filled.AddPhotoAlternate, "Add images") }
+                IconButton(onClick = { previewing = true }, enabled = layout != null) { Icon(Icons.Filled.Visibility, "Preview pages") }
+                IconButton(onClick = { images = emptyList() }, enabled = !run.running) { Icon(Icons.Filled.DeleteSweep, "Remove all images") }
             }
-        } else {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(vertical = 16.dp)
-        ) {
-            // Add images button
-            item {
-                AppButton(
-                    onClick = { imagePickerLauncher.launch("image/*") },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isConverting
-                ) {
-                    Icon(Icons.Filled.AddPhotoAlternate, null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add Images")
-                }
-            }
+        },
+    ) { padding ->
+        val target = cropping
+        if (target != null) {
+            CropStep(
+                target,
+                onApply = { box ->
+                    images = images.map { if (it.id == target.id) it.copy(crop = box) else it }
+                    cropping = null
+                },
+                modifier = Modifier.fillMaxSize().padding(padding),
+            )
+            return@ToolScaffold
+        }
+        if (previewing && layout != null) {
+            PagePreviews(images, layout, Modifier.fillMaxSize().padding(padding))
+            return@ToolScaffold
+        }
 
-            // Image list
-            if (images.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "${images.size} image(s)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        TextButton(
-                            onClick = { images = emptyList() },
-                            enabled = !isConverting
-                        ) {
-                            Text("Clear All")
-                        }
-                    }
-                }
-
-                itemsIndexed(images, key = { _, item -> item.id }) { index, item ->
-                    val isDragged = item.id == draggedItemId
-                    Box(
-                        modifier = Modifier
-                            .zIndex(if (isDragged) 1f else 0f)
-                            .offset { IntOffset(0, if (isDragged) dragOffset.roundToInt() else 0) }
-                            .pointerInput(item.id) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        draggedItemId = item.id
-                                        dragOffset = 0f
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        dragOffset += dragAmount.y
-                                        val currentIndex = images.indexOfFirst { it.id == draggedItemId }
-                                        if (currentIndex >= 0) {
-                                            if (dragOffset > itemHeightPx / 2 && currentIndex < images.size - 1) {
-                                                val mutable = images.toMutableList()
-                                                val moved = mutable.removeAt(currentIndex)
-                                                mutable.add(currentIndex + 1, moved)
-                                                images = mutable
-                                                dragOffset -= itemHeightPx
-                                            } else if (dragOffset < -itemHeightPx / 2 && currentIndex > 0) {
-                                                val mutable = images.toMutableList()
-                                                val moved = mutable.removeAt(currentIndex)
-                                                mutable.add(currentIndex - 1, moved)
-                                                images = mutable
-                                                dragOffset += itemHeightPx
-                                            }
-                                        }
-                                    },
-                                    onDragEnd = { draggedItemId = null; dragOffset = 0f },
-                                    onDragCancel = { draggedItemId = null; dragOffset = 0f }
-                                )
-                            }
-                    ) {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            elevation = CardDefaults.cardElevation(
-                                defaultElevation = if (isDragged) 8.dp else 0.dp
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Drag handle
-                                Icon(
-                                    Icons.Filled.DragHandle,
-                                    "Long press to reorder",
-                                    modifier = Modifier.size(24.dp),
-                                    tint = if (isDragged) MaterialTheme.colorScheme.primary
-                                           else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                Spacer(Modifier.width(8.dp))
-
-                                // Thumbnail
-                                item.thumbnail?.let { bmp ->
-                                    Box(
-                                        modifier = Modifier
-                                            .size(56.dp)
-                                            .clip(MaterialTheme.shapes.small)
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Image(
-                                            bitmap = bmp.asImageBitmap(),
-                                            contentDescription = item.name,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .graphicsLayer { rotationZ = item.rotation.toFloat() },
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    }
-                                }
-
-                                Spacer(Modifier.width(12.dp))
-
-                                // File name and index
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        item.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            "Page ${index + 1}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        if (item.rotation != 0) {
-                                            Text(
-                                                " \u00B7 ${item.rotation}\u00B0",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                        if (item.cropRect != null) {
-                                            Text(
-                                                " \u00B7 Cropped",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Rotate
-                                IconButton(
-                                    onClick = {
-                                        images = images.map {
-                                            if (it.id == item.id) it.copy(rotation = (it.rotation + 90) % 360) else it
-                                        }
-                                    },
-                                    enabled = !isConverting,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.RotateRight,
-                                        "Rotate",
-                                        modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                // Crop
-                                IconButton(
-                                    onClick = { cropDialogImageId = item.id },
-                                    enabled = !isConverting,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Crop,
-                                        "Crop",
-                                        modifier = Modifier.size(20.dp),
-                                        tint = if (item.cropRect != null) MaterialTheme.colorScheme.primary
-                                               else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                // Remove
-                                IconButton(
-                                    onClick = {
-                                        images = images.toMutableList().also { it.removeAt(index) }
-                                    },
-                                    enabled = !isConverting,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        "Remove",
-                                        modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Empty state
-            if (images.isEmpty() && !isConverting) {
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                Icons.Filled.PictureAsPdf,
-                                null,
-                                modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Text(
-                                "Add Images",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "Select images to combine into a PDF document.\nEach image becomes one page.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Settings section
-            if (images.isNotEmpty()) {
-                item {
-                    Text(
-                        "Settings",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-
-                // Page size
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                "Page Size",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            ExposedDropdownMenuBox(
-                                expanded = pageSizeMenuExpanded,
-                                onExpandedChange = { pageSizeMenuExpanded = it }
-                            ) {
-                                AppTextField(
-                                    value = pageSize.label,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    trailingIcon = {
-                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = pageSizeMenuExpanded)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                                )
-                                ExposedDropdownMenu(
-                                    expanded = pageSizeMenuExpanded,
-                                    onDismissRequest = { pageSizeMenuExpanded = false }
-                                ) {
-                                    PageSize.entries.forEach { size ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    if (size == PageSize.CUSTOM) "Custom"
-                                                    else "${size.label} (${size.widthPt}x${size.heightPt} pt)"
-                                                )
-                                            },
-                                            onClick = {
-                                                pageSize = size
-                                                pageSizeMenuExpanded = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (pageSize == PageSize.CUSTOM) {
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    AppTextField(
-                                        value = customWidthPt,
-                                        onValueChange = { customWidthPt = it.filter { c -> c.isDigit() } },
-                                        label = { Text("Width (pt)") },
-                                        modifier = Modifier.weight(1f),
-                                        singleLine = true
-                                    )
-                                    AppTextField(
-                                        value = customHeightPt,
-                                        onValueChange = { customHeightPt = it.filter { c -> c.isDigit() } },
-                                        label = { Text("Height (pt)") },
-                                        modifier = Modifier.weight(1f),
-                                        singleLine = true
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Orientation
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                "Orientation",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Orientation.entries.forEach { orient ->
-                                    AppFilterChip(
-                                        selected = orientation == orient,
-                                        onClick = { orientation = orient },
-                                        label = { Text(orient.label) },
-                                        leadingIcon = if (orientation == orient) {
-                                            {
-                                                Icon(
-                                                    if (orient == Orientation.PORTRAIT) Icons.Filled.StayCurrentPortrait
-                                                    else Icons.Filled.StayCurrentLandscape,
-                                                    null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        } else null,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Margins
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                "Margins",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                MarginPreset.entries.forEach { margin ->
-                                    AppFilterChip(
-                                        selected = marginPreset == margin,
-                                        onClick = { marginPreset = margin },
-                                        label = { Text(margin.label) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Fit mode
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                "Image Fit Mode",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FitMode.entries.forEach { mode ->
-                                    AppFilterChip(
-                                        selected = fitMode == mode,
-                                        onClick = { fitMode = mode },
-                                        label = { Text(mode.label) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                when (fitMode) {
-                                    FitMode.FIT -> "Maintain aspect ratio, fit within page"
-                                    FitMode.FILL -> "Stretch to fill the entire page"
-                                    FitMode.ORIGINAL -> "Center at actual pixel size"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                // Quality slider
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "JPEG Quality",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "$quality%",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Slider(
-                                value = quality.toFloat(),
-                                onValueChange = { quality = it.toInt() },
-                                valueRange = 10f..100f,
-                                steps = 8,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text(
-                                "Lower quality = smaller file size",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                // Page previews
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            if (previewBitmaps.isNotEmpty()) {
-                                val pagerState = rememberPagerState(pageCount = { previewBitmaps.size })
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "Page Preview",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        "Page ${pagerState.currentPage + 1} of ${previewBitmaps.size}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                HorizontalPager(
-                                    state = pagerState,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { page ->
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(280.dp)
-                                            .clip(MaterialTheme.shapes.medium)
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Image(
-                                            bitmap = previewBitmaps[page].asImageBitmap(),
-                                            contentDescription = "Page ${page + 1} preview",
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Fit
-                                        )
-                                    }
-                                }
-                                // Page indicator dots
-                                if (previewBitmaps.size > 1) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        repeat(previewBitmaps.size) { index ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .padding(horizontal = 3.dp)
-                                                    .size(if (index == pagerState.currentPage) 8.dp else 6.dp)
-                                                    .background(
-                                                        color = if (index == pagerState.currentPage)
-                                                            MaterialTheme.colorScheme.primary
-                                                        else
-                                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                                                        shape = MaterialTheme.shapes.small
-                                                    )
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                Text(
-                                    "Page Preview",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(280.dp)
-                                        .clip(MaterialTheme.shapes.medium)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Preview & Convert button
-                item {
-                    AppButton(
-                        onClick = { showPreview = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = images.isNotEmpty() && !isConverting
-                    ) {
-                        Icon(Icons.Filled.PictureAsPdf, null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Preview & Convert to PDF")
-                    }
-                }
-            }
-
-            // Info card
-            item {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Info,
-                            null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Each image is placed on its own page. Reorder images to change page order in the PDF.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
-
-            // Banner ad
-            item {
+        val list = rememberLazyListState()
+        val reorder = rememberReorderState(list) { from, to ->
+            val a = images.indexOfFirst { it.id == from }
+            val b = images.indexOfFirst { it.id == to }
+            if (a < 0 || b < 0 || run.running) false else {
+                images = images.moved(a, b)
+                true
             }
         }
-        } // end else
+        LazyColumn(
+            state = list,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (images.isEmpty()) {
+                item {
+                    PickCard(
+                        Icons.Filled.AddPhotoAlternate,
+                        "Choose images",
+                        choose,
+                        subtitle = "Each one gets its own page",
+                    )
+                }
+            }
+            itemsIndexed(images, key = { _, image -> image.id }) { index, image ->
+                PageImageRow(
+                    image,
+                    index + 1,
+                    reorder,
+                    enabled = !run.running,
+                    onMove = { step -> images = images.moved(index, index + step) },
+                    onRotate = { images = images.map { if (it.id == image.id) it.turned() else it } },
+                    onRemove = { images = images.filter { it.id != image.id } },
+                    onCrop = { cropping = image },
+                )
+            }
+            if (images.isNotEmpty()) {
+                item {
+                    SectionCard(title = "Page") {
+                        ChipSelector(PaperSize.entries, paper, { paper = it }, enabled = !run.running) { it.label }
+                        if (paper == PaperSize.CUSTOM) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                MillimetreField("Width", customWidth, { customWidth = it }, ImeAction.Next, Modifier.weight(1f))
+                                MillimetreField("Height", customHeight, { customHeight = it }, ImeAction.Done, Modifier.weight(1f))
+                            }
+                        } else {
+                            PillTabs(listOf(false, true), landscape, { landscape = it }, Modifier.fillMaxWidth(), !run.running) {
+                                if (it) "Landscape" else "Portrait"
+                            }
+                        }
+                        Labelled("Margin") {
+                            ChipSelector(PaperMargin.entries, margin, { margin = it }, enabled = !run.running) { it.label }
+                        }
+                        Labelled("Picture") {
+                            PillTabs(ImageFit.entries, fit, { fit = it }, Modifier.fillMaxWidth(), !run.running) { it.label }
+                            Text(fit.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        AppSlider(
+                            "Quality",
+                            quality.toFloat(),
+                            { quality = it.roundToInt() },
+                            "$quality%",
+                            valueRange = 10f..100f,
+                            enabled = !run.running,
+                        )
+                        PdfRunButton(
+                            run,
+                            "Create PDF",
+                            onClick = {
+                                if (layout == null) {
+                                    run.error = "Enter a page size between 20 and 2000 mm."
+                                } else {
+                                    val pages = images
+                                    run.start(pages.size) {
+                                        val file = buildFile(context, "pdf") { file ->
+                                            writeImagesPdf(context, pages, layout, file) { run.done = it }
+                                        }
+                                        result.set(ToolOutput(file, "images.pdf", PDF_MIME, countOf(pages.size, "page")))
+                                    }
+                                }
+                            },
+                            tone = if (result.output == null) ActionTone.PRIMARY else ActionTone.SECONDARY,
+                        )
+                    }
+                }
+            }
+            run.error?.let { item { ErrorCard(it) } }
+            result.output?.let { item { OutputFileCard(it) } }
+        }
     }
 }
 
 @Composable
-private fun CropDialog(
-    context: Context,
-    imageItem: ImageItem,
-    onConfirm: (RectF) -> Unit,
-    onReset: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val bitmap = remember {
-        val bmp = decodeFullBitmap(context, imageItem.uri, 1024) ?: return@remember null
-        if (imageItem.rotation != 0) {
-            val matrix = Matrix().apply { postRotate(imageItem.rotation.toFloat()) }
-            val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
-            if (rotated !== bmp) bmp.recycle()
-            rotated
-        } else bmp
-    }
-
-    if (bitmap == null) {
-        onDismiss()
-        return
-    }
-
-    var cropLeft by remember { mutableFloatStateOf(imageItem.cropRect?.left ?: 0f) }
-    var cropTop by remember { mutableFloatStateOf(imageItem.cropRect?.top ?: 0f) }
-    var cropRight by remember { mutableFloatStateOf(imageItem.cropRect?.right ?: 1f) }
-    var cropBottom by remember { mutableFloatStateOf(imageItem.cropRect?.bottom ?: 1f) }
-    var activeHandle by remember { mutableIntStateOf(-1) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        AppCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.85f),
-            shape = MaterialTheme.shapes.large
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    "Crop Image",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Drag corners to adjust crop area",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
-
-                var imageDisplayRect by remember { mutableStateOf(android.graphics.Rect(0, 0, 0, 0)) }
-                val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
-                val primaryColor = MaterialTheme.colorScheme.primary
-                val overlayColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)
-                val handleOuterColor = androidx.compose.ui.graphics.Color.White
-                val gridColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f)
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(androidx.compose.ui.graphics.Color(0xFF1A1A1A))
-                ) {
-                    androidx.compose.foundation.Canvas(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(Unit) {
-                                detectDragGestures(
-                                    onDragStart = { offset ->
-                                        val imgL = imageDisplayRect.left.toFloat()
-                                        val imgT = imageDisplayRect.top.toFloat()
-                                        val imgW = imageDisplayRect.width().toFloat()
-                                        val imgH = imageDisplayRect.height().toFloat()
-
-                                        val cL = imgL + cropLeft * imgW
-                                        val cT = imgT + cropTop * imgH
-                                        val cR = imgL + cropRight * imgW
-                                        val cB = imgT + cropBottom * imgH
-
-                                        val corners = listOf(
-                                            Offset(cL, cT),
-                                            Offset(cR, cT),
-                                            Offset(cL, cB),
-                                            Offset(cR, cB)
-                                        )
-
-                                        val closest = corners.withIndex().minByOrNull {
-                                            (offset - it.value).getDistance()
-                                        }
-
-                                        activeHandle = if (closest != null && (offset - closest.value).getDistance() < 80f) {
-                                            closest.index
-                                        } else if (offset.x in cL..cR && offset.y in cT..cB) {
-                                            4 // move entire box
-                                        } else {
-                                            -1
-                                        }
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        val imgW = imageDisplayRect.width().toFloat()
-                                        val imgH = imageDisplayRect.height().toFloat()
-                                        if (imgW <= 0 || imgH <= 0) return@detectDragGestures
-
-                                        val dx = dragAmount.x / imgW
-                                        val dy = dragAmount.y / imgH
-
-                                        when (activeHandle) {
-                                            0 -> {
-                                                cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - 0.05f)
-                                                cropTop = (cropTop + dy).coerceIn(0f, cropBottom - 0.05f)
-                                            }
-                                            1 -> {
-                                                cropRight = (cropRight + dx).coerceIn(cropLeft + 0.05f, 1f)
-                                                cropTop = (cropTop + dy).coerceIn(0f, cropBottom - 0.05f)
-                                            }
-                                            2 -> {
-                                                cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - 0.05f)
-                                                cropBottom = (cropBottom + dy).coerceIn(cropTop + 0.05f, 1f)
-                                            }
-                                            3 -> {
-                                                cropRight = (cropRight + dx).coerceIn(cropLeft + 0.05f, 1f)
-                                                cropBottom = (cropBottom + dy).coerceIn(cropTop + 0.05f, 1f)
-                                            }
-                                            4 -> {
-                                                val w = cropRight - cropLeft
-                                                val h = cropBottom - cropTop
-                                                val newLeft = (cropLeft + dx).coerceIn(0f, 1f - w)
-                                                val newTop = (cropTop + dy).coerceIn(0f, 1f - h)
-                                                cropLeft = newLeft
-                                                cropTop = newTop
-                                                cropRight = newLeft + w
-                                                cropBottom = newTop + h
-                                            }
-                                        }
-                                    },
-                                    onDragEnd = { activeHandle = -1 },
-                                    onDragCancel = { activeHandle = -1 }
-                                )
-                            }
-                    ) {
-                        // Calculate image display rect (fit within canvas)
-                        val scaleX = size.width / bitmap.width
-                        val scaleY = size.height / bitmap.height
-                        val scale = minOf(scaleX, scaleY)
-                        val imgW = bitmap.width * scale
-                        val imgH = bitmap.height * scale
-                        val imgL = (size.width - imgW) / 2f
-                        val imgT = (size.height - imgH) / 2f
-
-                        imageDisplayRect = android.graphics.Rect(
-                            imgL.toInt(), imgT.toInt(),
-                            (imgL + imgW).toInt(), (imgT + imgH).toInt()
-                        )
-
-                        // Draw image
-                        drawImage(
-                            image = imageBitmap,
-                            dstOffset = androidx.compose.ui.unit.IntOffset(imgL.toInt(), imgT.toInt()),
-                            dstSize = IntSize(imgW.toInt(), imgH.toInt())
-                        )
-
-                        // Crop box pixel coordinates
-                        val cL = imgL + cropLeft * imgW
-                        val cT = imgT + cropTop * imgH
-                        val cR = imgL + cropRight * imgW
-                        val cB = imgT + cropBottom * imgH
-
-                        // Dark overlay outside crop
-                        drawRect(overlayColor, Offset(imgL, imgT), Size(imgW, cT - imgT))
-                        drawRect(overlayColor, Offset(imgL, cB), Size(imgW, imgT + imgH - cB))
-                        drawRect(overlayColor, Offset(imgL, cT), Size(cL - imgL, cB - cT))
-                        drawRect(overlayColor, Offset(cR, cT), Size(imgL + imgW - cR, cB - cT))
-
-                        // Crop border
-                        drawRect(
-                            color = handleOuterColor,
-                            topLeft = Offset(cL, cT),
-                            size = Size(cR - cL, cB - cT),
-                            style = Stroke(width = 2f)
-                        )
-
-                        // Rule-of-thirds grid
-                        val thirdW = (cR - cL) / 3f
-                        val thirdH = (cB - cT) / 3f
-                        for (i in 1..2) {
-                            drawLine(gridColor, Offset(cL + thirdW * i, cT), Offset(cL + thirdW * i, cB), strokeWidth = 1f)
-                            drawLine(gridColor, Offset(cL, cT + thirdH * i), Offset(cR, cT + thirdH * i), strokeWidth = 1f)
-                        }
-
-                        // Corner handles
-                        val handleRadius = 8f
-                        listOf(
-                            Offset(cL, cT), Offset(cR, cT),
-                            Offset(cL, cB), Offset(cR, cB)
-                        ).forEach { corner ->
-                            drawCircle(handleOuterColor, handleRadius, corner)
-                            drawCircle(primaryColor, handleRadius - 2f, corner)
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppSecondaryButton(
-                        onClick = onReset,
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Reset") }
-                    AppSecondaryButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Cancel") }
-                    AppButton(
-                        onClick = {
-                            if (cropLeft == 0f && cropTop == 0f && cropRight == 1f && cropBottom == 1f) {
-                                onReset()
-                            } else {
-                                onConfirm(RectF(cropLeft, cropTop, cropRight, cropBottom))
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Apply") }
-                }
-            }
-        }
-    }
-}
-
-private fun applyTransforms(bitmap: Bitmap, rotation: Int, cropRect: RectF?): Bitmap {
-    var result = bitmap
-
-    // Apply rotation
-    if (rotation != 0) {
-        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-        val rotated = Bitmap.createBitmap(result, 0, 0, result.width, result.height, matrix, true)
-        if (rotated !== result) result.recycle()
-        result = rotated
-    }
-
-    // Apply crop
-    if (cropRect != null) {
-        val x = (cropRect.left * result.width).toInt().coerceIn(0, result.width - 1)
-        val y = (cropRect.top * result.height).toInt().coerceIn(0, result.height - 1)
-        val w = ((cropRect.right - cropRect.left) * result.width).toInt()
-            .coerceAtLeast(1).coerceAtMost(result.width - x)
-        val h = ((cropRect.bottom - cropRect.top) * result.height).toInt()
-            .coerceAtLeast(1).coerceAtMost(result.height - y)
-        val cropped = Bitmap.createBitmap(result, x, y, w, h)
-        if (cropped !== result) result.recycle()
-        result = cropped
-    }
-
-    return result
-}
-
-private fun getDisplayName(context: Context, uri: Uri): String {
-    var name = "Unknown"
-    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (nameIndex >= 0) {
-                name = cursor.getString(nameIndex) ?: "Unknown"
-            }
-        }
-    }
-    return name
-}
-
-private fun decodeThumbnail(context: Context, uri: Uri, maxSize: Int): Bitmap? {
-    return try {
-        val options = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-        }
-        context.contentResolver.openInputStream(uri)?.use { inputStream ->
-            BitmapFactory.decodeStream(inputStream, null, options)
-        }
-
-        val width = options.outWidth
-        val height = options.outHeight
-        var sampleSize = 1
-        while (width / sampleSize > maxSize || height / sampleSize > maxSize) {
-            sampleSize *= 2
-        }
-
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-        }
-        context.contentResolver.openInputStream(uri)?.use { inputStream ->
-            BitmapFactory.decodeStream(inputStream, null, decodeOptions)
-        }
-    } catch (_: Exception) {
-        null
-    }
-}
-
-private fun resolvePageDimensions(
-    pageSize: PageSize,
-    customWidthPt: String,
-    customHeightPt: String,
-    orientation: Orientation
-): Pair<Int, Int> {
-    val baseWidth: Int
-    val baseHeight: Int
-    if (pageSize == PageSize.CUSTOM) {
-        baseWidth = customWidthPt.toIntOrNull() ?: 595
-        baseHeight = customHeightPt.toIntOrNull() ?: 842
-    } else {
-        baseWidth = pageSize.widthPt
-        baseHeight = pageSize.heightPt
-    }
-    return if (orientation == Orientation.LANDSCAPE) {
-        maxOf(baseWidth, baseHeight) to minOf(baseWidth, baseHeight)
-    } else {
-        minOf(baseWidth, baseHeight) to maxOf(baseWidth, baseHeight)
-    }
-}
-
-private fun decodeFullBitmap(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
-    return try {
-        val options = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-        }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
-        }
-
-        val width = options.outWidth
-        val height = options.outHeight
-        var sampleSize = 1
-        while (width / sampleSize > maxDimension || height / sampleSize > maxDimension) {
-            sampleSize *= 2
-        }
-
-        val decodeOptions = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, decodeOptions)
-        }
-    } catch (_: Exception) {
-        null
-    }
-}
-
-private fun drawBitmapOnPage(
-    canvas: Canvas,
-    bitmap: Bitmap,
-    pageWidth: Int,
-    pageHeight: Int,
-    margin: Int,
-    fitMode: FitMode,
-    quality: Int
-) {
-    val contentWidth = pageWidth - 2 * margin
-    val contentHeight = pageHeight - 2 * margin
-
-    if (contentWidth <= 0 || contentHeight <= 0) return
-
-    // Compress bitmap to JPEG at specified quality and re-decode to simulate quality loss
-    val compressedBitmap = if (quality < 100) {
-        val stream = java.io.ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
-        val bytes = stream.toByteArray()
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: bitmap
-    } else {
-        bitmap
-    }
-
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-
-    when (fitMode) {
-        FitMode.FIT -> {
-            val scaleX = contentWidth.toFloat() / compressedBitmap.width
-            val scaleY = contentHeight.toFloat() / compressedBitmap.height
-            val scale = minOf(scaleX, scaleY)
-
-            val scaledWidth = (compressedBitmap.width * scale).toInt()
-            val scaledHeight = (compressedBitmap.height * scale).toInt()
-
-            val left = margin + (contentWidth - scaledWidth) / 2f
-            val top = margin + (contentHeight - scaledHeight) / 2f
-
-            val destRect = RectF(left, top, left + scaledWidth, top + scaledHeight)
-            canvas.drawBitmap(compressedBitmap, null, destRect, paint)
-        }
-
-        FitMode.FILL -> {
-            val destRect = RectF(
-                margin.toFloat(),
-                margin.toFloat(),
-                (pageWidth - margin).toFloat(),
-                (pageHeight - margin).toFloat()
-            )
-            canvas.drawBitmap(compressedBitmap, null, destRect, paint)
-        }
-
-        FitMode.ORIGINAL -> {
-            val left = (pageWidth - compressedBitmap.width) / 2f
-            val top = (pageHeight - compressedBitmap.height) / 2f
-            canvas.drawBitmap(compressedBitmap, left, top, paint)
-        }
-    }
-
-    if (compressedBitmap !== bitmap) {
-        compressedBitmap.recycle()
-    }
-}
-
-private fun generatePreview(
-    context: Context,
-    imageItem: ImageItem,
-    pageSize: PageSize,
-    customWidthPt: String,
-    customHeightPt: String,
-    orientation: Orientation,
-    marginPreset: MarginPreset,
-    fitMode: FitMode
-): Bitmap? {
-    val (pageWidth, pageHeight) = resolvePageDimensions(pageSize, customWidthPt, customHeightPt, orientation)
-    val margin = marginPreset.valuePt
-
-    val rawBitmap = decodeFullBitmap(context, imageItem.uri, 1024) ?: return null
-    val bitmap = applyTransforms(rawBitmap, imageItem.rotation, imageItem.cropRect)
-
-    // Create a preview bitmap scaled down for display
-    val previewScale = 2f // render at 2x points for decent preview resolution
-    val previewWidth = (pageWidth * previewScale).toInt()
-    val previewHeight = (pageHeight * previewScale).toInt()
-
-    val previewBitmap = Bitmap.createBitmap(previewWidth, previewHeight, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(previewBitmap)
-    canvas.drawColor(Color.WHITE)
-
-    drawBitmapOnPage(
-        canvas = canvas,
-        bitmap = bitmap,
-        pageWidth = previewWidth,
-        pageHeight = previewHeight,
-        margin = (margin * previewScale).toInt(),
-        fitMode = fitMode,
-        quality = 100 // No quality loss for preview
+private fun MillimetreField(label: String, value: String, onChange: (String) -> Unit, action: ImeAction, modifier: Modifier) {
+    AppTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = modifier,
+        label = { Text(label) },
+        suffix = { Text("mm") },
+        isError = millimetresToPoints(value) == null,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = action),
     )
-
-    bitmap.recycle()
-    return previewBitmap
 }
 
-private fun convertImagesToPdf(
-    context: Context,
-    images: List<ImageItem>,
-    pageSize: PageSize,
-    customWidthPt: String,
-    customHeightPt: String,
-    orientation: Orientation,
-    marginPreset: MarginPreset,
-    fitMode: FitMode,
-    quality: Int,
-    onProgress: (Float) -> Unit
-): Pair<ByteArray, Int> {
-    val (pageWidth, pageHeight) = resolvePageDimensions(pageSize, customWidthPt, customHeightPt, orientation)
-    val margin = marginPreset.valuePt
-
-    val document = PdfDocument()
-    var pageCount = 0
-
-    try {
-        images.forEachIndexed { index, imageItem ->
-            val rawBitmap = decodeFullBitmap(context, imageItem.uri, 4096)
-            val bitmap = rawBitmap?.let { applyTransforms(it, imageItem.rotation, imageItem.cropRect) }
-            if (bitmap != null) {
-                val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, index + 1).create()
-                val page = document.startPage(pageInfo)
-
-                val canvas = page.canvas
-                canvas.drawColor(Color.WHITE)
-
-                drawBitmapOnPage(
-                    canvas = canvas,
-                    bitmap = bitmap,
-                    pageWidth = pageWidth,
-                    pageHeight = pageHeight,
-                    margin = margin,
-                    fitMode = fitMode,
-                    quality = quality
-                )
-
-                document.finishPage(page)
-                bitmap.recycle()
-                pageCount++
-            }
-            onProgress((index + 1).toFloat() / images.size)
-        }
-
-        val outputStream = java.io.ByteArrayOutputStream()
-        document.writeTo(outputStream)
-        return Pair(outputStream.toByteArray(), pageCount)
-    } finally {
-        document.close()
+/** A choice with its name above it. */
+@Composable
+internal fun Labelled(label: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        content()
     }
 }

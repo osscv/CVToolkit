@@ -1,490 +1,222 @@
 package cv.toolkit.screens
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import kotlinx.coroutines.*
+import cv.toolkit.data.LocalNetworkAccess
+import cv.toolkit.navigation.Screen
+import cv.toolkit.network.PingStats
+import cv.toolkit.network.currentDnsServer
+import cv.toolkit.network.formatLatency
+import cv.toolkit.network.timeDnsServer
+import cv.toolkit.ui.components.AppSlider
+import cv.toolkit.ui.components.HostActionsSheet
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.ProgressBar
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.latencyColor
+import cv.toolkit.ui.theme.MonoText
+import cv.toolkit.ui.theme.NumberText
 import java.net.InetAddress
-import java.net.URL
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSegmentedRow
-import cv.toolkit.ui.components.AppSegment
+import kotlin.math.roundToInt
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
-data class DnsProvider(
-    val name: String,
-    val primaryIp: String,
-    val secondaryIp: String,
-    val description: String,
-    val color: Color
+private data class DnsProvider(val name: String, val description: String, val address: String, val secondAddress: String? = null)
+
+private data class DnsScore(val provider: DnsProvider, val stats: PingStats = PingStats())
+
+private val dnsProviders = listOf(
+    DnsProvider("Cloudflare", "Fast and private", "1.1.1.1", "1.0.0.1"),
+    DnsProvider("Google", "The most used public DNS", "8.8.8.8", "8.8.4.4"),
+    DnsProvider("Quad9", "Private, blocks known malware", "9.9.9.9", "149.112.112.112"),
+    DnsProvider("OpenDNS", "Cisco Umbrella, content filtering", "208.67.222.222", "208.67.220.220"),
+    DnsProvider("AdGuard", "Blocks ads and trackers", "94.140.14.14", "94.140.15.15"),
+    DnsProvider("CleanBrowsing", "Family-safe filtering", "185.228.168.9", "185.228.169.9"),
+    DnsProvider("Comodo", "Blocks malware", "8.26.56.26", "8.20.247.20"),
+    DnsProvider("UltraDNS", "Run by Neustar, before that by Verisign", "64.6.64.6", "64.6.65.6"),
+    DnsProvider("Level3", "Old servers of a large carrier", "4.2.2.1", "4.2.2.2"),
 )
 
-data class DnsBenchmarkResult(
-    val provider: DnsProvider,
-    val avgLatency: Double,
-    val minLatency: Double,
-    val maxLatency: Double,
-    val successRate: Double,
-    val results: List<Long> // individual query times in ms
-)
+private val testDomains = listOf("google.com", "amazon.com", "cloudflare.com", "github.com", "microsoft.com")
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class DnsOrder(val label: String) {
+    FASTEST("Fastest"),
+    RELIABLE("Reliable"),
+    NAME("Name"),
+}
+
 @Composable
 fun DnsBenchmarkScreen(navController: NavController) {
-    var isRunning by remember { mutableStateOf(false) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var currentProvider by remember { mutableStateOf("") }
-    val results = remember { mutableStateListOf<DnsBenchmarkResult>() }
-    var sortBy by remember { mutableStateOf("latency") }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    var queryCount by remember { mutableIntStateOf(5) }
+    val context = LocalContext.current
+    val runner = rememberRunner()
 
-    val providers = remember {
-        listOf(
-            DnsProvider("Cloudflare", "1.1.1.1", "1.0.0.1", "Privacy-focused, fastest", Color(0xFFF48120)),
-            DnsProvider("Google", "8.8.8.8", "8.8.4.4", "Most popular public DNS", Color(0xFF4285F4)),
-            DnsProvider("Quad9", "9.9.9.9", "149.112.112.112", "Security & privacy focused", Color(0xFF2196F3)),
-            DnsProvider("OpenDNS", "208.67.222.222", "208.67.220.220", "Cisco Umbrella, content filtering", Color(0xFFE91E63)),
-            DnsProvider("AdGuard", "94.140.14.14", "94.140.15.15", "Ad & tracker blocking DNS", Color(0xFF66BB6A)),
-            DnsProvider("CleanBrowsing", "185.228.168.9", "185.228.169.9", "Family-safe DNS filtering", Color(0xFF26A69A)),
-            DnsProvider("Comodo", "8.26.56.26", "8.20.247.20", "Secure DNS with malware blocking", Color(0xFF009688)),
-            DnsProvider("Neustar", "64.6.64.6", "64.6.65.6", "UltraDNS, reliable resolution", Color(0xFF7E57C2)),
-            DnsProvider("Level3", "4.2.2.1", "4.2.2.2", "Legacy Tier-1 provider DNS", Color(0xFF78909C)),
-            DnsProvider("Verisign", "64.6.64.6", "64.6.65.6", "Registry operator DNS", Color(0xFF0D47A1))
-        )
-    }
+    var rounds by rememberSaveable { mutableIntStateOf(5) }
+    var order by rememberSaveable { mutableStateOf(DnsOrder.FASTEST) }
+    var round by remember { mutableIntStateOf(0) }
+    var scores by remember { mutableStateOf<List<DnsScore>>(emptyList()) }
+    var startedAt by remember { mutableLongStateOf(0L) }
+    var sheetProvider by remember { mutableStateOf<DnsProvider?>(null) }
 
-    val testDomains = remember {
-        listOf("google.com", "amazon.com", "cloudflare.com", "github.com", "microsoft.com")
-    }
-
-    fun runBenchmark() {
-        isRunning = true
-        results.clear()
-        progress = 0f
-
-        scope.launch(Dispatchers.IO) {
-            val totalSteps = providers.size
-            providers.forEachIndexed { index, provider ->
-                currentProvider = provider.name
-                val timings = mutableListOf<Long>()
-                var successes = 0
-
-                repeat(queryCount) { q ->
-                    val domain = testDomains[q % testDomains.size]
-                    try {
-                        // Set system DNS to the provider and time the lookup
-                        val start = System.nanoTime()
-                        // Use the DNS server by constructing a DNS-over-HTTPS query
-                        val url = URL("https://dns.google/resolve?name=$domain&type=A")
-                        // Direct socket-level DNS timing via InetAddress with the provider's IP
-                        val addr = InetAddress.getByName(provider.primaryIp)
-                        if (addr.isReachable(3000)) {
-                            val elapsed = (System.nanoTime() - start) / 1_000_000
-                            timings.add(elapsed)
-                            successes++
-                        } else {
-                            // Fallback: measure ICMP reachability time
-                            val start2 = System.nanoTime()
-                            InetAddress.getByName(provider.primaryIp).isReachable(3000)
-                            val elapsed2 = (System.nanoTime() - start2) / 1_000_000
-                            timings.add(elapsed2)
-                            successes++
-                        }
-                    } catch (_: Exception) {
-                        // Record a timeout/failure
-                    }
+    fun test() {
+        startedAt = System.currentTimeMillis()
+        round = 0
+        // Android 17 hides a router's DNS server until the user allows local network access.
+        val own = currentDnsServer(context)?.hostAddress
+            ?.takeIf { !LocalNetworkAccess.isLocalTarget(it) || LocalNetworkAccess.isGranted(context) }
+            ?.takeIf { ip -> dnsProviders.none { ip == it.address || ip == it.secondAddress } }
+            ?.let { DnsProvider("Your network", "What this phone uses now", it) }
+        scores = (listOfNotNull(own) + dnsProviders).map { DnsScore(it) }
+        runner.start {
+            // The first round wakes up the radio and fills the servers' caches, so it does not count.
+            for (number in 0..rounds) {
+                val domain = testDomains[number % testDomains.size]
+                val times = coroutineScope {
+                    scores.map { async { timeDnsServer(InetAddress.getByName(it.provider.address), domain) } }.awaitAll()
                 }
-
-                if (timings.isNotEmpty()) {
-                    results.add(
-                        DnsBenchmarkResult(
-                            provider = provider,
-                            avgLatency = timings.average(),
-                            minLatency = timings.min().toDouble(),
-                            maxLatency = timings.max().toDouble(),
-                            successRate = successes.toDouble() / queryCount * 100,
-                            results = timings
-                        )
-                    )
-                } else {
-                    results.add(
-                        DnsBenchmarkResult(
-                            provider = provider,
-                            avgLatency = -1.0,
-                            minLatency = -1.0,
-                            maxLatency = -1.0,
-                            successRate = 0.0,
-                            results = emptyList()
-                        )
-                    )
-                }
-                progress = (index + 1).toFloat() / totalSteps
+                if (number > 0) scores = scores.zip(times) { score, time -> score.copy(stats = score.stats.record(time)) }
+                round = number
             }
-            currentProvider = ""
-            isRunning = false
         }
     }
 
-    val sortedResults = remember(results.toList(), sortBy) {
-        val list = results.toList()
-        when (sortBy) {
-            "latency" -> list.sortedBy { if (it.avgLatency < 0) Double.MAX_VALUE else it.avgLatency }
-            "name" -> list.sortedBy { it.provider.name }
-            "reliability" -> list.sortedByDescending { it.successRate }
-            else -> list
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.dns_benchmark_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                    }
-                },
-                actions = {
-                    if (results.isNotEmpty()) {
-                        IconButton(onClick = {
-                            val text = buildString {
-                                appendLine("DNS Benchmark Results")
-                                appendLine("=" .repeat(40))
-                                sortedResults.forEachIndexed { i, r ->
-                                    appendLine("${i + 1}. ${r.provider.name} (${r.provider.primaryIp})")
-                                    if (r.avgLatency >= 0) {
-                                        appendLine("   Avg: ${"%.1f".format(r.avgLatency)}ms | Min: ${"%.1f".format(r.minLatency)}ms | Max: ${"%.1f".format(r.maxLatency)}ms")
-                                        appendLine("   Success: ${"%.0f".format(r.successRate)}%")
-                                    } else {
-                                        appendLine("   Failed / Unreachable")
-                                    }
-                                }
-                            }
-                            scope.launch {
-                                clipboard.setClipEntry(
-                                    ClipEntry(android.content.ClipData.newPlainText("dns_benchmark", text))
-                                )
-                            }
-                        }) {
-                            Icon(Icons.Filled.ContentCopy, "Copy Results")
-                        }
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Controls
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Queries per provider", style = MaterialTheme.typography.labelLarge)
-                        Text("$queryCount", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
-                    }
-                    Slider(
-                        value = queryCount.toFloat(),
-                        onValueChange = { queryCount = it.toInt() },
+    val running = runner.running
+    val measured = scores.filter { it.stats.sent > 0 }
+    val ranking = measured.sortedBy { it.stats.averageMs ?: Double.MAX_VALUE }
+    ListPage(
+        title = stringResource(R.string.dns_benchmark_title),
+        onBack = { navController.popBackStack() },
+        actions = { ShareResultAction(enabled = measured.isNotEmpty()) { report(ranking, startedAt) } },
+    ) {
+        section("input") {
+            SectionCard {
+                if (running) {
+                    RunSummary(
+                        title = if (round == 0) "Warming up" else "Round $round of $rounds",
+                        detail = "Asking ${countOf(scores.size, "server")} at the same time",
+                        onEdit = null,
+                    )
+                    ProgressBar(round.toFloat() / rounds)
+                } else {
+                    AppSlider(
+                        label = "Questions per server",
+                        value = rounds.toFloat(),
+                        onValueChange = { rounds = it.roundToInt() },
+                        valueText = "$rounds",
                         valueRange = 3f..20f,
                         steps = 16,
-                        enabled = !isRunning,
-                        modifier = Modifier.fillMaxWidth()
                     )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    AppButton(
-                        onClick = { runBenchmark() },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isRunning
-                    ) {
-                        if (isRunning) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Testing $currentProvider...")
-                        } else {
-                            Icon(Icons.Filled.Speed, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Run Benchmark")
-                        }
-                    }
-
-                    if (isRunning) {
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    HintText("Asks each server for well-known domains and times the answers.")
                 }
+                RunButton(if (measured.isEmpty()) "Start test" else "Test again", running, ::test, runner::stop, icon = Icons.Filled.PlayArrow)
             }
-
-            // Sort controls
-            if (results.isNotEmpty()) {
-                AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
-                    AppSegment(
-                        selected = sortBy == "latency",
-                        onClick = { sortBy = "latency" },
-                        icon = { Icon(Icons.Filled.Speed, null, modifier = Modifier.size(16.dp)) }
-                    ) { Text("Fastest") }
-                    AppSegment(
-                        selected = sortBy == "name",
-                        onClick = { sortBy = "name" },
-                        icon = { Icon(Icons.Filled.SortByAlpha, null, modifier = Modifier.size(16.dp)) }
-                    ) { Text("Name") }
-                    AppSegment(
-                        selected = sortBy == "reliability",
-                        onClick = { sortBy = "reliability" },
-                        icon = { Icon(Icons.Filled.Verified, null, modifier = Modifier.size(16.dp)) }
-                    ) { Text("Reliable") }
-                }
-            }
-
-            // Results chart
-            if (sortedResults.isNotEmpty() && sortedResults.any { it.avgLatency >= 0 }) {
-                BenchmarkChart(sortedResults.filter { it.avgLatency >= 0 })
-            }
-
-            // Results list
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(sortedResults, key = { it.provider.name }) { result ->
-                    BenchmarkResultCard(
-                        result = result,
-                        rank = sortedResults.indexOf(result) + 1,
-                        bestLatency = sortedResults.filter { it.avgLatency >= 0 }.minOfOrNull { it.avgLatency } ?: 0.0
-                    )
-                }
-            }
-
         }
+        if (measured.isNotEmpty() && !running) section("verdict") { DnsVerdict(ranking) }
+        if (measured.isNotEmpty()) {
+            val slowest = measured.maxOf { it.stats.averageMs ?: 0.0 }.coerceAtLeast(1.0)
+            val sorted = when (order) {
+                DnsOrder.FASTEST -> ranking
+                DnsOrder.RELIABLE -> ranking.sortedBy { it.stats.lossPercent }
+                DnsOrder.NAME -> ranking.sortedBy { it.provider.name.lowercase() }
+            }
+            cardRows(
+                key = "servers",
+                rows = sorted,
+                rowKey = { it.provider.address },
+                header = {
+                    Text("Average answer time", style = MaterialTheme.typography.titleMedium)
+                    PillTabs(DnsOrder.entries, order, { order = it }, Modifier.fillMaxWidth()) { it.label }
+                },
+            ) { score ->
+                Column {
+                    if (score != sorted.first()) RowDivider(Modifier.padding(horizontal = 16.dp))
+                    ServerRow(score, slowest) { sheetProvider = score.provider }
+                }
+            }
+        }
+    }
+
+    sheetProvider?.let {
+        HostActionsSheet(it.address, { sheetProvider = null }, name = it.name, current = Screen.DnsBenchmark)
     }
 }
 
 @Composable
-private fun BenchmarkChart(results: List<DnsBenchmarkResult>) {
-    val maxLatency = results.maxOf { it.avgLatency }.coerceAtLeast(1.0)
-    val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
+private fun DnsVerdict(ranking: List<DnsScore>) {
+    val best = ranking.first()
+    val average = best.stats.averageMs
+    if (average == null) {
+        VerdictCard(CheckLevel.BAD, "No server answered", "Check your connection. Some networks and VPNs block other DNS servers.")
+        return
+    }
+    val own = ranking.firstOrNull { it.provider.secondAddress == null }
+    val gain = own?.stats?.averageMs?.minus(average)
+    val comparison = when {
+        own == best -> "The one your phone uses now is already the fastest here."
+        gain == null -> "Tap it to copy the address."
+        gain < 5 -> "The one your phone uses now is about as fast."
+        else -> "That is ${formatLatency(gain)} faster than the one your phone uses now."
+    }
+    VerdictCard(CheckLevel.GOOD, "${best.provider.name} is fastest", "${formatLatency(average)} on average. $comparison")
+}
 
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
+@Composable
+private fun ServerRow(score: DnsScore, slowest: Double, onClick: () -> Unit) {
+    val stats = score.stats
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Arrangement.spacedBy(6.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Latency Comparison", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height((results.size * 36 + 8).dp)
-            ) {
-                val barHeight = 24.dp.toPx()
-                val spacing = 12.dp.toPx()
-                val maxWidth = size.width * 0.65f
-
-                results.forEachIndexed { index, result ->
-                    val y = index * (barHeight + spacing)
-                    val barWidth = (result.avgLatency / maxLatency * maxWidth).toFloat().coerceAtLeast(4f)
-
-                    // Background track
-                    drawRoundRect(
-                        color = surfaceVariant,
-                        topLeft = Offset(0f, y),
-                        size = Size(maxWidth, barHeight),
-                        cornerRadius = CornerRadius(6f, 6f)
-                    )
-
-                    // Bar
-                    drawRoundRect(
-                        color = result.provider.color,
-                        topLeft = Offset(0f, y),
-                        size = Size(barWidth, barHeight),
-                        cornerRadius = CornerRadius(6f, 6f)
-                    )
-                }
-            }
-
-            // Legend
-            Spacer(Modifier.height(8.dp))
-            results.forEach { result ->
-                Row(
-                    modifier = Modifier.padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        modifier = Modifier.size(10.dp),
-                        shape = MaterialTheme.shapes.extraSmall,
-                        color = result.provider.color
-                    ) {}
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        result.provider.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        "${"%.1f".format(result.avgLatency)} ms",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
+        Row {
+            Text(score.provider.name, Modifier.weight(1f).alignByBaseline(), style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.width(8.dp))
+            Text(stats.averageMs?.let(::formatLatency) ?: "No answer", Modifier.alignByBaseline(), style = NumberText.Small)
         }
-    }
-}
-
-@Composable
-private fun BenchmarkResultCard(result: DnsBenchmarkResult, rank: Int, bestLatency: Double) {
-    val isBest = result.avgLatency >= 0 && result.avgLatency == bestLatency
-    val failed = result.avgLatency < 0
-
-    AppCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isBest) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-            else MaterialTheme.colorScheme.surface
+        ProgressBar(((stats.averageMs ?: 0.0) / slowest).toFloat(), color = latencyColor(stats.averageMs), thickness = 6.dp)
+        HintText(score.provider.description)
+        Text(
+            listOfNotNull(score.provider.address, score.provider.secondAddress).joinToString("  "),
+            style = MonoText.Label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Rank badge
-            Surface(
-                modifier = Modifier.size(36.dp),
-                shape = MaterialTheme.shapes.small,
-                color = when {
-                    failed -> MaterialTheme.colorScheme.errorContainer
-                    rank == 1 -> Color(0xFFFFD700).copy(alpha = 0.2f)
-                    rank == 2 -> Color(0xFFC0C0C0).copy(alpha = 0.2f)
-                    rank == 3 -> Color(0xFFCD7F32).copy(alpha = 0.2f)
-                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                }
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Text(
-                        if (failed) "X" else "#$rank",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(Modifier.width(12.dp))
-
-            // Provider info
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        modifier = Modifier.size(8.dp),
-                        shape = MaterialTheme.shapes.extraSmall,
-                        color = result.provider.color
-                    ) {}
-                    Spacer(Modifier.width(6.dp))
-                    Text(result.provider.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    if (isBest) {
-                        Spacer(Modifier.width(6.dp))
-                        Surface(shape = MaterialTheme.shapes.extraSmall, color = Color(0xFF4CAF50).copy(alpha = 0.15f)) {
-                            Text("FASTEST", modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFF4CAF50))
-                        }
-                    }
-                }
-                Text(
-                    "${result.provider.primaryIp} / ${result.provider.secondaryIp}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    result.provider.description,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                )
-            }
-
-            // Latency
-            if (!failed) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        "${"%.1f".format(result.avgLatency)} ms",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = latencyColor(result.avgLatency)
-                    )
-                    Text(
-                        "${"%.0f".format(result.minLatency)}-${"%.0f".format(result.maxLatency)} ms",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "${"%.0f".format(result.successRate)}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (result.successRate >= 100) Color(0xFF4CAF50) else MaterialTheme.colorScheme.tertiary
-                    )
-                }
-            } else {
-                Text(
-                    "Failed",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-        }
+        HintText(spreadText(stats))
     }
 }
 
-@Composable
-private fun latencyColor(latency: Double): Color {
-    return when {
-        latency < 20 -> Color(0xFF4CAF50)
-        latency < 50 -> Color(0xFF8BC34A)
-        latency < 100 -> Color(0xFFFF9800)
-        latency < 200 -> Color(0xFFFF5722)
-        else -> MaterialTheme.colorScheme.error
+private fun spreadText(stats: PingStats): String {
+    val answered = if (stats.lost == 0) "all ${stats.sent} answered" else "${stats.received} of ${stats.sent} answered"
+    if (stats.received == 0) return answered.replaceFirstChar(Char::uppercase)
+    return "${formatLatency(stats.minMs)} to ${formatLatency(stats.maxMs)}, $answered"
+}
+
+private fun report(ranking: List<DnsScore>, startedAt: Long): String {
+    val rows = ranking.map { (provider, stats) ->
+        "${provider.name} (${provider.address})" to "average ${formatLatency(stats.averageMs)}, ${spreadText(stats)}"
     }
+    return resultReport("DNS benchmark", rows, startedAt)
 }

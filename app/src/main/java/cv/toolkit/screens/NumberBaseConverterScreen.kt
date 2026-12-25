@@ -1,342 +1,146 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import kotlinx.coroutines.launch
-import java.math.BigInteger
+import cv.toolkit.R
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppSegmentedRow
-import cv.toolkit.ui.components.AppSegment
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectField
+import cv.toolkit.ui.theme.MonoText
+import java.math.BigInteger
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+private const val OTHER_BASE = 0
+private const val MAX_DIGITS = 1000
+
 @Composable
 fun NumberBaseConverterScreen(navController: NavController) {
-    var inputText by remember { mutableStateOf("") }
-    var fromBase by remember { mutableIntStateOf(10) }
-    var customOutputBase by remember { mutableIntStateOf(12) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var parsedValue by remember { mutableStateOf<BigInteger?>(null) }
-    var fromBaseDropdownExpanded by remember { mutableStateOf(false) }
-    var customBaseDropdownExpanded by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+    var input by rememberSaveable { mutableStateOf("255") }
+    var chosen by rememberSaveable { mutableIntStateOf(10) }
+    var otherBase by rememberSaveable { mutableIntStateOf(36) }
+    var targetBase by rememberSaveable { mutableIntStateOf(12) }
+    val base = if (chosen == OTHER_BASE) otherBase else chosen
+    val number = parseInBase(input, base)
+    val invalid = input.isNotBlank() && number == null
 
-    // Auto-convert when input or fromBase changes
-    LaunchedEffect(inputText, fromBase) {
-        errorMessage = null
-        parsedValue = null
-        if (inputText.isBlank()) return@LaunchedEffect
-        try {
-            val cleaned = inputText.trim().lowercase()
-            parsedValue = BigInteger(cleaned, fromBase)
-        } catch (e: NumberFormatException) {
-            errorMessage = "Invalid input for base $fromBase"
-        } catch (e: Exception) {
-            errorMessage = e.message ?: "Conversion error"
-        }
-    }
+    fun report(value: BigInteger) = resultReport(
+        "$input in base $base",
+        listOf(2, 8, 10, 16, 36, targetBase).distinct().map { (if (it == 16) "Hexadecimal" else baseLabel(it)) to value.toString(it).uppercase(Locale.ROOT) },
+    )
 
-    fun formatBinary(value: BigInteger): String {
-        val isNegative = value < BigInteger.ZERO
-        val absStr = value.abs().toString(2)
-        val grouped = absStr.reversed().chunked(4).joinToString(" ") { it.reversed() }.reversed()
-        return if (isNegative) "-$grouped" else grouped
-    }
-
-    fun formatDecimal(value: BigInteger): String {
-        val isNegative = value < BigInteger.ZERO
-        val absStr = value.abs().toString(10)
-        val formatted = absStr.reversed().chunked(3).joinToString(",") { it.reversed() }.reversed()
-        return if (isNegative) "-$formatted" else formatted
-    }
-
-    fun formatHex(value: BigInteger): String {
-        val hex = value.toString(16).uppercase()
-        return if (value < BigInteger.ZERO) "-0x${hex.removePrefix("-")}" else "0x$hex"
-    }
-
-    fun copyToClipboard(text: String) {
-        scope.launch {
-            clipboard.setClipEntry(
-                androidx.compose.ui.platform.ClipEntry(
-                    android.content.ClipData.newPlainText("number", text)
-                )
+    ToolPage(
+        stringResource(R.string.number_base_converter_title),
+        { navController.popBackStack() },
+        actions = { ShareResultAction(number != null) { number?.let(::report).orEmpty() } },
+    ) {
+        SectionCard {
+            ChipSelector(listOf(10, 2, 16, 8, OTHER_BASE), chosen, { chosen = it }) { if (it == OTHER_BASE) "Other" else baseLabel(it) }
+            if (chosen == OTHER_BASE) BaseField("Base of the number", otherBase) { otherBase = it }
+            AppTextField(
+                value = input,
+                onValueChange = { input = it.take(MAX_DIGITS) },
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = MonoText.Body,
+                label = { Text("Number") },
+                placeholder = { Text(BigInteger.valueOf(255).toString(base).uppercase(Locale.ROOT)) },
+                trailingIcon = if (input.isEmpty()) null else {
+                    { ClearButton { input = "" } }
+                },
+                supportingText = if (invalid) {
+                    { Text("Base $base uses the digits ${digitRange(base)}") }
+                } else null,
+                isError = invalid,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                    autoCorrectEnabled = false,
+                    keyboardType = if (base <= 10) KeyboardType.Number else KeyboardType.Ascii,
+                    imeAction = ImeAction.Done,
+                ),
+                maxLines = 6,
             )
         }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Number Base Converter") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Input field
-                AppTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    label = { Text("Number Input") },
-                    placeholder = { Text("Enter a number...") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                    trailingIcon = {
-                        if (inputText.isNotEmpty()) {
-                            IconButton(onClick = { inputText = "" }) {
-                                Icon(Icons.Filled.Clear, "Clear")
-                            }
-                        }
-                    }
-                )
-
-                // From Base label + dropdown
-                Text("From Base", style = MaterialTheme.typography.labelMedium)
-
-                // Quick base buttons
-                AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
-                    val quickBases = listOf(2 to "Bin", 8 to "Oct", 10 to "Dec", 16 to "Hex")
-                    quickBases.forEachIndexed { index, (base, label) ->
-                        AppSegment(
-                            selected = fromBase == base,
-                            onClick = { fromBase = base }
-                        ) {
-                            Text(label, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-
-                // Full base dropdown
-                ExposedDropdownMenuBox(
-                    expanded = fromBaseDropdownExpanded,
-                    onExpandedChange = { fromBaseDropdownExpanded = it }
-                ) {
-                    AppTextField(
-                        value = "Base $fromBase",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("From Base (2-36)") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fromBaseDropdownExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                        textStyle = MaterialTheme.typography.bodyMedium
-                    )
-                    ExposedDropdownMenu(
-                        expanded = fromBaseDropdownExpanded,
-                        onDismissRequest = { fromBaseDropdownExpanded = false }
-                    ) {
-                        (2..36).forEach { base ->
-                            DropdownMenuItem(
-                                text = { Text("Base $base") },
-                                onClick = {
-                                    fromBase = base
-                                    fromBaseDropdownExpanded = false
-                                },
-                                leadingIcon = {
-                                    if (fromBase == base) {
-                                        Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Error message
-                errorMessage?.let {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                    ) {
-                        Text(
-                            it,
-                            modifier = Modifier.padding(12.dp),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-
-                // Results card
-                parsedValue?.let { value ->
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                "Conversions",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            HorizontalDivider()
-
-                            // Binary
-                            val binaryFormatted = formatBinary(value)
-                            ResultRow(
-                                label = "Binary (2)",
-                                value = binaryFormatted,
-                                onCopy = { copyToClipboard(binaryFormatted) }
-                            )
-
-                            // Octal
-                            val octalStr = value.toString(8)
-                            ResultRow(
-                                label = "Octal (8)",
-                                value = octalStr,
-                                onCopy = { copyToClipboard(octalStr) }
-                            )
-
-                            // Decimal
-                            val decimalFormatted = formatDecimal(value)
-                            ResultRow(
-                                label = "Decimal (10)",
-                                value = decimalFormatted,
-                                onCopy = { copyToClipboard(decimalFormatted) }
-                            )
-
-                            // Hexadecimal
-                            val hexFormatted = formatHex(value)
-                            ResultRow(
-                                label = "Hex (16)",
-                                value = hexFormatted,
-                                onCopy = { copyToClipboard(hexFormatted) }
-                            )
-
-                            // Base 36
-                            val base36Str = value.toString(36).uppercase()
-                            ResultRow(
-                                label = "Base 36",
-                                value = base36Str,
-                                onCopy = { copyToClipboard(base36Str) }
-                            )
-
-                            HorizontalDivider()
-
-                            // Custom output base selector
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    "Custom Base",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.width(90.dp)
-                                )
-                                ExposedDropdownMenuBox(
-                                    expanded = customBaseDropdownExpanded,
-                                    onExpandedChange = { customBaseDropdownExpanded = it },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    AppTextField(
-                                        value = "Base $customOutputBase",
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = customBaseDropdownExpanded) },
-                                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                                        textStyle = MaterialTheme.typography.bodySmall
-                                    )
-                                    ExposedDropdownMenu(
-                                        expanded = customBaseDropdownExpanded,
-                                        onDismissRequest = { customBaseDropdownExpanded = false }
-                                    ) {
-                                        (2..36).forEach { base ->
-                                            DropdownMenuItem(
-                                                text = { Text("Base $base") },
-                                                onClick = {
-                                                    customOutputBase = base
-                                                    customBaseDropdownExpanded = false
-                                                },
-                                                leadingIcon = {
-                                                    if (customOutputBase == base) {
-                                                        Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp))
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            val customStr = value.toString(customOutputBase).uppercase()
-                            ResultRow(
-                                label = "Base $customOutputBase",
-                                value = customStr,
-                                onCopy = { copyToClipboard(customStr) }
-                            )
-                        }
-                    }
+        if (number != null) {
+            SectionCard(title = "Same number in other bases") {
+                Column {
+                    BaseRow("Binary", number, 2, 4, " ")
+                    RowDivider()
+                    BaseRow("Octal", number, 8, 3, " ")
+                    RowDivider()
+                    BaseRow("Decimal", number, 10, 3, ",")
+                    RowDivider()
+                    BaseRow("Hexadecimal", number, 16, 4, " ", prefix = "0x")
+                    RowDivider()
+                    BaseRow("Base 36", number, 36, 0, "")
                 }
             }
-
+            SectionCard {
+                BaseField("Any other base", targetBase) { targetBase = it }
+                BaseRow("Base $targetBase", number, targetBase, 0, "")
+            }
+            InfoRowsCard("Size", listOf("Length in binary" to countOf(number.abs().bitLength().coerceAtLeast(1), "bit")))
         }
     }
 }
 
 @Composable
-private fun ResultRow(
-    label: String,
-    value: String,
-    onCopy: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(80.dp)
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(18.dp))
-        }
-    }
+private fun BaseRow(label: String, number: BigInteger, base: Int, group: Int, separator: String, prefix: String = "") {
+    val digits = number.abs().toString(base).uppercase(Locale.ROOT)
+    val sign = if (number.signum() < 0) "-" else ""
+    CopyRow(label, sign + prefix + groupDigits(digits, group, separator), copy = sign + prefix + digits)
+}
+
+@Composable
+private fun BaseField(label: String, base: Int, onSelect: (Int) -> Unit) {
+    SelectField(label, (2..36).toList(), base, onSelect, Modifier.fillMaxWidth(), optionSupporting = { digitRange(it) }) { "Base $it" }
+}
+
+private fun baseLabel(base: Int) = when (base) {
+    2 -> "Binary"
+    8 -> "Octal"
+    10 -> "Decimal"
+    16 -> "Hex"
+    else -> "Base $base"
+}
+
+private fun digitRange(base: Int): String = when {
+    base <= 10 -> "0 to ${base - 1}"
+    base == 11 -> "0 to 9 and A"
+    else -> "0 to 9 and A to ${'A' + base - 11}"
+}
+
+private val basePrefixes = mapOf(2 to "0b", 8 to "0o", 16 to "0x")
+
+/** Reads a whole number. Spaces, underscores, commas and the usual prefix of the base are allowed. */
+internal fun parseInBase(text: String, base: Int): BigInteger? {
+    var digits = text.filterNot { it.isWhitespace() || it == '_' || it == ',' }.replace('\u2212', '-').lowercase(Locale.ROOT)
+    val negative = digits.startsWith("-")
+    digits = digits.removePrefix("-")
+    basePrefixes[base]?.let { digits = digits.removePrefix(it) }
+    if (digits.isEmpty() || digits.any { Character.digit(it, base) < 0 }) return null
+    val number = BigInteger(digits, base)
+    return if (negative) number.negate() else number
+}
+
+/** Groups are counted from the right, like thousands. */
+internal fun groupDigits(digits: String, size: Int, separator: String): String {
+    if (size <= 0 || digits.length <= size) return digits
+    val first = digits.length % size
+    val groups = digits.drop(first).chunked(size)
+    return (if (first > 0) listOf(digits.take(first)) + groups else groups).joinToString(separator)
 }

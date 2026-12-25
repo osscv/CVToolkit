@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingFlat
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cv.toolkit.data.OpenData
 import cv.toolkit.ui.theme.NumberText
 import cv.toolkit.ui.theme.extendedColors
@@ -314,12 +316,14 @@ fun StatTile(stat: Stat, modifier: Modifier = Modifier) {
                 }
             }
             Spacer(Modifier.height(6.dp))
+            val size = if (stat.value.length <= 10) MaterialTheme.typography.headlineMedium.fontSize else NumberText.Medium.fontSize
             Text(
                 stat.value,
-                style = if (stat.value.length <= 10) NumberText.Large.copy(fontSize = MaterialTheme.typography.headlineMedium.fontSize) else NumberText.Medium,
+                style = NumberText.Large.copy(fontSize = size, lineHeight = MaterialTheme.typography.headlineMedium.lineHeight),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                // A long value gets smaller instead of losing its last digits.
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = size, stepSize = 0.5.sp),
             )
             if (stat.change != null && stat.changeText != null) {
                 Spacer(Modifier.height(6.dp))

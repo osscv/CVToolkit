@@ -33,7 +33,7 @@
     <string name="ssl_checker_title">\u0641\u0627\u062D\u0635 SSL/TLS</string>
     <string name="ssl_checker_desc">\u062A\u0641\u0627\u0635\u064A\u0644 \u0627\u0644\u0634\u0647\u0627\u062F\u0629 \u0648\u0627\u0644\u0633\u0644\u0633\u0644\u0629</string>
     <string name="cdn_latency_title">\u0632\u0645\u0646 \u0627\u0633\u062A\u062C\u0627\u0628\u0629 \u0627\u0644\u0633\u062D\u0627\u0628\u0629 \u0648 CDN</string>
-    <string name="cdn_latency_desc">14 \u0645\u0632\u0648\u062F\u060C 311+ \u0645\u0646\u0637\u0642\u0629</string>
+    <string name="cdn_latency_desc">14 \u0645\u0632\u0648\u062F\u060C 310 \u0645\u0646\u0637\u0642\u0629</string>
 
     <!-- Utility Tools -->
     <string name="ip_calc_title">\u062D\u0627\u0633\u0628\u0629 IP</string>
@@ -162,15 +162,11 @@
     <string name="system_default">\u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A \u0644\u0644\u0646\u0638\u0627\u0645</string>
 
     <!-- IP Lookup -->
-    <string name="lookup_my_ip">\u0628\u062D\u062B \u0639\u0646 IP \u0627\u0644\u062E\u0627\u0635 \u0628\u064A</string>
     <string name="lookup_custom_ip">\u0628\u062D\u062B \u0639\u0646 IP \u0645\u062E\u0635\u0635</string>
-    <string name="enter_ip_address">\u0623\u062F\u062E\u0644 \u0639\u0646\u0648\u0627\u0646 IP</string>
     <string name="lookup">\u0628\u062D\u062B</string>
     <string name="loading">\u062C\u0627\u0631\u064D \u0627\u0644\u062A\u062D\u0645\u064A\u0644\u2026</string>
     <string name="error_occurred">\u062D\u062F\u062B \u062E\u0637\u0623</string>
     <string name="back">\u0631\u062C\u0648\u0639</string>
-    <string name="coming_soon">\u0642\u0631\u064A\u0628\u0627\u064B</string>
-    <string name="feature_in_development">\u0647\u0630\u0647 \u0627\u0644\u0645\u064A\u0632\u0629 \u0642\u064A\u062F \u0627\u0644\u062A\u0637\u0648\u064A\u0631</string>
 
     <!-- Home, navigation and settings -->
     <string name="nav_home">الرئيسية</string>
@@ -240,4 +236,13 @@
     <string name="terms_of_use">شروط الاستخدام</string>
     <string name="disclaimer">إخلاء المسؤولية</string>
     <string name="sources_licences">مصادر البيانات والتراخيص</string>
+    <string name="topic_population">السكان والمجتمع</string>
+    <string name="topic_economy">الاقتصاد والمالية</string>
+    <string name="topic_transport">النقل</string>
+    <string name="topic_health">الصحة</string>
+    <string name="topic_environment">البيئة والطاقة</string>
+    <string name="topic_safety">السلامة</string>
+    <string name="topic_weather">الطقس والبيئة</string>
+    <string name="topic_ip">الملكية الفكرية</string>
+    <string name="topic_catalogues">الفهارس</string>
 </resources>

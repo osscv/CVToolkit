@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.CloudOff
@@ -51,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cv.toolkit.R
 import cv.toolkit.ads.InlineBannerCard
 import cv.toolkit.data.NetworkStatus
@@ -250,6 +252,7 @@ private fun QuickAction(tool: Tool, onClick: () -> Unit, modifier: Modifier) {
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
+                autoSize = TextAutoSize.StepBased(7.sp, MaterialTheme.typography.labelSmall.fontSize, 0.5.sp),
                 overflow = TextOverflow.Ellipsis,
             )
         }

@@ -33,7 +33,7 @@
     <string name="ssl_checker_title">SSL/TLS-Pr\u00FCfer</string>
     <string name="ssl_checker_desc">Zertifikatdetails &amp; Kette</string>
     <string name="cdn_latency_title">Cloud- &amp; CDN-Latenz</string>
-    <string name="cdn_latency_desc">14 Anbieter, 311+ Regionen</string>
+    <string name="cdn_latency_desc">14 Anbieter, 310 Regionen</string>
 
     <!-- Utility Tools -->
     <string name="ip_calc_title">IP-Rechner</string>
@@ -162,15 +162,11 @@
     <string name="system_default">Systemstandard</string>
 
     <!-- IP Lookup -->
-    <string name="lookup_my_ip">Meine IP suchen</string>
     <string name="lookup_custom_ip">Benutzerdefinierte IP suchen</string>
-    <string name="enter_ip_address">IP-Adresse eingeben</string>
     <string name="lookup">Suchen</string>
     <string name="loading">Laden\u2026</string>
     <string name="error_occurred">Ein Fehler ist aufgetreten</string>
     <string name="back">Zur\u00FCck</string>
-    <string name="coming_soon">Demnächst</string>
-    <string name="feature_in_development">Diese Funktion ist in Entwicklung</string>
 
     <!-- Text & Productivity -->
     <string name="pomodoro_timer_title">Pomodoro-Timer</string>
@@ -270,4 +266,13 @@
     <string name="terms_of_use">Nutzungsbedingungen</string>
     <string name="disclaimer">Haftungsausschluss</string>
     <string name="sources_licences">Datenquellen &amp; Lizenzen</string>
+    <string name="topic_population">Bevölkerung &amp; Gesellschaft</string>
+    <string name="topic_economy">Wirtschaft &amp; Finanzen</string>
+    <string name="topic_transport">Verkehr</string>
+    <string name="topic_health">Gesundheit</string>
+    <string name="topic_environment">Umwelt &amp; Energie</string>
+    <string name="topic_safety">Sicherheit</string>
+    <string name="topic_weather">Wetter &amp; Umwelt</string>
+    <string name="topic_ip">Geistiges Eigentum</string>
+    <string name="topic_catalogues">Datenkataloge</string>
 </resources>

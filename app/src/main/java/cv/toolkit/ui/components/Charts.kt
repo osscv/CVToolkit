@@ -86,6 +86,24 @@ fun formatCompact(value: Double): String {
 fun formatNumber(value: Double, decimals: Int = 2): String =
     trimZeros(String.format(Locale.US, "%,.${decimals}f", value)).let { if (it == "-0") "0" else it }
 
+/** Axis labels in one unit, with as many decimals as the step needs to keep neighbours apart. */
+internal fun formatTicks(ticks: List<Float>): List<String> {
+    val top = ticks.maxOf { abs(it) }.toDouble()
+    val (unit, suffix) = when {
+        top >= 1e12 -> 1e12 to "T"
+        top >= 1e9 -> 1e9 to "B"
+        top >= 1e6 -> 1e6 to "M"
+        top >= 1e4 -> 1e3 to "K"
+        else -> 1.0 to ""
+    }
+    val step = if (ticks.size > 1) abs(ticks[1] - ticks[0]) / unit else 1.0
+    val decimals = (0..6).firstOrNull { places ->
+        val scaled = step * 10.0.pow(places)
+        scaled > 0.9 && abs(scaled - Math.rint(scaled)) < 0.01
+    } ?: 2
+    return ticks.map { if (it == 0f) "0" else String.format(Locale.US, "%,.${decimals}f", it / unit) + suffix }
+}
+
 private fun trimZeros(text: String) = if ('.' in text) text.trimEnd('0').trimEnd('.') else text
 
 // ─── Axis helpers ───────────────────────────────────────────────────────────
@@ -102,8 +120,9 @@ internal fun niceTicks(min: Float, max: Float, count: Int = 4): List<Float> {
         raw / magnitude <= 5f -> 5f
         else -> 10f
     }
-    val first = floor(min / step).toInt()
-    val last = ceil(max / step).toInt().coerceAtLeast(first + 1)
+    // The small allowance keeps 3.18 on its own tick: as a float, 3.18 / 0.005 is just under 636.
+    val first = floor(min / step + 0.001f).toInt()
+    val last = ceil(max / step - 0.001f).toInt().coerceAtLeast(first + 1)
     return (first..last).map { it * step }
 }
 
@@ -252,7 +271,7 @@ fun SimpleLineChart(
                     ) { change, _ -> selected = indexAt(change.position.x) }
                 },
         ) {
-            val tickText = ticks.map { style.measurer.measure(formatCompact(it.toDouble()), style.axis) }
+            val tickText = formatTicks(ticks).map { style.measurer.measure(it, style.axis) }
             val left = tickText.maxOf { it.size.width } + 8.dp.toPx()
             val lineHeight = tickText.first().size.height
             val area = Rect(
@@ -397,7 +416,7 @@ fun SimpleBarChart(
                     }
                 },
         ) {
-            val tickText = ticks.map { style.measurer.measure(formatCompact(it.toDouble()), style.axis) }
+            val tickText = formatTicks(ticks).map { style.measurer.measure(it, style.axis) }
             val left = tickText.maxOf { it.size.width } + 8.dp.toPx()
             val lineHeight = tickText.first().size.height
             val area = Rect(left, lineHeight / 2f, size.width, size.height - lineHeight - 8.dp.toPx())

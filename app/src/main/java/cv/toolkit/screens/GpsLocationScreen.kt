@@ -1,519 +1,250 @@
 package cv.toolkit.screens
 
 import android.Manifest
-import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.location.Geocoder
-import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
-import android.os.Looper
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.LocationOff
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import cv.toolkit.R
+import cv.toolkit.data.compassPoint
+import cv.toolkit.device.LocationTracker
+import cv.toolkit.device.Satellite
+import cv.toolkit.device.coordinatesText
+import cv.toolkit.device.degreesText
+import cv.toolkit.device.fixedText
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionTone
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.CopyButton
+import cv.toolkit.ui.components.EmptyState
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.theme.NumberText
+import cv.toolkit.ui.theme.extendedColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
 
-private data class LocationDetail(
-    val label: String,
-    val value: String,
-    val icon: ImageVector
-)
+private val locationPermissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
 
-private data class SatelliteInfo(
-    val constellation: String,
-    val svid: Int,
-    val cn0: Float,
-    val elevation: Float,
-    val azimuth: Float,
-    val usedInFix: Boolean
-)
+private fun Context.mayUse(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-@SuppressLint("MissingPermission")
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GpsLocationScreen(navController: NavController) {
     val context = LocalContext.current
-    val locationManager = remember { context.getSystemService(Context.LOCATION_SERVICE) as LocationManager }
-
-    var hasPermission by remember { mutableStateOf(false) }
-    var location by remember { mutableStateOf<Location?>(null) }
-    var address by remember { mutableStateOf("") }
-    var satellites by remember { mutableStateOf(listOf<SatelliteInfo>()) }
-    var totalSatellites by remember { mutableStateOf(0) }
-    var usedSatellites by remember { mutableStateOf(0) }
+    val tracker = remember { LocationTracker(context) }
     var isTracking by remember { mutableStateOf(false) }
+    var isRefused by remember { mutableStateOf(false) }
+    var isOff by remember { mutableStateOf(false) }
+    var onlyUsed by rememberSaveable { mutableStateOf(false) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        hasPermission = results.values.all { it }
+    fun start() {
+        isRefused = false
+        isOff = !tracker.isLocationOn()
+        isTracking = !isOff
     }
-
-    LaunchedEffect(Unit) {
-        hasPermission = arrayOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ).all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
-
-        if (!hasPermission) {
-            permissionLauncher.launch(arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            ))
-        }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        // The approximate position alone is enough to go on with.
+        if (locationPermissions.any(context::mayUse)) start() else isRefused = true
     }
-
-    // GNSS Status callback for satellite info
-    DisposableEffect(hasPermission, isTracking) {
-        if (!hasPermission || !isTracking) return@DisposableEffect onDispose { }
-
-        val gnssCallback = object : GnssStatus.Callback() {
-            override fun onSatelliteStatusChanged(status: GnssStatus) {
-                val satList = mutableListOf<SatelliteInfo>()
-                var used = 0
-                for (i in 0 until status.satelliteCount) {
-                    val constellation = when (status.getConstellationType(i)) {
-                        GnssStatus.CONSTELLATION_GPS -> "GPS"
-                        GnssStatus.CONSTELLATION_GLONASS -> "GLONASS"
-                        GnssStatus.CONSTELLATION_BEIDOU -> "BeiDou"
-                        GnssStatus.CONSTELLATION_GALILEO -> "Galileo"
-                        GnssStatus.CONSTELLATION_QZSS -> "QZSS"
-                        GnssStatus.CONSTELLATION_SBAS -> "SBAS"
-                        GnssStatus.CONSTELLATION_IRNSS -> "IRNSS"
-                        else -> "Unknown"
-                    }
-                    val usedInFix = status.usedInFix(i)
-                    if (usedInFix) used++
-                    satList.add(SatelliteInfo(
-                        constellation = constellation,
-                        svid = status.getSvid(i),
-                        cn0 = status.getCn0DbHz(i),
-                        elevation = status.getElevationDegrees(i),
-                        azimuth = status.getAzimuthDegrees(i),
-                        usedInFix = usedInFix
-                    ))
-                }
-                satellites = satList.sortedByDescending { it.cn0 }
-                totalSatellites = status.satelliteCount
-                usedSatellites = used
-            }
-        }
-
-        try {
-            locationManager.registerGnssStatusCallback(gnssCallback, android.os.Handler(Looper.getMainLooper()))
-        } catch (_: SecurityException) { }
-
-        onDispose {
-            try { locationManager.unregisterGnssStatusCallback(gnssCallback) } catch (_: Exception) { }
-        }
+    WhileVisible {
+        tracker.refreshSources()
+        if (tracker.isLocationOn()) isOff = false
     }
+    if (isTracking) WhileVisible { tracker.track() }
 
-    // Location updates
-    DisposableEffect(hasPermission, isTracking) {
-        if (!hasPermission || !isTracking) return@DisposableEffect onDispose { }
-
-        val listener = android.location.LocationListener { loc ->
-            location = loc
-            // Reverse geocode
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Geocoder(context, Locale.getDefault()).getFromLocation(loc.latitude, loc.longitude, 1) { addresses ->
-                        address = addresses.firstOrNull()?.let { addr ->
-                            (0..addr.maxAddressLineIndex).joinToString(", ") { addr.getAddressLine(it) }
-                        } ?: ""
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    val addresses = Geocoder(context, Locale.getDefault()).getFromLocation(loc.latitude, loc.longitude, 1)
-                    address = addresses?.firstOrNull()?.let { addr ->
-                        (0..addr.maxAddressLineIndex).joinToString(", ") { addr.getAddressLine(it) }
-                    } ?: ""
-                }
-            } catch (_: Exception) {
-                address = ""
-            }
-        }
-
-        try {
-            locationManager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER,
-                1000L,
-                0f,
-                listener,
-                Looper.getMainLooper()
-            )
-        } catch (_: SecurityException) { }
-
-        onDispose {
-            locationManager.removeUpdates(listener)
-        }
-    }
-
-    // Provider status
-    val gpsEnabled = try { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) } catch (_: Exception) { false }
-    val networkEnabled = try { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { false }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.gps_location_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                // Start/Stop button
-                item {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            AppButton(
-                                onClick = {
-                                    if (!hasPermission) {
-                                        permissionLauncher.launch(arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION
-                                        ))
-                                    } else {
-                                        isTracking = !isTracking
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                if (isTracking) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Stop Tracking")
-                                } else {
-                                    Icon(Icons.Filled.MyLocation, null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Start GPS Tracking")
-                                }
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                ProviderChip("GPS", gpsEnabled)
-                                ProviderChip("Network", networkEnabled)
-                            }
-                        }
-                    }
-                }
-
-                // Coordinates card
-                if (location != null) {
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    Icons.Filled.LocationOn,
-                                    null,
-                                    modifier = Modifier.size(36.dp),
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "%.6f, %.6f".format(location!!.latitude, location!!.longitude),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                if (address.isNotEmpty()) {
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        address,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Location details
-                    item {
-                        Text(
-                            "Location Details",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                        )
-                    }
-
-                    val details = buildLocationDetails(location!!)
-                    items(details) { detail ->
-                        LocationDetailCard(detail)
-                    }
-                }
-
-                // Satellites section
-                if (satellites.isNotEmpty()) {
-                    item {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Satellites ($usedSatellites used / $totalSatellites visible)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    // Constellation summary
-                    item {
-                        val constellationCounts = satellites.groupBy { it.constellation }
-                            .map { (name, sats) ->
-                                "$name: ${sats.count { it.usedInFix }}/${sats.size}"
-                            }
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                constellationCounts.forEach { summary ->
-                                    Text(summary, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-
-                    items(satellites.take(20)) { sat ->
-                        SatelliteCard(sat)
-                    }
-                }
-
-                if (!isTracking && location == null) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    Icons.Filled.SatelliteAlt,
-                                    null,
-                                    modifier = Modifier.size(48.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Text(
-                                    "Start tracking to view GPS data",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProviderChip(name: String, enabled: Boolean) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = if (enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
+    val location = tracker.location
+    ListPage(
+        title = stringResource(R.string.gps_location_title),
+        onBack = { navController.popBackStack() },
+        actions = { ShareResultAction(location != null) { location?.let { locationReport(it, tracker) }.orEmpty() } },
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                if (enabled) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
-                null,
-                modifier = Modifier.size(14.dp),
-                tint = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                name,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
-            )
+        if (!tracker.hasGps && !tracker.hasNetwork) {
+            section("none") { EmptyState(Icons.Filled.LocationOff, "No location", message = "This device has no way to find its position.") }
+            return@ListPage
         }
-    }
-}
-
-@Composable
-private fun LocationDetailCard(detail: LocationDetail) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(detail.icon, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(detail.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(2.dp))
-                Text(detail.value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SatelliteCard(sat: SatelliteInfo) {
-    val signalColor = when {
-        sat.cn0 >= 30 -> MaterialTheme.colorScheme.primary
-        sat.cn0 >= 20 -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.error
-    }
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${sat.constellation} #${sat.svid}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    if (sat.usedInFix) {
-                        Spacer(Modifier.width(6.dp))
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                "IN FIX",
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "El: %.0f\u00B0  Az: %.0f\u00B0".format(sat.elevation, sat.azimuth),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        section("start") {
+            SectionCard {
+                InfoRows(listOf("GPS" to sourceState(tracker, LocationManager.GPS_PROVIDER, tracker.hasGps), "Network location" to sourceState(tracker, LocationManager.NETWORK_PROVIDER, tracker.hasNetwork)))
+                RunButton(
+                    "Start tracking", isTracking,
+                    onRun = { if (context.mayUse(Manifest.permission.ACCESS_FINE_LOCATION)) start() else askPermission.launch(locationPermissions) },
+                    onStop = { isTracking = false },
+                    icon = Icons.Filled.MyLocation,
                 )
+                if (isTracking && location == null) HintText("Looking for your position. Outdoors this takes up to a minute.")
             }
-            Text(
-                "%.1f dB".format(sat.cn0),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = signalColor
-            )
+        }
+        if (isRefused) section("refused") { SettingsCard("Permission needed", "Allow location for this app to see your position.", "Open app settings") { context.openAppSettings() } }
+        if (isOff) section("off") { SettingsCard("Location is off", "Turn location on in the settings, then start again.", "Open location settings") { context.openSettingsPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS) } }
+        if (location != null) {
+            section("position") { PositionCard(location, tracker.address) }
+            section("figures") { LocationFigures(location) }
+            if (!context.mayUse(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                section("rough") { SettingsCard("Approximate position only", "Allow the precise location to use GPS and see its satellites.", "Open app settings") { context.openAppSettings() } }
+            }
+            section("details") { InfoRowsCard("Details", locationRows(location)) }
+        }
+        if (tracker.satellites.isNotEmpty()) satelliteSections(tracker.satellites, onlyUsed) { onlyUsed = it }
+    }
+}
+
+private fun sourceState(tracker: LocationTracker, provider: String, exists: Boolean) = if (!exists) "Not on this phone" else if (provider in tracker.activeSources) "On" else "Off"
+
+@Composable
+private fun SettingsCard(title: String, message: String, button: String, onOpen: () -> Unit) {
+    SectionCard(title = title) {
+        Text(message, style = MaterialTheme.typography.bodyMedium)
+        ActionButton(button, onOpen, Modifier.fillMaxWidth(), ActionTone.SECONDARY)
+    }
+}
+
+@Composable
+private fun PositionCard(location: Location, address: String?) {
+    val context = LocalContext.current
+    val coordinates = coordinatesText(location.latitude, location.longitude)
+    SectionCard(
+        title = "Position",
+        trailing = {
+            CopyButton(coordinates, description = "Copy coordinates")
+            IconButton(onClick = { context.showOnMap(coordinates.replace(" ", "")) }) { Icon(Icons.Filled.Map, "Open map", Modifier.size(20.dp)) }
+        },
+    ) {
+        Text(coordinates, style = NumberText.Medium)
+        if (address != null) Text(address, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+private fun Context.showOnMap(point: String) {
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$point?q=$point")))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, "No map app installed", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun LocationFigures(location: Location) {
+    val (word, color) = when {
+        !location.hasAccuracy() -> null to null
+        location.accuracy <= 10 -> "Precise" to extendedColors.success
+        location.accuracy <= 50 -> "Fair" to extendedColors.warning
+        else -> "Rough" to extendedColors.danger
+    }
+    StatGrid(
+        listOf(
+            Stat("Accuracy", if (location.hasAccuracy()) "${fixedText(location.accuracy.toDouble(), 0)} m" else "–", note = word, color = color),
+            Stat("Altitude", if (location.hasAltitude()) "${fixedText(location.altitude, 0)} m" else "–"),
+            Stat("Speed", if (location.hasSpeed()) "${fixedText(location.speed * 3.6, 0)} km/h" else "–"),
+            Stat("Direction", if (location.hasBearing()) compassPoint(location.bearing.toDouble()) else "–", note = if (location.hasBearing()) "${fixedText(location.bearing.toDouble(), 0)}°" else null),
+        ),
+    )
+}
+
+@Suppress("DEPRECATION")
+private fun locationRows(location: Location): List<Pair<String, String?>> {
+    val isOreo = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+    val isMock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) location.isMock else location.isFromMockProvider
+    return listOf(
+        "Latitude" to degreesText(location.latitude, isLatitude = true),
+        "Longitude" to degreesText(location.longitude, isLatitude = false),
+        "Altitude" to if (location.hasAltitude()) "${fixedText(location.altitude)} m" else null,
+        "Accuracy" to if (location.hasAccuracy()) "±${fixedText(location.accuracy.toDouble())} m" else null,
+        "Vertical accuracy" to if (isOreo && location.hasVerticalAccuracy()) "±${fixedText(location.verticalAccuracyMeters.toDouble())} m" else null,
+        "Speed" to if (location.hasSpeed()) "${fixedText(location.speed * 3.6)} km/h (${fixedText(location.speed.toDouble())} m/s)" else null,
+        "Speed accuracy" to if (isOreo && location.hasSpeedAccuracy()) "±${fixedText(location.speedAccuracyMetersPerSecond.toDouble())} m/s" else null,
+        "Direction" to if (location.hasBearing()) "${fixedText(location.bearing.toDouble())}° ${compassPoint(location.bearing.toDouble())}" else null,
+        "Direction accuracy" to if (isOreo && location.hasBearingAccuracy()) "±${fixedText(location.bearingAccuracyDegrees.toDouble())}°" else null,
+        "Source" to when (location.provider) {
+            LocationManager.GPS_PROVIDER -> "GPS"
+            LocationManager.NETWORK_PROVIDER -> "Network"
+            "fused" -> "Combined"
+            else -> location.provider
+        },
+        "Faked by an app" to if (isMock) "Yes" else null,
+        "Time" to SimpleDateFormat("d MMM yyyy, HH:mm:ss", Locale.getDefault()).format(Date(location.time)),
+    )
+}
+
+private fun LazyListScope.satelliteSections(satellites: List<Satellite>, onlyUsed: Boolean, onFilter: (Boolean) -> Unit) {
+    section("systems") {
+        InfoRowsCard("${satellites.count { it.isUsed }} of ${satellites.size} satellites used", systemRows(satellites))
+    }
+    cardRows(
+        key = "satellites",
+        rows = satellites.withIndex().filter { !onlyUsed || it.value.isUsed },
+        // Not by number: the same satellite can be heard on two frequencies.
+        rowKey = { it.index },
+        header = {
+            Text("Satellites", style = MaterialTheme.typography.titleMedium)
+            ChipSelector(listOf(false, true), onlyUsed, onFilter) { if (it) "Used for the position" else "All in view" }
+        },
+    ) { SatelliteRow(it.value) }
+}
+
+private fun systemRows(satellites: List<Satellite>): List<Pair<String, String?>> =
+    satellites.groupBy { it.system }.toSortedMap().map { (system, group) -> system to "${group.count { it.isUsed }} of ${group.size}" }
+
+@Composable
+private fun SatelliteRow(satellite: Satellite) {
+    val (word, color) = when {
+        satellite.strength >= 35 -> "Strong" to extendedColors.success
+        satellite.strength >= 20 -> "Fair" to extendedColors.warning
+        else -> "Weak" to extendedColors.danger
+    }
+    HostRow {
+        Column(Modifier.weight(1f)) {
+            Text("${satellite.system} ${satellite.number}", style = MaterialTheme.typography.titleSmall)
+            val place = "${fixedText(satellite.elevation.toDouble(), 0)}° high, ${compassPoint(satellite.azimuth.toDouble())}"
+            HintText(if (satellite.isUsed) "Used · $place" else place)
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text("${fixedText(satellite.strength.toDouble(), 0)}\u00A0dB-Hz", style = NumberText.Small)
+            Text(word, style = MaterialTheme.typography.labelMedium, color = color)
         }
     }
 }
 
-private fun buildLocationDetails(loc: Location): List<LocationDetail> {
-    val details = mutableListOf<LocationDetail>()
-    val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
-
-    details.add(LocationDetail("Latitude", "%.6f\u00B0".format(loc.latitude), Icons.Filled.NorthEast))
-    details.add(LocationDetail("Longitude", "%.6f\u00B0".format(loc.longitude), Icons.Filled.SouthEast))
-
-    if (loc.hasAltitude()) {
-        details.add(LocationDetail("Altitude", "%.1f m".format(loc.altitude), Icons.Filled.Terrain))
-    }
-
-    details.add(LocationDetail("Accuracy", "%.1f m".format(loc.accuracy), Icons.Filled.GpsFixed))
-
-    if (loc.hasSpeed()) {
-        val speedKmh = loc.speed * 3.6
-        details.add(LocationDetail("Speed", "%.1f km/h (%.1f m/s)".format(speedKmh, loc.speed), Icons.Filled.Speed))
-    }
-
-    if (loc.hasBearing()) {
-        val direction = when {
-            loc.bearing < 22.5 || loc.bearing >= 337.5 -> "N"
-            loc.bearing < 67.5 -> "NE"
-            loc.bearing < 112.5 -> "E"
-            loc.bearing < 157.5 -> "SE"
-            loc.bearing < 202.5 -> "S"
-            loc.bearing < 247.5 -> "SW"
-            loc.bearing < 292.5 -> "W"
-            else -> "NW"
-        }
-        details.add(LocationDetail("Bearing", "%.1f\u00B0 ($direction)".format(loc.bearing), Icons.Filled.Explore))
-    }
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && loc.hasVerticalAccuracy()) {
-        details.add(LocationDetail("Vertical Accuracy", "%.1f m".format(loc.verticalAccuracyMeters), Icons.Filled.Height))
-    }
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && loc.hasSpeedAccuracy()) {
-        details.add(LocationDetail("Speed Accuracy", "%.1f m/s".format(loc.speedAccuracyMetersPerSecond), Icons.Filled.Tune))
-    }
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && loc.hasBearingAccuracy()) {
-        details.add(LocationDetail("Bearing Accuracy", "%.1f\u00B0".format(loc.bearingAccuracyDegrees), Icons.Filled.Tune))
-    }
-
-    details.add(LocationDetail("Provider", loc.provider ?: "N/A", Icons.Filled.SettingsInputAntenna))
-    details.add(LocationDetail("Time", dateFormat.format(Date(loc.time)), Icons.Filled.Schedule))
-
-    return details
-}
+private fun locationReport(location: Location, tracker: LocationTracker): String = resultReport(
+    "Location",
+    listOf("Coordinates" to coordinatesText(location.latitude, location.longitude), "Address" to tracker.address) + locationRows(location) +
+        ("Satellites used" to tracker.satellites.takeIf { it.isNotEmpty() }?.let { list -> "${list.count { it.isUsed }} of ${list.size}" }),
+    time = location.time,
+)

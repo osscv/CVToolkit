@@ -2,417 +2,230 @@ package cv.toolkit.screens
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.imaging.CropBox
+import cv.toolkit.imaging.ExportItem
+import cv.toolkit.imaging.Hint
+import cv.toolkit.imaging.ImageToolPage
+import cv.toolkit.imaging.PhotoStripCard
+import cv.toolkit.imaging.PhotosStep
+import cv.toolkit.imaging.PickedPhoto
+import cv.toolkit.imaging.PictureBox
+import cv.toolkit.imaging.PictureFormat
+import cv.toolkit.imaging.PixelSize
+import cv.toolkit.imaging.SaveShareRow
+import cv.toolkit.imaging.Swatch
+import cv.toolkit.imaging.SwatchRow
+import cv.toolkit.imaging.centerCrop
+import cv.toolkit.imaging.decodeUpright
+import cv.toolkit.imaging.encodeTo
+import cv.toolkit.imaging.rememberComputed
+import cv.toolkit.imaging.rememberImageExporter
+import cv.toolkit.imaging.rememberPhotoList
+import cv.toolkit.ui.components.AppSlider
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.SectionCard
+import kotlin.math.roundToInt
 
-private data class CollageLayout(
-    val name: String,
-    val minImages: Int,
-    val maxImages: Int,
-    val regions: (Int, Int, Int) -> List<RectF> // (width, height, count) -> rects
-)
+/** [cells] are parts of the square, as fractions. */
+private class CollageLayout(val name: String, val cells: List<CropBox>)
+
+/** Rows of equally wide cells. */
+private fun rows(vararg columns: Int): List<CropBox> = columns.flatMapIndexed { row, count ->
+    List(count) { column ->
+        CropBox(
+            column / count.toFloat(),
+            row / columns.size.toFloat(),
+            (column + 1) / count.toFloat(),
+            (row + 1) / columns.size.toFloat(),
+        )
+    }
+}
 
 private val collageLayouts = listOf(
-    CollageLayout("2 Side", 2, 2, { w, h, _ ->
-        val hw = w / 2f
-        listOf(RectF(0f, 0f, hw, h.toFloat()), RectF(hw, 0f, w.toFloat(), h.toFloat()))
-    }),
-    CollageLayout("2 Stack", 2, 2, { w, h, _ ->
-        val hh = h / 2f
-        listOf(RectF(0f, 0f, w.toFloat(), hh), RectF(0f, hh, w.toFloat(), h.toFloat()))
-    }),
-    CollageLayout("3 Left", 3, 3, { w, h, _ ->
-        val hw = w / 2f; val hh = h / 2f
-        listOf(
-            RectF(0f, 0f, hw, h.toFloat()),
-            RectF(hw, 0f, w.toFloat(), hh),
-            RectF(hw, hh, w.toFloat(), h.toFloat())
-        )
-    }),
-    CollageLayout("3 Top", 3, 3, { w, h, _ ->
-        val hh = h / 2f; val hw = w / 2f
-        listOf(
-            RectF(0f, 0f, w.toFloat(), hh),
-            RectF(0f, hh, hw, h.toFloat()),
-            RectF(hw, hh, w.toFloat(), h.toFloat())
-        )
-    }),
-    CollageLayout("4 Grid", 4, 4, { w, h, _ ->
-        val hw = w / 2f; val hh = h / 2f
-        listOf(
-            RectF(0f, 0f, hw, hh), RectF(hw, 0f, w.toFloat(), hh),
-            RectF(0f, hh, hw, h.toFloat()), RectF(hw, hh, w.toFloat(), h.toFloat())
-        )
-    }),
-    CollageLayout("3 Row", 3, 3, { w, h, _ ->
-        val tw = w / 3f
-        listOf(
-            RectF(0f, 0f, tw, h.toFloat()),
-            RectF(tw, 0f, 2 * tw, h.toFloat()),
-            RectF(2 * tw, 0f, w.toFloat(), h.toFloat())
-        )
-    }),
-    CollageLayout("6 Grid", 6, 6, { w, h, _ ->
-        val tw = w / 3f; val hh = h / 2f
-        listOf(
-            RectF(0f, 0f, tw, hh), RectF(tw, 0f, 2 * tw, hh), RectF(2 * tw, 0f, w.toFloat(), hh),
-            RectF(0f, hh, tw, h.toFloat()), RectF(tw, hh, 2 * tw, h.toFloat()), RectF(2 * tw, hh, w.toFloat(), h.toFloat())
-        )
-    })
+    CollageLayout("Two side by side", rows(2)),
+    CollageLayout("Two stacked", rows(1, 1)),
+    CollageLayout(
+        "One left, two right",
+        listOf(CropBox(0f, 0f, 0.5f, 1f), CropBox(0.5f, 0f, 1f, 0.5f), CropBox(0.5f, 0.5f, 1f, 1f)),
+    ),
+    CollageLayout("One above, two below", rows(1, 2)),
+    CollageLayout("Three side by side", rows(3)),
+    CollageLayout("Grid of four", rows(2, 2)),
+    CollageLayout("Two above, three below", rows(2, 3)),
+    CollageLayout("Grid of six", rows(3, 3)),
+    CollageLayout("Grid of nine", rows(3, 3, 3)),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val backgrounds = listOf(
+    Swatch("White", Color.White),
+    Swatch("Black", Color.Black),
+    Swatch("Light gray", Color(0xFFF5F5F5)),
+    Swatch("Dark gray", Color(0xFF212121)),
+    Swatch("Pink", Color(0xFFE91E63)),
+    Swatch("Blue", Color(0xFF2196F3)),
+    Swatch("Green", Color(0xFF4CAF50)),
+    Swatch("Orange", Color(0xFFFF9800)),
+)
+
+/** [gap] is in pixels of a collage 1080 pixels wide, so it looks the same at every size. */
+private data class CollageStyle(
+    val photos: List<PickedPhoto>,
+    val layout: CollageLayout,
+    val gap: Int,
+    val background: Int,
+)
+
+private const val COLLAGE_PREVIEW = 720
+
 @Composable
 fun PhotoCollageScreen(navController: NavController) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val exporter = rememberImageExporter()
+    val list = rememberPhotoList(most = 9)
+    val photos = list.photos.toList()
+    var chosen by remember(photos.size) { mutableStateOf<CollageLayout?>(null) }
+    var gap by rememberSaveable { mutableFloatStateOf(8f) }
+    var side by rememberSaveable { mutableFloatStateOf(1080f) }
+    var background by rememberSaveable { mutableIntStateOf(Color.White.toArgb()) }
 
-    var selectedImages by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
-    var selectedLayout by remember { mutableStateOf(collageLayouts[0]) }
-    var padding by remember { mutableIntStateOf(8) }
-    var bgColor by remember { mutableStateOf(Color.White) }
-    var outputSize by remember { mutableIntStateOf(1080) }
-    var collageBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var collageBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var isProcessing by remember { mutableStateOf(false) }
-
-    val bgColors = listOf(
-        Color.White, Color.Black, Color(0xFFF5F5F5), Color(0xFF212121),
-        Color(0xFFE91E63), Color(0xFF2196F3), Color(0xFF4CAF50), Color(0xFFFF9800)
-    )
-
-    val imagesPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            scope.launch {
-                isProcessing = true
-                try {
-                    val loaded = withContext(Dispatchers.IO) {
-                        uris.take(9).mapNotNull { uri ->
-                            try {
-                                val stream = context.contentResolver.openInputStream(uri)
-                                stream?.use { BitmapFactory.decodeStream(it) }
-                            } catch (_: Exception) { null }
-                        }
-                    }
-                    selectedImages = loaded
-                    collageBitmap = null
-                    collageBytes = null
-                    // Auto-select best fitting layout
-                    val best = collageLayouts.firstOrNull { it.maxImages == loaded.size }
-                        ?: collageLayouts.filter { loaded.size >= it.minImages && loaded.size >= it.maxImages }
-                            .maxByOrNull { it.maxImages }
-                        ?: collageLayouts[0]
-                    selectedLayout = best
-                } catch (e: Exception) {
-                    snackbarHostState.showSnackbar("Failed to load images: ${e.message}")
-                } finally {
-                    isProcessing = false
-                }
+    ImageToolPage(stringResource(R.string.photo_collage_title), { navController.popBackStack() }, exporter) {
+        PhotosStep(list, "Choose photos", "Two to nine photos in one picture")
+        if (photos.isNotEmpty()) PhotoStripCard(list)
+        if (photos.size == 1 && list.pending == 0) Hint("Add at least one more photo.")
+        if (photos.size > 1) {
+            val layouts = collageLayouts.filter { it.cells.size <= photos.size }
+            val layout = chosen ?: layouts.first { it.cells.size == layouts.maxOf { best -> best.cells.size } }
+            val style = CollageStyle(photos.take(layout.cells.size), layout, gap.roundToInt(), background)
+            val preview = rememberComputed(Unit, style) { wanted ->
+                drawCollage(wanted, COLLAGE_PREVIEW) { photo, _ -> photo.preview }
             }
+            SectionCard {
+                preview.value?.let { PictureBox(it, "Collage preview") }
+                LayoutPicker(layouts, layout, onSelect = { chosen = it })
+                if (photos.size > layout.cells.size) Hint("Uses the first ${layout.cells.size} photos.")
+            }
+            SectionCard {
+                AppSlider(
+                    "Space between",
+                    gap,
+                    onValueChange = { gap = it },
+                    valueText = style.gap.toString(),
+                    valueRange = 0f..64f,
+                    steps = 15,
+                )
+                val size = side.roundToInt()
+                AppSlider(
+                    "Size",
+                    side,
+                    onValueChange = { side = it },
+                    valueText = PixelSize(size, size).label,
+                    valueRange = 540f..2160f,
+                    steps = 5,
+                )
+                SwatchRow("Background", backgrounds, Color(background), onSelect = { background = it.toArgb() })
+            }
+            preview.problem?.let { ErrorCard(it) }
+            val item = remember(style, side) { collageItem(context, style, side.roundToInt()) }
+            SaveShareRow(exporter, item.takeIf { list.pending == 0 })
         }
     }
+}
 
-    val saveLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("image/png")
-    ) { uri ->
-        uri?.let { destUri ->
-            val bytes = collageBytes ?: return@let
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(destUri)?.use { it.write(bytes) }
-                    }
-                    snackbarHostState.showSnackbar("Collage saved successfully")
-                } catch (e: Exception) {
-                    snackbarHostState.showSnackbar("Failed to save: ${e.message}")
-                }
-            }
-        }
-    }
-
-    fun createCollage() {
-        if (selectedImages.size < selectedLayout.minImages) {
-            scope.launch { snackbarHostState.showSnackbar("Need at least ${selectedLayout.minImages} images for this layout") }
-            return
-        }
-        scope.launch {
-            isProcessing = true
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    val w = outputSize
-                    val h = outputSize
-                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(bmp)
-                    canvas.drawColor(bgColor.toArgb())
-
-                    val p = padding.toFloat()
-                    val usedImages = selectedImages.take(selectedLayout.maxImages)
-                    val regions = selectedLayout.regions(w, h, usedImages.size)
-
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                    for ((index, region) in regions.withIndex()) {
-                        if (index >= usedImages.size) break
-                        val img = usedImages[index]
-                        val dst = RectF(region.left + p, region.top + p, region.right - p, region.bottom - p)
-                        if (dst.width() <= 0 || dst.height() <= 0) continue
-
-                        // Center-crop the source image into the destination rect
-                        val dstAspect = dst.width() / dst.height()
-                        val srcAspect = img.width.toFloat() / img.height.toFloat()
-                        val srcRect = if (srcAspect > dstAspect) {
-                            val cropW = (img.height * dstAspect).toInt()
-                            val offset = (img.width - cropW) / 2
-                            android.graphics.Rect(offset, 0, offset + cropW, img.height)
-                        } else {
-                            val cropH = (img.width / dstAspect).toInt()
-                            val offset = (img.height - cropH) / 2
-                            android.graphics.Rect(0, offset, img.width, offset + cropH)
-                        }
-                        canvas.drawBitmap(img, srcRect, dst, paint)
-                    }
-
-                    val baos = ByteArrayOutputStream()
-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
-                    Pair(bmp, baos.toByteArray())
-                }
-                collageBitmap = result.first
-                collageBytes = result.second
-            } catch (e: Exception) {
-                snackbarHostState.showSnackbar("Failed to create collage: ${e.message}")
-            } finally {
-                isProcessing = false
-            }
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text(stringResource(R.string.photo_collage_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                    }
-                }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-            Column(
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+/** Small drawings of the layouts say more than their names would. */
+@Composable
+private fun LayoutPicker(layouts: List<CollageLayout>, selected: CollageLayout, onSelect: (CollageLayout) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+        layouts.forEach { layout ->
+            val isSelected = layout == selected
+            val ink = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+            androidx.compose.foundation.Canvas(
+                Modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .selectable(isSelected, role = Role.RadioButton) { onSelect(layout) }
+                    .semantics { contentDescription = layout.name }
+                    .padding(6.dp)
+                    .size(44.dp),
             ) {
-                AppButton(onClick = { imagesPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
-                    Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Select Photos (2-6)")
-                }
-
-                if (selectedImages.isEmpty() && !isProcessing) {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(Icons.Filled.GridView, null, Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text("Create photo collages", style = MaterialTheme.typography.bodyLarge,
-                                textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text("Select multiple photos and arrange them into layouts",
-                                style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
-                        }
-                    }
-                }
-
-                if (selectedImages.isNotEmpty()) {
-                    // Thumbnail preview
-                    AppCard() {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text("Selected (${selectedImages.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                itemsIndexed(selectedImages) { index, bitmap ->
-                                    AppCard(modifier = Modifier.size(64.dp)) {
-                                        Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Photo ${index + 1}",
-                                            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Layout picker
-                    AppCard() {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Layout", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(8.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(collageLayouts.filter { selectedImages.size >= it.minImages }) { layout ->
-                                    AppFilterChip(
-                                        selected = selectedLayout == layout,
-                                        onClick = {
-                                            selectedLayout = layout
-                                            collageBitmap = null
-                                            collageBytes = null
-                                        },
-                                        label = { Text(layout.name, style = MaterialTheme.typography.labelSmall) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Settings
-                    AppCard() {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text("Settings", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Text("Padding: ${padding}px", style = MaterialTheme.typography.bodySmall)
-                            Slider(
-                                value = padding.toFloat(),
-                                onValueChange = { padding = it.toInt() },
-                                valueRange = 0f..32f,
-                                steps = 7
-                            )
-
-                            Text("Output size: ${outputSize}px", style = MaterialTheme.typography.bodySmall)
-                            Slider(
-                                value = outputSize.toFloat(),
-                                onValueChange = { outputSize = it.toInt() },
-                                valueRange = 540f..2160f,
-                                steps = 5
-                            )
-
-                            Text("Background", style = MaterialTheme.typography.bodySmall)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                bgColors.forEach { color ->
-                                    Surface(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clickable {
-                                                bgColor = color
-                                                collageBitmap = null
-                                                collageBytes = null
-                                            },
-                                        shape = MaterialTheme.shapes.small,
-                                        color = color,
-                                        border = if (bgColor == color)
-                                            ButtonDefaults.outlinedButtonBorder(true)
-                                        else null
-                                    ) {}
-                                }
-                            }
-                        }
-                    }
-
-                    if (isProcessing) {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
-                    }
-
-                    AppButton(
-                        onClick = { createCollage() },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isProcessing && selectedImages.size >= selectedLayout.minImages
-                    ) {
-                        Icon(Icons.Filled.GridView, null, Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Create Collage")
-                    }
-
-                    // Result
-                    collageBitmap?.let { result ->
-                        AppCard() {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text("Result", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Image(
-                                    bitmap = result.asImageBitmap(),
-                                    contentDescription = "Collage",
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                                    contentScale = ContentScale.Fit
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    "${result.width} x ${result.height} \u2022 ${collageFormatSize(collageBytes?.size?.toLong() ?: 0)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        AppSecondaryButton(
-                            onClick = { saveLauncher.launch("collage.png") },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !isProcessing
-                        ) {
-                            Icon(Icons.Filled.Save, null, Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Save Collage")
-                        }
-                    }
+                val inset = 1.5.dp.toPx()
+                layout.cells.forEach { cell ->
+                    drawRoundRect(
+                        ink,
+                        Offset(cell.left * size.width + inset, cell.top * size.height + inset),
+                        Size(cell.width * size.width - 2 * inset, cell.height * size.height - 2 * inset),
+                        CornerRadius(3.dp.toPx()),
+                    )
                 }
             }
         }
     }
 }
 
-private fun collageFormatSize(bytes: Long): String = when {
-    bytes >= 1_048_576 -> String.format("%.2f MB", bytes / 1_048_576.0)
-    bytes >= 1024 -> String.format("%.1f KB", bytes / 1024.0)
-    else -> "$bytes B"
+private fun collageItem(context: Context, style: CollageStyle, side: Int) =
+    ExportItem("collage.jpg", PictureFormat.JPEG.mimeType) { out ->
+        val collage = drawCollage(style, side) { photo, cell ->
+            // The photo is cropped to the cell, so it has to be larger than the cell itself.
+            decodeUpright(context.contentResolver, photo.uri, maxPixels = cell.pixels * 6).bitmap
+        }
+        collage.encodeTo(out, PictureFormat.JPEG)
+        collage.recycle()
+    }
+
+private fun drawCollage(style: CollageStyle, side: Int, open: (PickedPhoto, PixelSize) -> Bitmap): Bitmap {
+    val collage = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    collage.eraseColor(style.background)
+    val canvas = Canvas(collage)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    // Half the gap around every cell and around the whole gives the same gap everywhere.
+    val half = style.gap * side / 1080f / 2
+    val inner = side - 2 * half
+    style.photos.zip(style.layout.cells) { photo, cell ->
+        val target = RectF(
+            half + cell.left * inner + half,
+            half + cell.top * inner + half,
+            half + cell.right * inner - half,
+            half + cell.bottom * inner - half,
+        )
+        val size = PixelSize(target.width().roundToInt().coerceAtLeast(1), target.height().roundToInt().coerceAtLeast(1))
+        val bitmap = open(photo, size)
+        val part = centerCrop(PixelSize(bitmap.width, bitmap.height), size)
+        canvas.drawBitmap(bitmap, Rect(part.left, part.top, part.right, part.bottom), target, paint)
+        if (bitmap !== photo.preview) bitmap.recycle()
+    }
+    return collage
 }

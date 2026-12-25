@@ -29,7 +29,7 @@ data class Tool(
 data class ToolSection(@param:StringRes val label: Int?, val tools: List<Tool>)
 
 /** Open-data tools grouped by subject, so a country's list can be filtered. */
-data class DataTopic(val label: String, val tools: List<Tool>, val isCatalogue: Boolean = false)
+data class DataTopic(@param:StringRes val label: Int, val tools: List<Tool>, val isCatalogue: Boolean = false)
 
 /**
  * Every tool in the app, in display order. This is the single source for the home screen,
@@ -203,14 +203,14 @@ object ToolRegistry {
     )
 
     val malaysia = listOf(
-        DataTopic("Population & society", listOf(
+        DataTopic(R.string.topic_population, listOf(
             Tool(Screen.Population, R.string.population_title, R.string.population_desc, Icons.Filled.People),
             Tool(Screen.BirthsDeaths, R.string.births_deaths_title, R.string.births_deaths_desc, Icons.Filled.ChildCare),
             Tool(Screen.BirthdayExplorer, R.string.birthday_explorer_title, R.string.birthday_explorer_desc, Icons.Filled.Cake),
             Tool(Screen.Marriage, R.string.marriage_title, R.string.marriage_desc, Icons.Filled.Favorite),
             Tool(Screen.Immigration, R.string.immigration_title, R.string.immigration_desc, Icons.Filled.Flight),
         )),
-        DataTopic("Economy & finance", listOf(
+        DataTopic(R.string.topic_economy, listOf(
             Tool(Screen.Gdp, R.string.gdp_title, R.string.gdp_desc, Icons.Filled.BarChart),
             Tool(Screen.FuelPrice, R.string.fuel_price_title, R.string.fuel_price_desc, Icons.Filled.LocalGasStation),
             Tool(Screen.CpiInflation, R.string.cpi_inflation_title, R.string.cpi_inflation_desc, Icons.Filled.StackedLineChart),
@@ -220,30 +220,30 @@ object ToolRegistry {
             Tool(Screen.EpfDividend, R.string.epf_dividend_title, R.string.epf_dividend_desc, Icons.Filled.Savings),
             Tool(Screen.InterestRate, R.string.interest_rate_title, R.string.interest_rate_desc, Icons.Filled.Percent),
         )),
-        DataTopic("Transport", listOf(
+        DataTopic(R.string.topic_transport, listOf(
             Tool(Screen.TransitRealtime, R.string.transit_realtime_title, R.string.transit_realtime_desc, Icons.Filled.DirectionsBus),
             Tool(Screen.TransportRidership, R.string.transport_ridership_title, R.string.transport_ridership_desc, Icons.Filled.Train),
             Tool(Screen.VehicleRegistration, R.string.vehicle_registration_title, R.string.vehicle_registration_desc, Icons.Filled.DirectionsCar),
         )),
-        DataTopic("Health", listOf(
+        DataTopic(R.string.topic_health, listOf(
             Tool(Screen.Covid, R.string.covid_title, R.string.covid_desc, Icons.Filled.Coronavirus),
             Tool(Screen.BloodDonation, R.string.blood_donation_title, R.string.blood_donation_desc, Icons.Filled.Bloodtype),
         )),
-        DataTopic("Environment", listOf(
+        DataTopic(R.string.topic_environment, listOf(
             Tool(Screen.Electricity, R.string.electricity_title, R.string.electricity_desc, Icons.Filled.ElectricBolt),
             Tool(Screen.Weather, R.string.weather_title, R.string.weather_desc, Icons.Filled.Cloud),
         )),
-        DataTopic("Safety", listOf(
+        DataTopic(R.string.topic_safety, listOf(
             Tool(Screen.Crime, R.string.crime_title, R.string.crime_desc, Icons.Filled.Policy),
         )),
-        DataTopic("Catalogues", listOf(
+        DataTopic(R.string.topic_catalogues, listOf(
             Tool(Screen.DataCatalogue, R.string.data_catalogue_title, R.string.data_catalogue_desc, Icons.Filled.Dataset),
             Tool(Screen.SwkDataCatalogue, R.string.swk_data_catalogue_title, R.string.swk_data_catalogue_desc, Icons.Filled.Dataset),
         ), isCatalogue = true),
     )
 
     val singapore = listOf(
-        DataTopic("Weather & environment", listOf(
+        DataTopic(R.string.topic_weather, listOf(
             Tool(Screen.SgWeather, R.string.sg_weather_title, R.string.sg_weather_desc, Icons.Filled.Cloud),
             Tool(Screen.SgAirQuality, R.string.sg_air_quality_title, R.string.sg_air_quality_desc, Icons.Filled.Air),
             Tool(Screen.SgEnvironment, R.string.sg_environment_title, R.string.sg_environment_desc, Icons.Filled.Thermostat),
@@ -251,21 +251,21 @@ object ToolRegistry {
             Tool(Screen.SgLightning, R.string.sg_lightning_title, R.string.sg_lightning_desc, Icons.Filled.FlashOn),
             Tool(Screen.SgFloodAlert, R.string.sg_flood_alert_title, R.string.sg_flood_alert_desc, Icons.Filled.Flood),
         )),
-        DataTopic("Transport", listOf(
+        DataTopic(R.string.topic_transport, listOf(
             Tool(Screen.SgTaxi, R.string.sg_taxi_title, R.string.sg_taxi_desc, Icons.Filled.LocalTaxi),
             Tool(Screen.SgCarpark, R.string.sg_carpark_title, R.string.sg_carpark_desc, Icons.Filled.LocalParking),
             Tool(Screen.SgTraffic, R.string.sg_traffic_title, R.string.sg_traffic_desc, Icons.Filled.Videocam),
         )),
-        DataTopic("Intellectual property", listOf(
+        DataTopic(R.string.topic_ip, listOf(
             Tool(Screen.SgDesignPatent, R.string.sg_design_patent_title, R.string.sg_design_patent_desc, Icons.Filled.DesignServices),
         )),
-        DataTopic("Catalogues", listOf(
+        DataTopic(R.string.topic_catalogues, listOf(
             Tool(Screen.SgDataCatalogue, R.string.sg_data_catalogue_title, R.string.sg_data_catalogue_desc, Icons.Filled.Dataset),
         ), isCatalogue = true),
     )
 
     val ireland = listOf(
-        DataTopic("Catalogues", listOf(
+        DataTopic(R.string.topic_catalogues, listOf(
             Tool(Screen.IeDataCatalogue, R.string.ie_data_catalogue_title, R.string.ie_data_catalogue_desc, Icons.Filled.Dataset),
         ), isCatalogue = true),
     )

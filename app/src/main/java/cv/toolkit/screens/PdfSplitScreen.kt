@@ -1,618 +1,316 @@
 package cv.toolkit.screens
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.pdf.PdfDocument
-import android.graphics.pdf.PdfRenderer
-import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination
+import cv.toolkit.R
+import cv.toolkit.ui.components.ActionTone
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.ToolScaffold
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.File
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
-private enum class SplitMode(val label: String) {
-    INDIVIDUAL("Each Page"),
-    RANGE("Page Range"),
-    SELECT("Select Pages")
+private enum class SplitMode(val label: String, val help: String) {
+    EACH("Each page", "Every page becomes its own PDF. They are saved together in one ZIP file."),
+    RANGES("Page range", "Each range becomes one PDF. Several are saved together in one ZIP file."),
+    SELECT("Select pages", "Tap the pages to keep. They become one PDF."),
 }
 
-private data class SplitPdfInfo(
-    val uri: Uri,
-    val name: String,
-    val pageCount: Int,
-    val size: Long,
-    val thumbnails: List<Bitmap?>
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfSplitScreen(navController: NavController) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val focus = LocalFocusManager.current
+    val picker = rememberPdfPicker()
+    val doc = picker.doc
+    val run = rememberPdfRun()
+    val result = rememberOutput()
+    var mode by rememberSaveable { mutableStateOf(SplitMode.EACH) }
+    var rangeText by rememberSaveable { mutableStateOf("") }
+    var rangeError by remember { mutableStateOf<String?>(null) }
+    var selected by remember(doc) { mutableStateOf(emptySet<Int>()) }
 
-    var pdfInfo by remember { mutableStateOf<SplitPdfInfo?>(null) }
-    var splitMode by remember { mutableStateOf(SplitMode.RANGE) }
-    var rangeStart by remember { mutableStateOf("1") }
-    var rangeEnd by remember { mutableStateOf("") }
-    var selectedPages by remember { mutableStateOf(setOf<Int>()) }
-    var isProcessing by remember { mutableStateOf(false) }
-    var processProgress by remember { mutableFloatStateOf(0f) }
-    var pendingSplitBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var splitPageCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(doc, mode, rangeText, selected) {
+        result.set(null)
+        run.error = null
+        rangeError = null
+    }
 
-    val pdfPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let {
-            scope.launch {
-                isProcessing = true
-                try {
-                    val info = withContext(Dispatchers.IO) {
-                        getSplitPdfInfo(context, it)
-                    }
-                    pdfInfo = info
-                    rangeEnd = info.pageCount.toString()
-                    selectedPages = (0 until info.pageCount).toSet()
-                    pendingSplitBytes = null
-                    splitPageCount = 0
-                } catch (e: Exception) {
-                    snackbarHostState.showSnackbar("Failed to open PDF: ${e.message}")
-                } finally {
-                    isProcessing = false
+    fun split() {
+        val source = doc ?: return
+        val base = fileStem(source.name)
+        val parts: List<PdfPart> = when (mode) {
+            SplitMode.EACH -> List(source.pageCount) { PdfPart(pageFileName(base, it, source.pageCount), listOf(it)) }
+            SplitMode.RANGES -> {
+                val ranges = parsePageRanges(rangeText, source.pageCount)
+                if (ranges == null) {
+                    rangeError = "Use page numbers from 1 to ${source.pageCount}, like 1-3, 5"
+                    return
                 }
+                ranges.map { PdfPart("${base}_p${describePages(it.toList())}.pdf", it.toList()) }
             }
+            SplitMode.SELECT -> {
+                if (selected.isEmpty()) {
+                    run.error = "Tap at least one page first."
+                    return
+                }
+                val pages = selected.sorted()
+                listOf(PdfPart("${base}_${countOf(pages.size, "page").replace(' ', '_')}.pdf", pages))
+            }
+        }
+        focus.clearFocus()
+        run.start(parts.size) {
+            val single = parts.singleOrNull()
+            val file = buildFile(context, if (single != null) "pdf" else "zip") { file ->
+                splitPdf(context, source, parts, file) { run.done = it }
+            }
+            val pages = countOf(parts.sumOf { it.pages.size }, "page")
+            result.set(
+                if (single != null) ToolOutput(file, single.name, PDF_MIME, pages)
+                else ToolOutput(file, "${base}_split.zip", "application/zip", countOf(parts.size, "PDF")),
+            )
         }
     }
 
-    val saveLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        uri?.let { destUri ->
-            val bytes = pendingSplitBytes
-            if (bytes != null) {
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            context.contentResolver.openOutputStream(destUri)?.use { os ->
-                                os.write(bytes)
+    ToolScaffold(stringResource(R.string.pdf_split_title), { navController.popBackStack() }) { padding ->
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(96.dp),
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    PdfPickCard(picker, enabled = !run.running)
+                    if (doc != null) {
+                        SectionCard {
+                            ChipSelector(SplitMode.entries, mode, { mode = it }, enabled = !run.running) { it.label }
+                            if (mode == SplitMode.RANGES) {
+                                AppTextField(
+                                    value = rangeText,
+                                    onValueChange = { rangeText = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Pages") },
+                                    placeholder = { Text("1-3, 5, 8-") },
+                                    supportingText = { Text(rangeError ?: "This file has ${countOf(doc.pageCount, "page")}") },
+                                    isError = rangeError != null,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { split() }),
+                                )
                             }
+                            Text(
+                                mode.help,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            PdfRunButton(
+                                run,
+                                if (mode == SplitMode.SELECT) "Extract pages" else "Split",
+                                onClick = { split() },
+                                unit = if (mode == SplitMode.EACH) "Page" else "File",
+                                tone = if (result.output == null) ActionTone.PRIMARY else ActionTone.SECONDARY,
+                            )
                         }
-                        snackbarHostState.showSnackbar("Split PDF saved ($splitPageCount pages)")
-                    } catch (e: Exception) {
-                        snackbarHostState.showSnackbar("Failed to save: ${e.message}")
+                    }
+                    run.error?.let { ErrorCard(it) }
+                    result.output?.let { OutputFileCard(it) }
+                    if (doc != null && mode == SplitMode.SELECT) {
+                        SelectionHeader(selected.size, doc.pageCount) { all ->
+                            selected = if (all) (0 until doc.pageCount).toSet() else emptySet()
+                        }
+                    }
+                }
+            }
+            if (doc != null && mode == SplitMode.SELECT) {
+                items(doc.pageCount) { index ->
+                    SelectablePage(doc, index, index in selected, enabled = !run.running) {
+                        selected = if (index in selected) selected - index else selected + index
                     }
                 }
             }
         }
     }
+}
 
-    fun getPageIndices(): List<Int> {
-        val info = pdfInfo ?: return emptyList()
-        return when (splitMode) {
-            SplitMode.INDIVIDUAL -> (0 until info.pageCount).toList()
-            SplitMode.RANGE -> {
-                val start = (rangeStart.toIntOrNull() ?: 1).coerceIn(1, info.pageCount) - 1
-                val end = (rangeEnd.toIntOrNull() ?: info.pageCount).coerceIn(1, info.pageCount) - 1
-                (start..end).toList()
-            }
-            SplitMode.SELECT -> selectedPages.sorted()
+@Composable
+private fun SelectionHeader(selected: Int, total: Int, onSelectAll: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "$selected of $total selected",
+            Modifier.weight(1f).padding(start = 4.dp),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (selected < total) {
+            TextButton(onClick = { onSelectAll(true) }) { Text("Select all") }
+        } else {
+            TextButton(onClick = { onSelectAll(false) }) { Text("Select none") }
         }
     }
+}
 
-    fun splitPdf() {
-        val info = pdfInfo ?: return
-        val pageIndices = getPageIndices()
-        if (pageIndices.isEmpty()) {
-            scope.launch { snackbarHostState.showSnackbar("No pages selected") }
+@Composable
+private fun SelectablePage(doc: PdfDoc, index: Int, selected: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    val shape = MaterialTheme.shapes.small
+    Column(
+        Modifier
+            .clip(shape)
+            .toggleable(selected, enabled = enabled, role = Role.Checkbox) { onToggle() }
+            .semantics(mergeDescendants = true) { contentDescription = "Page ${index + 1}" },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            PdfPagePicture(
+                doc,
+                index,
+                320,
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.72f)
+                    .clip(shape)
+                    .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
+                description = null,
+            )
+            if (selected) {
+                Surface(
+                    Modifier.align(Alignment.TopEnd).padding(6.dp),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
+                    Icon(Icons.Filled.CheckCircle, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        Text("${index + 1}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+// ─── Splitting ──────────────────────────────────────────────────────────────
+
+/** One file to write: its name and the zero-based pages in it. */
+internal class PdfPart(val name: String, val pages: List<Int>)
+
+/** Numbers are padded so the files sort in page order: report_p007.pdf of 120. */
+internal fun pageFileName(base: String, index: Int, pageCount: Int): String {
+    val digits = pageCount.toString().length
+    return "${base}_p${String.format(Locale.US, "%0${digits}d", index + 1)}.pdf"
+}
+
+/** Copies pages, so text and links stay as they are. More than one part goes into a ZIP. */
+internal suspend fun splitPdf(context: Context, doc: PdfDoc, parts: List<PdfPart>, target: File, onPart: (Int) -> Unit) {
+    loadWithPdfBox(context, doc.file).use { source ->
+        val single = parts.singleOrNull()
+        if (single != null) {
+            extractPages(source, single.pages).use { it.save(target) }
             return
         }
-
-        scope.launch {
-            isProcessing = true
-            processProgress = 0f
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    splitPdfPages(context, info.uri, pageIndices) { progress ->
-                        processProgress = progress
-                    }
-                }
-                pendingSplitBytes = result
-                splitPageCount = pageIndices.size
-                val pdfName = info.name.removeSuffix(".pdf")
-                val suffix = when (splitMode) {
-                    SplitMode.RANGE -> "_p${rangeStart}-${rangeEnd}"
-                    SplitMode.SELECT -> "_${pageIndices.size}pages"
-                    SplitMode.INDIVIDUAL -> "_all"
-                }
-                saveLauncher.launch("${pdfName}${suffix}.pdf")
-            } catch (e: Exception) {
-                snackbarHostState.showSnackbar("Split failed: ${e.message}")
-            } finally {
-                isProcessing = false
-            }
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("PDF Split") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Select PDF button
-                item {
-                    AppButton(
-                        onClick = { pdfPicker.launch("application/pdf") },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !isProcessing
-                    ) {
-                        Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Select PDF File")
-                    }
-                }
-
-                // Empty state
-                if (pdfInfo == null && !isProcessing) {
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    Icons.Filled.ContentCut,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(64.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    "Split PDF Pages",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    "Extract specific pages or ranges from a PDF file",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-                }
-
-                pdfInfo?.let { info ->
-                    // File info
-                    item {
-                        AppCard(
-                            
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Filled.PictureAsPdf,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(40.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        info.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        "${info.pageCount} page${if (info.pageCount != 1) "s" else ""} \u2022 ${formatSplitFileSize(info.size)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Page thumbnails
-                    if (info.thumbnails.isNotEmpty()) {
-                        item {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                itemsIndexed(info.thumbnails) { index, thumbnail ->
-                                    val isSelected = when (splitMode) {
-                                        SplitMode.INDIVIDUAL -> true
-                                        SplitMode.RANGE -> {
-                                            val start = (rangeStart.toIntOrNull() ?: 1) - 1
-                                            val end = (rangeEnd.toIntOrNull() ?: info.pageCount) - 1
-                                            index in start..end
-                                        }
-                                        SplitMode.SELECT -> index in selectedPages
-                                    }
-
-                                    AppCard(
-                                        modifier = Modifier
-                                            .width(80.dp)
-                                            .then(
-                                                if (splitMode == SplitMode.SELECT) {
-                                                    Modifier.toggleable(
-                                                        value = isSelected,
-                                                        role = Role.Checkbox,
-                                                        onValueChange = {
-                                                            selectedPages = if (isSelected) {
-                                                                selectedPages - index
-                                                            } else {
-                                                                selectedPages + index
-                                                            }
-                                                        }
-                                                    )
-                                                } else Modifier
-                                            ),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = if (isSelected)
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            else
-                                                MaterialTheme.colorScheme.surfaceVariant
-                                        ),
-                                        elevation = CardDefaults.cardElevation(
-                                            defaultElevation = if (isSelected) 4.dp else 0.dp
-                                        )
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(4.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .aspectRatio(0.7f)
-                                                    .background(
-                                                        MaterialTheme.colorScheme.surface,
-                                                        shape = MaterialTheme.shapes.small
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (thumbnail != null) {
-                                                    Image(
-                                                        bitmap = thumbnail.asImageBitmap(),
-                                                        contentDescription = "Page ${index + 1}",
-                                                        modifier = Modifier.fillMaxSize(),
-                                                        contentScale = ContentScale.Fit
-                                                    )
-                                                } else {
-                                                    Icon(
-                                                        Icons.Filled.Description,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(24.dp),
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                            Text(
-                                                "${index + 1}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Split mode selector
-                    item {
-                        AppCard(
-                            
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Split Mode",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    SplitMode.entries.forEach { mode ->
-                                        AppFilterChip(
-                                            selected = splitMode == mode,
-                                            onClick = { splitMode = mode },
-                                            label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
-                                            modifier = Modifier.weight(1f),
-                                            enabled = !isProcessing
-                                        )
-                                    }
-                                }
-
-                                // Range inputs
-                                if (splitMode == SplitMode.RANGE) {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        AppTextField(
-                                            value = rangeStart,
-                                            onValueChange = { rangeStart = it.filter { c -> c.isDigit() } },
-                                            label = { Text("From") },
-                                            modifier = Modifier.weight(1f),
-                                            singleLine = true,
-                                            enabled = !isProcessing
-                                        )
-                                        Text("to", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        AppTextField(
-                                            value = rangeEnd,
-                                            onValueChange = { rangeEnd = it.filter { c -> c.isDigit() } },
-                                            label = { Text("To") },
-                                            modifier = Modifier.weight(1f),
-                                            singleLine = true,
-                                            enabled = !isProcessing
-                                        )
-                                    }
-                                    Text(
-                                        "Pages 1 to ${info.pageCount}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    )
-                                }
-
-                                // Select pages info
-                                if (splitMode == SplitMode.SELECT) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "${selectedPages.size} of ${info.pageCount} pages selected",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Row {
-                                            TextButton(onClick = {
-                                                selectedPages = (0 until info.pageCount).toSet()
-                                            }) { Text("All") }
-                                            TextButton(onClick = {
-                                                selectedPages = emptySet()
-                                            }) { Text("None") }
-                                        }
-                                    }
-                                }
-
-                                if (splitMode == SplitMode.INDIVIDUAL) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        "All ${info.pageCount} pages will be included in the output PDF",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Info note
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Filled.Info,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    "Output preserves visual layout. Text may not be searchable.",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-
-                    // Progress
-                    if (isProcessing) {
-                        item {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text("Splitting PDF...", style = MaterialTheme.typography.bodyMedium)
-                                Spacer(modifier = Modifier.height(12.dp))
-                                LinearProgressIndicator(
-                                    progress = { processProgress },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    "${(processProgress * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    // Split button
-                    item {
-                        val pageCount = getPageIndices().size
-                        AppButton(
-                            onClick = { splitPdf() },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !isProcessing && pageCount > 0
-                        ) {
-                            Icon(Icons.Filled.ContentCut, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Split ($pageCount page${if (pageCount != 1) "s" else ""})")
-                        }
-                    }
+        ZipOutputStream(target.outputStream().buffered()).use { zip ->
+            val used = mutableSetOf<String>()
+            parts.forEachIndexed { index, part ->
+                currentCoroutineContext().ensureActive()
+                onPart(index)
+                val temp = newWorkFile(context, "pdf")
+                try {
+                    extractPages(source, part.pages).use { it.save(temp) }
+                    zip.putNextEntry(ZipEntry(uniqueName(part.name, used)))
+                    temp.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                } finally {
+                    temp.delete()
                 }
             }
         }
     }
 }
 
-private fun getSplitPdfInfo(context: Context, uri: Uri): SplitPdfInfo {
-    var name = "Unknown.pdf"
-    var size = 0L
-    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: "Unknown.pdf"
-            if (sizeIndex >= 0) size = cursor.getLong(sizeIndex)
-        }
+/** "a.pdf" again becomes "a (2).pdf": a ZIP can't hold two entries with one name. */
+internal fun uniqueName(name: String, used: MutableSet<String>): String {
+    var candidate = name
+    var number = 2
+    while (!used.add(candidate)) {
+        candidate = "${name.substringBeforeLast('.')} (${number++}).${name.substringAfterLast('.')}"
     }
-
-    val pfd = context.contentResolver.openFileDescriptor(uri, "r")
-        ?: throw Exception("Cannot open file")
-    val renderer = PdfRenderer(pfd)
-    val pageCount = renderer.pageCount
-
-    val thumbnails = mutableListOf<Bitmap?>()
-    for (i in 0 until pageCount) {
-        try {
-            val page = renderer.openPage(i)
-            val thumbWidth = 100
-            val thumbHeight = (thumbWidth * page.height.toFloat() / page.width.toFloat()).toInt()
-            val bitmap = Bitmap.createBitmap(thumbWidth, thumbHeight, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(android.graphics.Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            page.close()
-            thumbnails.add(bitmap)
-        } catch (_: Exception) {
-            thumbnails.add(null)
-        }
-    }
-
-    renderer.close()
-    pfd.close()
-
-    return SplitPdfInfo(uri, name, pageCount, size, thumbnails)
+    return candidate
 }
 
-private fun splitPdfPages(
-    context: Context,
-    sourceUri: Uri,
-    pageIndices: List<Int>,
-    onProgress: (Float) -> Unit
-): ByteArray {
-    val pfd = context.contentResolver.openFileDescriptor(sourceUri, "r")
-        ?: throw Exception("Cannot open file")
-    val renderer = PdfRenderer(pfd)
-    val outputDocument = PdfDocument()
-
+private fun extractPages(source: PDDocument, pages: List<Int>): PDDocument {
+    val target = PDDocument(pdfMemory())
     try {
-        pageIndices.forEachIndexed { idx, pageIndex ->
-            if (pageIndex < renderer.pageCount) {
-                val sourcePage = renderer.openPage(pageIndex)
-                val pageWidth = sourcePage.width
-                val pageHeight = sourcePage.height
-
-                val bitmap = Bitmap.createBitmap(pageWidth, pageHeight, Bitmap.Config.ARGB_8888)
-                bitmap.eraseColor(android.graphics.Color.WHITE)
-                sourcePage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                sourcePage.close()
-
-                val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, idx).create()
-                val outputPage = outputDocument.startPage(pageInfo)
-                outputPage.canvas.drawBitmap(bitmap, 0f, 0f, null)
-                outputDocument.finishPage(outputPage)
-                bitmap.recycle()
-            }
-            onProgress((idx + 1).toFloat() / pageIndices.size)
+        for (index in pages) {
+            val page = source.getPage(index)
+            val copy = target.importPage(page)
+            copy.resources = page.resources
+            runCatching { detachLinks(copy) }
         }
-
-        val baos = java.io.ByteArrayOutputStream()
-        outputDocument.writeTo(baos)
-        return baos.toByteArray()
-    } finally {
-        outputDocument.close()
-        renderer.close()
-        pfd.close()
+        return target
+    } catch (e: Throwable) {
+        target.close()
+        throw e
     }
 }
 
-private fun formatSplitFileSize(bytes: Long): String {
-    return when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
-        bytes < 1024L * 1024 * 1024 -> String.format("%.1f MB", bytes / (1024.0 * 1024))
-        else -> String.format("%.1f GB", bytes / (1024.0 * 1024 * 1024))
+/** Links to pages outside this part would pull the whole source document into the file. */
+private fun detachLinks(page: PDPage) {
+    for (annotation in page.annotations) {
+        if (annotation is PDAnnotationLink) {
+            val destination = annotation.destination ?: (annotation.action as? PDActionGoTo)?.destination
+            if (destination is PDPageDestination) destination.page = null
+        }
+        annotation.page = null
     }
 }

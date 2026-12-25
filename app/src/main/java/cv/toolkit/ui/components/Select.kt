@@ -1,5 +1,6 @@
 package cv.toolkit.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +76,8 @@ fun <T> SelectField(
         modifier = modifier.semantics { contentDescription = "$label: $value" },
         enabled = enabled && options.isNotEmpty(),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
+        color = if (LocalOnCard.current) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+        border = if (LocalOnCard.current) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),

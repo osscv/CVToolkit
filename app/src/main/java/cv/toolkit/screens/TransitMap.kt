@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -11,6 +12,8 @@ import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,10 +41,10 @@ internal class MapStop(val y: Double, val x: Double, val n: String, val next: Bo
 
 internal class MapRoute(val color: String, val encoded: List<String>, val line: List<List<Double>>, val stops: List<MapStop>)
 
-/** Talks to assets/transit_map.html. Calls made before the page is ready are kept until it is. */
+/** Talks to assets/transit_map.html. The last call of each kind is kept for when the page is ready or has to start again. */
 internal class TransitMapState {
     private var webView: WebView? = null
-    private val waiting = LinkedHashMap<String, String>()
+    private val calls = LinkedHashMap<String, String>()
     var ready by mutableStateOf(false)
         private set
 
@@ -58,20 +61,22 @@ internal class TransitMapState {
     private fun call(function: String, vararg arguments: Any?) {
         val script = arguments.joinToString(",", "$function(", ")") { OpenData.gson.toJson(it) }
         val view = webView
-        if (ready && view != null) view.evaluateJavascript(script, null) else waiting[function] = script
+        calls[function] = script
+        if (ready && view != null) view.evaluateJavascript(script, null)
     }
 
-    internal fun attach(view: WebView) { webView = view }
+    internal fun attach(view: WebView) {
+        ready = false
+        webView = view
+    }
 
     internal fun onReady() {
         ready = true
-        waiting.values.forEach { webView?.evaluateJavascript(it, null) }
-        waiting.clear()
+        calls.values.forEach { webView?.evaluateJavascript(it, null) }
     }
 
-    internal fun detach() {
-        ready = false
-        webView = null
+    internal fun detach(view: WebView) {
+        if (webView === view) webView = null
     }
 }
 
@@ -87,25 +92,28 @@ internal fun TransitMap(
     val select by rememberUpdatedState(onSelect)
     val move by rememberUpdatedState(onMove)
     LaunchedEffect(dark) { state.setDark(dark) }
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            WebView(context).apply {
-                settings.javaScriptEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                val events = MapEvents(this, { select(it) }, { move(it) })
-                addJavascriptInterface(events, "Android")
-                webViewClient = MapClient(context, state::onReady)
-                state.attach(this)
-                loadUrl(PAGE)
-            }
-        },
-        onRelease = {
-            state.detach()
-            it.destroy()
-        },
-    )
+    var process by remember { mutableIntStateOf(0) }
+    key(process) {
+        AndroidView(
+            modifier = modifier,
+            factory = { context ->
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    val events = MapEvents(this, { select(it) }, { move(it) })
+                    addJavascriptInterface(events, "Android")
+                    webViewClient = MapClient(context, state::onReady) { process++ }
+                    state.attach(this)
+                    loadUrl(PAGE)
+                }
+            },
+            onRelease = {
+                state.detach(it)
+                it.destroy()
+            },
+        )
+    }
 }
 
 private const val PAGE = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/assets/transit_map.html"
@@ -123,7 +131,11 @@ private class MapEvents(private val view: WebView, private val select: (String?)
     }
 }
 
-private class MapClient(context: Context, private val onReady: () -> Unit) : WebViewClient() {
+private class MapClient(
+    context: Context,
+    private val onReady: () -> Unit,
+    private val onGone: () -> Unit,
+) : WebViewClient() {
     private val assets = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
         .build()
@@ -138,4 +150,10 @@ private class MapClient(context: Context, private val onReady: () -> Unit) : Web
     }
 
     override fun onPageFinished(view: WebView, url: String) = onReady()
+
+    /** Android may end the page's process to free memory. Without an answer here it would end the app too. */
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        onGone()
+        return true
+    }
 }

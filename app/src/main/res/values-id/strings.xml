@@ -33,7 +33,7 @@
     <string name="ssl_checker_title">Pemeriksa SSL/TLS</string>
     <string name="ssl_checker_desc">Detail Sertifikat &amp; Rantai</string>
     <string name="cdn_latency_title">Latensi Cloud &amp; CDN</string>
-    <string name="cdn_latency_desc">14 Penyedia, 311+ Wilayah</string>
+    <string name="cdn_latency_desc">14 Penyedia, 310 Wilayah</string>
 
     <!-- Utility Tools -->
     <string name="ip_calc_title">Kalkulator IP</string>
@@ -162,15 +162,11 @@
     <string name="system_default">Bawaan Sistem</string>
 
     <!-- IP Lookup -->
-    <string name="lookup_my_ip">Cari IP Saya</string>
     <string name="lookup_custom_ip">Cari IP Kustom</string>
-    <string name="enter_ip_address">Masukkan Alamat IP</string>
     <string name="lookup">Cari</string>
     <string name="loading">Memuat\u2026</string>
     <string name="error_occurred">Terjadi kesalahan</string>
     <string name="back">Kembali</string>
-    <string name="coming_soon">Segera Hadir</string>
-    <string name="feature_in_development">Fitur ini sedang dikembangkan</string>
 
     <!-- Text & Productivity -->
     <string name="pomodoro_timer_title">Timer Pomodoro</string>
@@ -270,4 +266,13 @@
     <string name="terms_of_use">Ketentuan penggunaan</string>
     <string name="disclaimer">Penafian</string>
     <string name="sources_licences">Sumber data &amp; lisensi</string>
+    <string name="topic_population">Penduduk &amp; masyarakat</string>
+    <string name="topic_economy">Ekonomi &amp; keuangan</string>
+    <string name="topic_transport">Transportasi</string>
+    <string name="topic_health">Kesehatan</string>
+    <string name="topic_environment">Lingkungan &amp; energi</string>
+    <string name="topic_safety">Keamanan</string>
+    <string name="topic_weather">Cuaca &amp; lingkungan</string>
+    <string name="topic_ip">Kekayaan intelektual</string>
+    <string name="topic_catalogues">Katalog</string>
 </resources>

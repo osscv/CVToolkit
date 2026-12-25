@@ -1,449 +1,186 @@
 package cv.toolkit.screens
 
-import cv.toolkit.ui.components.ChartPoint
-import cv.toolkit.ui.components.ChartLine
-import cv.toolkit.ui.components.SimpleLineChart
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import cv.toolkit.R
+import cv.toolkit.data.Dated
+import cv.toolkit.data.OpenData
+import cv.toolkit.data.dayLabel
+import cv.toolkit.data.fixedNumber
+import cv.toolkit.data.malaysiaDataset
+import cv.toolkit.data.monthsBefore
+import cv.toolkit.data.roundTo
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.InfoRow
+import cv.toolkit.ui.components.RiseIs
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.extendedColors
 
-// --- Data model ---
-
-private data class FuelPriceRecord(
-    @SerializedName("date") val date: String?,
-    @SerializedName("ron95") val ron95: Double?,
-    @SerializedName("ron97") val ron97: Double?,
-    @SerializedName("diesel") val diesel: Double?,
+/** One week's prices in ringgit a litre. Subsidised prices are absent before each scheme began. */
+internal data class FuelWeek(
+    val date: String?,
+    val ron95: Double?,
+    val ron97: Double?,
+    val diesel: Double?,
     @SerializedName("series_type") val seriesType: String?,
-    @SerializedName("ron95_budi95") val ron95Budi95: Double?,
-    @SerializedName("diesel_eastmsia") val dieselEastMsia: Double?
+    @SerializedName("diesel_eastmsia") val dieselEast: Double? = null,
+    @SerializedName("ron95_budi95") val budi95: Double? = null,
+    @SerializedName("ron95_skps") val ron95Fleet: Double? = null,
+    @SerializedName("diesel_budi") val budiDiesel: Double? = null,
+    @SerializedName("diesel_skds") val dieselFleet: Double? = null,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class Fuel(val label: String, val price: (FuelWeek) -> Double?) {
+    RON95("RON95", FuelWeek::ron95),
+    RON97("RON97", FuelWeek::ron97),
+    DIESEL("Diesel", FuelWeek::diesel),
+}
+
+/** Prices only, oldest first. The dataset mixes them with rows that hold the weekly change. */
+internal fun fuelPrices(rows: List<FuelWeek>): List<FuelWeek> =
+    rows.filter { it.seriesType == "level" && it.date != null }.sortedBy { it.date }
+
+internal fun priceSeries(weeks: List<FuelWeek>, price: (FuelWeek) -> Double?): List<Dated> =
+    weeks.mapNotNull { week -> price(week)?.let { Dated(week.date.orEmpty(), it) } }
+
+internal fun ringgit(value: Double?): String = if (value == null) "–" else "RM ${fixedNumber(value)}"
+
+internal fun ringgitChange(change: Double): String = when {
+    change > 0 -> "+RM ${fixedNumber(change)}"
+    change < 0 -> "-RM ${fixedNumber(-change)}"
+    else -> "No change"
+}
+
+private fun List<Dated>.lastChange(): Double? =
+    if (size < 2) null else roundTo(last().value - this[size - 2].value, 2)
+
 @Composable
 fun FuelPriceScreen(navController: NavController) {
-    val scope = rememberCoroutineScope()
-
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var levelRecords by remember { mutableStateOf<List<FuelPriceRecord>>(emptyList()) }
-    var changeRecords by remember { mutableStateOf<List<FuelPriceRecord>>(emptyList()) }
-
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
+    val loader = rememberLoader { refresh ->
+        val rows: List<FuelWeek> = OpenData.json(
+            malaysiaDataset("fuelprice", limit = 3000, filter = "level@series_type"),
+            object : TypeToken<List<FuelWeek>>() {}.type,
+            refresh,
+        )
+        fuelPrices(rows).ifEmpty { throw IllegalStateException("No fuel prices were published. Try again later.") }
     }
-    val gson = remember { Gson() }
+    var fuel by rememberSaveable { mutableStateOf(Fuel.RON95) }
 
-    fun fetchData() {
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            try {
-                val records = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url("https://api.data.gov.my/data-catalogue?id=fuelprice&sort=-date&limit=100")
-                        .build()
-                    val response = client.newCall(request).execute()
-                    val body = response.body.string()
-                    val type = object : TypeToken<List<FuelPriceRecord>>() {}.type
-                    gson.fromJson<List<FuelPriceRecord>>(body, type)
-                }
-                levelRecords = records.filter { it.seriesType == "level" }
-                changeRecords = records.filter { it.seriesType == "change_weekly" }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to fetch fuel prices"
-            } finally {
-                isLoading = false
-            }
+    DataPage(
+        title = stringResource(R.string.fuel_price_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Ministry of Finance, via data.gov.my",
+        filters = { ChipSelector(Fuel.entries, fuel, { fuel = it }) { it.label } },
+    ) { weeks ->
+        val latest = weeks.last()
+        item(key = "hero") { FuelHero(fuel, weeks) }
+        item(key = "fuels") {
+            val colors = extendedColors.chart
+            val east = priceSeries(weeks, FuelWeek::dieselEast)
+            StatGrid(
+                Fuel.entries.mapIndexed { i, each ->
+                    val prices = priceSeries(weeks, each.price)
+                    fuelStat(each.label, prices, colors[i])
+                } + fuelStat("Diesel, Sabah and Sarawak", east, null),
+            )
         }
-    }
-
-    LaunchedEffect(Unit) { fetchData() }
-
-    // Colors for chart
-    val ron95Color = MaterialTheme.colorScheme.primary
-    val ron97Color = MaterialTheme.colorScheme.tertiary
-    val dieselColor = MaterialTheme.colorScheme.error
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Malaysia Fuel Prices") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        val subsidised = listOf(
+            "RON95 with BUDI95" to latest.budi95,
+            "RON95 fleet card (SKPS)" to latest.ron95Fleet,
+            "Diesel with BUDI Diesel" to latest.budiDiesel,
+            "Diesel fleet card (SKDS)" to latest.dieselFleet,
+        ).filter { it.second != null }
+        if (subsidised.isNotEmpty()) {
+            item(key = "subsidised") {
+                SectionCard(title = "Subsidised prices") {
+                    Column {
+                        subsidised.forEachIndexed { i, (label, price) ->
+                            if (i > 0) RowDivider()
+                            InfoRow(label, ringgit(price))
+                        }
                     }
                 }
+            }
+        }
+        item(key = "chart") {
+            val colors = extendedColors.chart
+            RangeChartCard(
+                title = "Price history",
+                series = Fuel.entries.mapIndexed { i, each -> RangeSeries(each.label, colors[i], priceSeries(weeks, each.price)) },
+                ranges = listOf(HistoryRange.THREE_MONTHS, HistoryRange.ONE_YEAR, HistoryRange.FIVE_YEARS, HistoryRange.ALL),
+                unit = "RM per litre",
+                dateLabel = ::dayLabel,
+                valueFormat = ::ringgit,
             )
+        }
+        item(key = "table") {
+            DataTable(
+                title = "Weekly prices, RM",
+                columns = listOf("From") + Fuel.entries.map { it.label },
+                rows = weeks.asReversed().map { week ->
+                    DataRow(dayLabel(week.date.orEmpty()), Fuel.entries.map { each -> each.price(week)?.let { fixedNumber(it) } ?: "–" })
+                },
+            )
+        }
+    }
+}
+
+private fun fuelStat(label: String, prices: List<Dated>, color: Color?): Stat {
+    val change = prices.lastChange()
+    return Stat(
+        label = label,
+        value = ringgit(prices.lastOrNull()?.value),
+        color = color,
+        change = change,
+        changeText = change?.let(::ringgitChange),
+        rise = RiseIs.BAD,
+    )
+}
+
+@Composable
+private fun FuelHero(fuel: Fuel, weeks: List<FuelWeek>) {
+    val prices = priceSeries(weeks, fuel.price)
+    val latest = prices.lastOrNull() ?: return
+    val change = prices.lastChange()
+    val yearStart = monthsBefore(latest.date, 12)
+    val year = prices.filter { it.date >= yearStart }
+    HeroStat(
+        label = "${fuel.label}, per litre",
+        value = ringgit(latest.value),
+        period = "From ${dayLabel(latest.date)}",
+        change = change,
+        changeText = change?.let(::ringgitChange),
+        changeNote = if (prices.size > 1) "since ${dayLabel(prices[prices.size - 2].date)}" else null,
+        rise = RiseIs.BAD,
+        history = year.map { it.value.toFloat() },
+        extra = if (year.size < 3) null else {
+            {
+                MetricRow(
+                    listOf(
+                        "Year ago" to ringgit(year.first().value),
+                        "Year low" to ringgit(year.minOf { it.value }),
+                        "Year high" to ringgit(year.maxOf { it.value }),
+                    ),
+                )
+            }
         },
-        bottomBar = {
-        }
-    ) { padding ->
-        when {
-            isLoading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-
-            errorMessage != null -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            errorMessage ?: "Unknown error",
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        AppButton(onClick = { fetchData() }) {
-                            Text("Retry")
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                val latest = levelRecords.firstOrNull()
-                val latestChange = changeRecords.firstOrNull()
-
-                // Chart data - chronological (oldest first)
-                val chartRecords = levelRecords.sortedBy { it.date }
-                val chartLines = listOf(
-                    ChartLine(
-                        label = "RON95",
-                        points = chartRecords.mapNotNull { r ->
-                            r.date?.let { d ->
-                                r.ron95?.let { v ->
-                                    ChartPoint(
-                                        label = d.takeLast(5), // MM-DD
-                                        value = v.toFloat()
-                                    )
-                                }
-                            }
-                        },
-                        color = ron95Color
-                    ),
-                    ChartLine(
-                        label = "RON97",
-                        points = chartRecords.mapNotNull { r ->
-                            r.date?.let { d ->
-                                r.ron97?.let { v ->
-                                    ChartPoint(
-                                        label = d.takeLast(5),
-                                        value = v.toFloat()
-                                    )
-                                }
-                            }
-                        },
-                        color = ron97Color
-                    ),
-                    ChartLine(
-                        label = "Diesel",
-                        points = chartRecords.mapNotNull { r ->
-                            r.date?.let { d ->
-                                r.diesel?.let { v ->
-                                    ChartPoint(
-                                        label = d.takeLast(5),
-                                        value = v.toFloat()
-                                    )
-                                }
-                            }
-                        },
-                        color = dieselColor
-                    )
-                )
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Current prices card
-                    item {
-                        if (latest != null) {
-                            CurrentPricesCard(
-                                record = latest,
-                                change = latestChange,
-                                ron95Color = ron95Color,
-                                ron97Color = ron97Color,
-                                dieselColor = dieselColor
-                            )
-                        }
-                    }
-
-                    // Line chart
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Price Trends",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                SimpleLineChart(
-                                    lines = chartLines,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    yAxisLabel = "RM/litre"
-                                )
-                            }
-                        }
-                    }
-
-                    // History header
-                    item {
-                        Text(
-                            "Price History",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    // History list (already sorted date desc from API)
-                    items(levelRecords) { record ->
-                        FuelPriceHistoryCard(record = record)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CurrentPricesCard(
-    record: FuelPriceRecord,
-    change: FuelPriceRecord?,
-    ron95Color: Color,
-    ron97Color: Color,
-    dieselColor: Color
-) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                "Current Fuel Prices",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Text(
-                record.date ?: "",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-            )
-            Spacer(Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                FuelPriceItem(
-                    label = "RON 95",
-                    price = record.ron95,
-                    weeklyChange = change?.ron95,
-                    color = ron95Color
-                )
-                FuelPriceItem(
-                    label = "RON 97",
-                    price = record.ron97,
-                    weeklyChange = change?.ron97,
-                    color = ron97Color
-                )
-                FuelPriceItem(
-                    label = "Diesel",
-                    price = record.diesel,
-                    weeklyChange = change?.diesel,
-                    color = dieselColor
-                )
-            }
-
-            // Extra prices if available
-            if (record.ron95Budi95 != null || record.dieselEastMsia != null) {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    record.ron95Budi95?.let {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                "BUDI (RON 95)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                            )
-                            Text(
-                                "RM %.2f".format(it),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                    record.dieselEastMsia?.let {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                "Diesel (East Msia)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                            )
-                            Text(
-                                "RM %.2f".format(it),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FuelPriceItem(
-    label: String,
-    price: Double?,
-    weeklyChange: Double?,
-    color: Color
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            if (price != null) "RM %.2f".format(price) else "—",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = color
-        )
-        Spacer(Modifier.height(2.dp))
-        if (weeklyChange != null) {
-            val arrow = when {
-                weeklyChange > 0 -> "\u25B2"  // ▲
-                weeklyChange < 0 -> "\u25BC"  // ▼
-                else -> "\u2014"               // —
-            }
-            val changeColor = when {
-                weeklyChange > 0 -> Color(0xFF4CAF50) // green
-                weeklyChange < 0 -> Color(0xFFF44336) // red
-                else -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.5f)
-            }
-            Text(
-                "$arrow %.2f".format(weeklyChange),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = changeColor
-            )
-        }
-    }
-}
-
-@Composable
-private fun FuelPriceHistoryCard(record: FuelPriceRecord) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                record.date ?: "Unknown date",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                HistoryPriceColumn("RON 95", record.ron95)
-                HistoryPriceColumn("RON 97", record.ron97)
-                HistoryPriceColumn("Diesel", record.diesel)
-            }
-            if (record.ron95Budi95 != null || record.dieselEastMsia != null) {
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    HistoryPriceColumn("BUDI 95", record.ron95Budi95)
-                    HistoryPriceColumn("Diesel (East)", record.dieselEastMsia)
-                    Spacer(Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RowScope.HistoryPriceColumn(label: String, price: Double?) {
-    Column(
-        modifier = Modifier.weight(1f),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            if (price != null) "RM %.2f".format(price) else "—",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
+    )
 }

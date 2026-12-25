@@ -33,7 +33,7 @@
     <string name="ssl_checker_title">SSL/TLS Checker</string>
     <string name="ssl_checker_desc">Certificate Details &amp; Chain</string>
     <string name="cdn_latency_title">Cloud &amp; CDN Latency</string>
-    <string name="cdn_latency_desc">14 Providers, 311+ Regions</string>
+    <string name="cdn_latency_desc">14 Providers, 310 Regions</string>
 
     <!-- Utility Tools -->
     <string name="ip_calc_title">IP Calculator</string>
@@ -218,10 +218,10 @@
     <string name="weather_desc">Forecast, Warnings &amp; Earthquakes</string>
     <string name="birthday_explorer_title">Birthday Explorer</string>
     <string name="birthday_explorer_desc">MY Birth Stats by Date</string>
-    <string name="immigration_title">MY Immigration</string>
+    <string name="immigration_title">Immigration</string>
     <string name="immigration_desc">Foreign Arrivals Data</string>
     <string name="data_catalogue_title">MY Data Catalogue</string>
-    <string name="data_catalogue_desc">300+ Government Datasets</string>
+    <string name="data_catalogue_desc">360+ Government Datasets</string>
     <string name="fuel_price_title">Fuel Prices</string>
     <string name="fuel_price_desc">RON95, RON97 &amp; Diesel</string>
     <string name="population_title">Population</string>
@@ -273,7 +273,7 @@
     <string name="sg_traffic_title">SG Traffic Cameras</string>
     <string name="sg_traffic_desc">Live Traffic Images</string>
     <string name="sg_data_catalogue_title">SG Data Catalogue</string>
-    <string name="sg_data_catalogue_desc">5,000+ Government Datasets</string>
+    <string name="sg_data_catalogue_desc">5,600+ Government Datasets</string>
     <string name="sg_wbgt_title">SG Heat Stress</string>
     <string name="sg_wbgt_desc">WBGT by Station</string>
     <string name="sg_lightning_title">SG Lightning</string>
@@ -281,9 +281,9 @@
     <string name="sg_design_patent_title">SG IP Applications</string>
     <string name="sg_design_patent_desc">Design &amp; Patent Lookup</string>
     <string name="ie_data_catalogue_title">IE Data Catalogue</string>
-    <string name="ie_data_catalogue_desc">21,900+ Government Datasets</string>
+    <string name="ie_data_catalogue_desc">23,000+ Government Datasets</string>
     <string name="swk_data_catalogue_title">Sarawak Data</string>
-    <string name="swk_data_catalogue_desc">200+ Government Datasets</string>
+    <string name="swk_data_catalogue_desc">330+ Government Datasets</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
@@ -291,15 +291,11 @@
     <string name="system_default">System Default</string>
 
     <!-- IP Lookup -->
-    <string name="lookup_my_ip">Lookup My IP</string>
     <string name="lookup_custom_ip">Lookup Custom IP</string>
-    <string name="enter_ip_address">Enter IP Address</string>
-    <string name="lookup">Lookup</string>
+    <string name="lookup">Look up</string>
     <string name="loading">Loading…</string>
     <string name="error_occurred">An error occurred</string>
     <string name="back">Back</string>
-    <string name="coming_soon">Coming Soon</string>
-    <string name="feature_in_development">This feature is under development</string>
 
     <!-- Home, navigation and settings -->
     <string name="nav_home">Home</string>
@@ -369,4 +365,13 @@
     <string name="terms_of_use">Terms of use</string>
     <string name="disclaimer">Disclaimer</string>
     <string name="sources_licences">Data sources &amp; licences</string>
+    <string name="topic_population">Population &amp; society</string>
+    <string name="topic_economy">Economy &amp; finance</string>
+    <string name="topic_transport">Transport</string>
+    <string name="topic_health">Health</string>
+    <string name="topic_environment">Environment &amp; energy</string>
+    <string name="topic_safety">Safety</string>
+    <string name="topic_weather">Weather &amp; environment</string>
+    <string name="topic_ip">Intellectual property</string>
+    <string name="topic_catalogues">Catalogues</string>
 </resources>

@@ -33,7 +33,7 @@
     <string name="ssl_checker_title">ตรวจสอบ SSL/TLS</string>
     <string name="ssl_checker_desc">รายละเอียดใบรับรองและสายโซ่</string>
     <string name="cdn_latency_title">เวลาแฝง Cloud &amp; CDN</string>
-    <string name="cdn_latency_desc">14 ผู้ให้บริการ, 311+ ภูมิภาค</string>
+    <string name="cdn_latency_desc">14 ผู้ให้บริการ, 310 ภูมิภาค</string>
 
     <!-- Utility Tools -->
     <string name="ip_calc_title">เครื่องคำนวณ IP</string>
@@ -162,15 +162,11 @@
     <string name="system_default">ค่าเริ่มต้นของระบบ</string>
 
     <!-- IP Lookup -->
-    <string name="lookup_my_ip">ค้นหา IP ของฉัน</string>
     <string name="lookup_custom_ip">ค้นหา IP ที่กำหนดเอง</string>
-    <string name="enter_ip_address">ป้อนที่อยู่ IP</string>
     <string name="lookup">ค้นหา</string>
     <string name="loading">กำลังโหลด…</string>
     <string name="error_occurred">เกิดข้อผิดพลาด</string>
     <string name="back">กลับ</string>
-    <string name="coming_soon">เร็วๆ นี้</string>
-    <string name="feature_in_development">ฟีเจอร์นี้อยู่ระหว่างการพัฒนา</string>
 
     <!-- Text & Productivity -->
     <string name="pomodoro_timer_title">นาฬิกาโพโมโดโร</string>
@@ -270,4 +266,13 @@
     <string name="terms_of_use">ข้อกำหนดการใช้งาน</string>
     <string name="disclaimer">ข้อจำกัดความรับผิดชอบ</string>
     <string name="sources_licences">แหล่งข้อมูลและสัญญาอนุญาต</string>
+    <string name="topic_population">ประชากรและสังคม</string>
+    <string name="topic_economy">เศรษฐกิจและการเงิน</string>
+    <string name="topic_transport">การขนส่ง</string>
+    <string name="topic_health">สุขภาพ</string>
+    <string name="topic_environment">สิ่งแวดล้อมและพลังงาน</string>
+    <string name="topic_safety">ความปลอดภัย</string>
+    <string name="topic_weather">สภาพอากาศและสิ่งแวดล้อม</string>
+    <string name="topic_ip">ทรัพย์สินทางปัญญา</string>
+    <string name="topic_catalogues">แคตตาล็อก</string>
 </resources>

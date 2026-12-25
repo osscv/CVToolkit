@@ -1,376 +1,165 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import kotlinx.coroutines.launch
+import cv.toolkit.R
+import cv.toolkit.data.PasswordRating
+import cv.toolkit.data.PasswordSet
+import cv.toolkit.data.generatePassword
+import cv.toolkit.data.generatedPasswordBits
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.AppSlider
+import cv.toolkit.ui.components.ErrorCard
+import cv.toolkit.ui.components.ProgressBar
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.StatusBadge
+import cv.toolkit.ui.components.SwitchRow
+import cv.toolkit.ui.theme.MonoText
 import java.security.SecureRandom
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PasswordGeneratorScreen(navController: NavController) {
-    var passwordLength by remember { mutableFloatStateOf(16f) }
-    var includeUppercase by remember { mutableStateOf(true) }
-    var includeLowercase by remember { mutableStateOf(true) }
-    var includeNumbers by remember { mutableStateOf(true) }
-    var includeSymbols by remember { mutableStateOf(true) }
-    var excludeAmbiguous by remember { mutableStateOf(false) }
-    var generatedPasswords by remember { mutableStateOf(listOf<String>()) }
-    var passwordCount by remember { mutableFloatStateOf(1f) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+    var length by rememberSaveable { mutableIntStateOf(16) }
+    var count by rememberSaveable { mutableIntStateOf(1) }
+    var chosen by rememberSaveable { mutableStateOf(PasswordSet.entries.map { it.name }) }
+    var noLookalikes by rememberSaveable { mutableStateOf(false) }
+    var round by remember { mutableIntStateOf(0) }
 
-    fun generatePasswords() {
-        val uppercase = if (excludeAmbiguous) "ABCDEFGHJKLMNPQRSTUVWXYZ" else "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        val lowercase = if (excludeAmbiguous) "abcdefghjkmnpqrstuvwxyz" else "abcdefghijklmnopqrstuvwxyz"
-        val numbers = if (excludeAmbiguous) "23456789" else "0123456789"
-        val symbols = "!@#\$%^&*()_+-=[]{}|;:,.<>?"
+    val random = remember { SecureRandom() }
+    val sets = PasswordSet.entries.filter { it.name in chosen }.toSet()
+    // Always matches the settings above it. Never saved: passwords don't belong on disk.
+    val passwords = remember(length, count, chosen, noLookalikes, round) {
+        if (sets.isEmpty()) emptyList() else List(count) { generatePassword(length, sets, noLookalikes, random) }
+    }
 
-        val charPool = buildString {
-            if (includeUppercase) append(uppercase)
-            if (includeLowercase) append(lowercase)
-            if (includeNumbers) append(numbers)
-            if (includeSymbols) append(symbols)
+    ToolPage(stringResource(R.string.password_generator_title), { navController.popBackStack() }) {
+        if (passwords.isEmpty()) {
+            ErrorCard("Choose at least one kind of character.")
+        } else {
+            GeneratedPasswords(passwords, generatedPasswordBits(length, sets, noLookalikes))
         }
-
-        if (charPool.isEmpty()) {
-            generatedPasswords = listOf("Select at least one character type")
-            return
-        }
-
-        val random = SecureRandom()
-        val length = passwordLength.toInt()
-        val count = passwordCount.toInt()
-
-        generatedPasswords = (1..count).map {
-            buildString {
-                repeat(length) {
-                    append(charPool[random.nextInt(charPool.length)])
+        SectionCard {
+            AppSlider(
+                label = "Length",
+                value = length.toFloat(),
+                onValueChange = { length = it.roundToInt() },
+                valueText = "$length characters",
+                valueRange = 4f..64f,
+            )
+            AppSlider(
+                label = "How many",
+                value = count.toFloat(),
+                onValueChange = { count = it.roundToInt() },
+                valueText = "$count",
+                valueRange = 1f..10f,
+                steps = 8,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PasswordSet.entries.forEach { set ->
+                    AppFilterChip(
+                        selected = set.name in chosen,
+                        onClick = { chosen = if (set.name in chosen) chosen - set.name else chosen + set.name },
+                        label = { Text(set.label) },
+                    )
                 }
             }
+            SwitchRow("Skip look-alikes", noLookalikes, { noLookalikes = it }, subtitle = "Leaves out 0 O o 1 l I |")
+            ActionButton(
+                text = "Generate",
+                onClick = { round++ },
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Filled.Refresh,
+                enabled = sets.isNotEmpty(),
+            )
         }
     }
+}
 
-    // Generate initial password
-    LaunchedEffect(Unit) {
-        generatePasswords()
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Password Generator") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
+@Composable
+private fun GeneratedPasswords(passwords: List<String>, bits: Double) {
+    val context = LocalContext.current
+    val rating = PasswordRating.of(bits)
+    val color = checkColor(rating.level)
+    SectionCard(
+        title = if (passwords.size == 1) "Your password" else "Your passwords",
+        trailing = {
+            StatusBadge(rating.label, color)
+            if (passwords.size > 1) {
+                IconButton(onClick = { context.copySecret(passwords.joinToString("\n")) }) {
+                    Icon(Icons.Filled.ContentCopy, "Copy all", Modifier.size(20.dp))
                 }
-            )
+            }
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Password length slider
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Password Length", style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            "${passwordLength.toInt()} characters",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary
+    ) {
+        Column {
+            passwords.forEachIndexed { index, password ->
+                if (index > 0) RowDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SelectionContainer(Modifier.weight(1f)) { Text(password, style = MonoText.Body) }
+                    IconButton(onClick = { context.copySecret(password) }) {
+                        Icon(
+                            Icons.Filled.ContentCopy,
+                            "Copy password",
+                            Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Slider(
-                        value = passwordLength,
-                        onValueChange = { passwordLength = it },
-                        valueRange = 4f..64f,
-                        steps = 59,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Number of Passwords", style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            "${passwordCount.toInt()}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = passwordCount,
-                        onValueChange = { passwordCount = it },
-                        valueRange = 1f..10f,
-                        steps = 8,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            // Character options
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Character Types", style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = includeUppercase, onCheckedChange = { includeUppercase = it })
-                                Text("A-Z", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = includeLowercase, onCheckedChange = { includeLowercase = it })
-                                Text("a-z", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = includeNumbers, onCheckedChange = { includeNumbers = it })
-                                Text("0-9", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = includeSymbols, onCheckedChange = { includeSymbols = it })
-                                Text("!@#\$%", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = excludeAmbiguous, onCheckedChange = { excludeAmbiguous = it })
-                        Column {
-                            Text("Exclude Ambiguous", style = MaterialTheme.typography.bodySmall)
-                            Text(
-                                "Removes 0, O, l, 1, I",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Generate button
-            AppButton(
-                onClick = { generatePasswords() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Generate Password${if (passwordCount > 1) "s" else ""}")
-            }
-
-            // Password strength indicator
-            if (generatedPasswords.isNotEmpty() && generatedPasswords[0] != "Select at least one character type") {
-                val strength = calculatePasswordStrength(
-                    passwordLength.toInt(),
-                    includeUppercase,
-                    includeLowercase,
-                    includeNumbers,
-                    includeSymbols
-                )
-                PasswordStrengthIndicator(strength)
-            }
-
-            // Generated passwords
-            AppCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Generated Password${if (passwordCount > 1) "s" else ""}", style = MaterialTheme.typography.labelMedium)
-                        if (generatedPasswords.size == 1) {
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        clipboard.setClipEntry(
-                                            androidx.compose.ui.platform.ClipEntry(
-                                                android.content.ClipData.newPlainText("password", generatedPasswords[0])
-                                            )
-                                        )
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
-                    HorizontalDivider()
-                    Spacer(Modifier.height(8.dp))
-
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(generatedPasswords) { password ->
-                            PasswordItem(
-                                password = password,
-                                showCopyButton = generatedPasswords.size > 1,
-                                onCopy = {
-                                    scope.launch {
-                                        clipboard.setClipEntry(
-                                            androidx.compose.ui.platform.ClipEntry(
-                                                android.content.ClipData.newPlainText("password", password)
-                                            )
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-        }
-    }
-}
-
-@Composable
-private fun PasswordItem(
-    password: String,
-    showCopyButton: Boolean,
-    onCopy: () -> Unit
-) {
-    AppCard(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                password,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f)
-            )
-            if (showCopyButton) {
-                IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(18.dp))
                 }
             }
         }
+        ProgressBar((bits / 128).toFloat().coerceIn(0f, 1f), color = color)
+        HintText("${bits.roundToInt()} bits of randomness. 70 or more is safe for important accounts.")
     }
 }
 
-private fun calculatePasswordStrength(
-    length: Int,
-    hasUpper: Boolean,
-    hasLower: Boolean,
-    hasNumbers: Boolean,
-    hasSymbols: Boolean
-): PasswordStrength {
-    var poolSize = 0
-    if (hasUpper) poolSize += 26
-    if (hasLower) poolSize += 26
-    if (hasNumbers) poolSize += 10
-    if (hasSymbols) poolSize += 30
-
-    if (poolSize == 0) return PasswordStrength.WEAK
-
-    val entropy = length * kotlin.math.log2(poolSize.toDouble())
-
-    return when {
-        entropy < 28 -> PasswordStrength.WEAK
-        entropy < 36 -> PasswordStrength.FAIR
-        entropy < 60 -> PasswordStrength.GOOD
-        entropy < 128 -> PasswordStrength.STRONG
-        else -> PasswordStrength.VERY_STRONG
-    }
-}
-
-enum class PasswordStrength(val label: String, val progress: Float) {
-    WEAK("Weak", 0.2f),
-    FAIR("Fair", 0.4f),
-    GOOD("Good", 0.6f),
-    STRONG("Strong", 0.8f),
-    VERY_STRONG("Very Strong", 1f)
-}
-
-@Composable
-private fun PasswordStrengthIndicator(strength: PasswordStrength) {
-    val color = when (strength) {
-        PasswordStrength.WEAK -> MaterialTheme.colorScheme.error
-        PasswordStrength.FAIR -> MaterialTheme.colorScheme.tertiary
-        PasswordStrength.GOOD -> MaterialTheme.colorScheme.primary
-        PasswordStrength.STRONG -> MaterialTheme.colorScheme.secondary
-        PasswordStrength.VERY_STRONG -> MaterialTheme.colorScheme.primary
+val PasswordRating.level: CheckLevel
+    get() = when (this) {
+        PasswordRating.VERY_WEAK, PasswordRating.WEAK -> CheckLevel.BAD
+        PasswordRating.FAIR -> CheckLevel.WARNING
+        PasswordRating.GOOD, PasswordRating.STRONG, PasswordRating.VERY_STRONG -> CheckLevel.GOOD
     }
 
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Password Strength", style = MaterialTheme.typography.labelMedium)
-                Text(
-                    strength.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = color
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { strength.progress },
-                modifier = Modifier.fillMaxWidth(),
-                color = color,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
-            )
-        }
-    }
+/** Copies without the preview Android 13 and newer would show on screen. */
+private fun Context.copySecret(text: String) {
+    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clip = ClipData.newPlainText("password", text)
+    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    clipboard.setPrimaryClip(clip)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
 }

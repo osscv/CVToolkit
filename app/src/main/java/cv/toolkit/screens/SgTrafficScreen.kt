@@ -1,379 +1,161 @@
 package cv.toolkit.screens
 
-import android.util.Log
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.R
+import cv.toolkit.data.SgPlace
+import cv.toolkit.data.TrafficCamera
+import cv.toolkit.data.dateAndTime
+import cv.toolkit.data.fixedNumber
+import cv.toolkit.data.loadOrNull
+import cv.toolkit.data.nearestArea
+import cv.toolkit.data.readAreas
+import cv.toolkit.data.readCameras
+import cv.toolkit.data.singaporeLive
+import cv.toolkit.data.singaporeTime
 import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.EmptyState
+import cv.toolkit.ui.components.InfoRow
+import cv.toolkit.ui.components.MapPreview
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SearchField
 
-private const val TAG = "SgTraffic"
-private const val API_URL = "https://api.data.gov.sg/v1/transport/traffic-images"
 private const val API_KEY = "v2:3628e11212324251b93eccb69f46844aa70b7877ab736bf17f2f75deb7c19c0b:bmc3TaMdW9V-4pdcz5quf7qP-4VCHR2B"
+private const val CAMERAS_URL = "https://api.data.gov.sg/v1/transport/traffic-images"
 
-private val httpClient = OkHttpClient.Builder()
-    .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(15, TimeUnit.SECONDS)
-    .writeTimeout(15, TimeUnit.SECONDS)
-    .build()
+/** The feed gives a camera's number and position only, so the nearest town says where it is. */
+private fun TrafficCamera.title(areas: Map<String, SgPlace>): String =
+    place?.let { nearestArea(it, areas) }?.let { "Near $it" } ?: "Camera $id"
 
-private val gson = Gson()
+@Composable
+fun SgTrafficScreen(navController: NavController) {
+    val loader = rememberLiveLoader { refresh -> readCameras(singaporeLive(CAMERAS_URL, API_KEY, refresh)) }
+    val areas by produceState(emptyMap<String, SgPlace>()) {
+        value = loadOrNull { readAreas(singaporeLive("two-hr-forecast", API_KEY, refresh = false)).places }.orEmpty()
+    }
+    var query by rememberSaveable { mutableStateOf("") }
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    val cameras = loader.data.orEmpty()
 
-private data class TrafficCamera(
-    val cameraId: String,
-    val imageUrl: String,
-    val latitude: Double,
-    val longitude: Double,
-    val timestamp: String
-)
-
-@Suppress("UNCHECKED_CAST")
-private fun parseTrafficCameras(json: String): List<TrafficCamera> {
-    val type = object : TypeToken<Map<String, Any?>>() {}.type
-    val root: Map<String, Any?> = gson.fromJson(json, type)
-    val items = root["items"] as? List<Map<String, Any?>> ?: return emptyList()
-    val firstItem = items.firstOrNull() ?: return emptyList()
-    val cameras = firstItem["cameras"] as? List<Map<String, Any?>> ?: return emptyList()
-
-    return cameras.mapNotNull { cam ->
-        try {
-            val location = cam["location"] as? Map<String, Any?>
-            TrafficCamera(
-                cameraId = cam["camera_id"]?.toString() ?: return@mapNotNull null,
-                imageUrl = cam["image"]?.toString() ?: return@mapNotNull null,
-                latitude = (location?.get("latitude") as? Number)?.toDouble() ?: 0.0,
-                longitude = (location?.get("longitude") as? Number)?.toDouble() ?: 0.0,
-                timestamp = cam["timestamp"]?.toString() ?: ""
-            )
-        } catch (e: Exception) {
-            null
+    DataPage(
+        title = stringResource(R.string.sg_traffic_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Land Transport Authority, via data.gov.sg",
+        filters = if (cameras.size <= 15) null else {
+            { SearchField(query, { query = it }, "Search by town or camera number", container = MaterialTheme.colorScheme.surface) }
+        },
+    ) { all ->
+        val words = query.trim()
+        val found = all.filter { words.isEmpty() || it.title(areas).contains(words, ignoreCase = true) || words in it.id }
+        if (found.isEmpty()) {
+            item(key = "empty") {
+                if (words.isEmpty()) EmptyState(Icons.Filled.VideocamOff, "No cameras right now", message = "New pictures usually arrive every few minutes.")
+                else EmptyState(Icons.Filled.VideocamOff, "No camera matches “$words”")
+            }
         }
+        items(found.chunked(2), key = { row -> row.first().id }) { row ->
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                row.forEach { camera -> CameraTile(camera, camera.title(areas), Modifier.weight(1f).fillMaxHeight()) { openId = camera.id } }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+
+    cameras.find { it.id == openId }?.let { camera -> CameraSheet(camera, camera.title(areas)) { openId = null } }
+}
+
+@Composable
+private fun CameraTile(camera: TrafficCamera, title: String, modifier: Modifier, onClick: () -> Unit) {
+    AppCard(onClick, modifier) {
+        CameraPicture(camera, title, Modifier.fillMaxWidth().aspectRatio(16f / 9), ContentScale.Crop)
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(camera.id, singaporeTime(camera.time)).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CameraPicture(camera: TrafficCamera, title: String, modifier: Modifier, scale: ContentScale) {
+    var failed by remember(camera.image) { mutableStateOf(false) }
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        if (failed) {
+            Text("Picture didn't load", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        AsyncImage(
+            model = camera.image,
+            contentDescription = "Traffic, $title",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = scale,
+            onError = { failed = true },
+        )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SgTrafficScreen(navController: NavController) {
-    val scope = rememberCoroutineScope()
-
-    var cameras by remember { mutableStateOf<List<TrafficCamera>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var expandedCamera by remember { mutableStateOf<TrafficCamera?>(null) }
-
-    suspend fun fetchCameras() {
-        isLoading = true
-        errorMessage = null
-        try {
-            val result = withContext(Dispatchers.IO) {
-                val request = Request.Builder()
-                    .url(API_URL)
-                    .addHeader("x-api-key", API_KEY)
-                    .build()
-                val response = httpClient.newCall(request).execute()
-                response.use { resp ->
-                    if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
-                    parseTrafficCameras(resp.body.string())
-                }
-            }
-            cameras = result
-        } catch (e: Exception) {
-            Log.e(TAG, "Fetch failed", e)
-            errorMessage = e.message ?: "Unknown error"
-        } finally {
-            isLoading = false
-        }
-    }
-
-    // Auto-refresh every 60s
-    LaunchedEffect(Unit) {
-        while (true) {
-            fetchCameras()
-            delay(60_000)
-        }
-    }
-
-    // Expanded image dialog
-    if (expandedCamera != null) {
-        val cam = expandedCamera!!
-        Dialog(
-            onDismissRequest = { expandedCamera = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+private fun CameraSheet(camera: TrafficCamera, title: String, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            AppCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                shape = MaterialTheme.shapes.large
-            ) {
-                Column {
-                    // Header
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                "Camera ${cam.cameraId}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                formatTimestamp(cam.timestamp),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = { expandedCamera = null }) {
-                            Icon(Icons.Default.Close, contentDescription = "Close")
-                        }
-                    }
-
-                    // Full-width image
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(cam.imageUrl)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = "Camera ${cam.cameraId}",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 9f),
-                        contentScale = ContentScale.Fit
-                    )
-
-                    // Location info
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.LocationOn,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            "%.4f, %.4f".format(cam.latitude, cam.longitude),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            CameraPicture(camera, title, Modifier.fillMaxWidth().aspectRatio(4f / 3).clip(MaterialTheme.shapes.medium), ContentScale.Fit)
+            Column {
+                InfoRow("Camera", camera.id)
+                RowDivider()
+                InfoRow("Taken", dateAndTime(camera.time) ?: "–")
+                camera.place?.let {
+                    RowDivider()
+                    InfoRow("Position", "${fixedNumber(it.latitude, 4)}, ${fixedNumber(it.longitude, 4)}")
                 }
             }
+            camera.place?.let { MapPreview(it.latitude, it.longitude, Modifier.clip(MaterialTheme.shapes.medium), zoom = 14) }
         }
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("SG Traffic Cameras") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { scope.launch { fetchCameras() } },
-                        enabled = !isLoading
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
-                    }
-                }
-            )
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            when {
-                isLoading && cameras.isEmpty() -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                }
-                errorMessage != null && cameras.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(errorMessage ?: "", textAlign = TextAlign.Center)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        AppButton(onClick = { scope.launch { fetchCameras() } }) {
-                            Text("Retry")
-                        }
-                    }
-                }
-                else -> {
-                    CameraGrid(
-                        cameras = cameras,
-                        isLoading = isLoading,
-                        onCameraClick = { expandedCamera = it }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CameraGrid(
-    cameras: List<TrafficCamera>,
-    isLoading: Boolean,
-    onCameraClick: (TrafficCamera) -> Unit
-) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // Info bar
-        item(span = { GridItemSpan(2) }) {
-            Surface(
-                tonalElevation = 2.dp,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.CameraAlt,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            "${cameras.size} cameras active",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                    if (isLoading) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(12.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                "Refreshing...",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Camera grid items
-        items(cameras, key = { it.cameraId }) { camera ->
-            CameraCell(camera = camera, onClick = { onCameraClick(camera) })
-        }
-    }
-}
-
-@Composable
-private fun CameraCell(
-    camera: TrafficCamera,
-    onClick: () -> Unit
-) {
-    AppCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.medium
-    ) {
-        Column {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(camera.imageUrl)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = "Camera ${camera.cameraId}",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(MaterialTheme.shapes.medium),
-                contentScale = ContentScale.Crop
-            )
-            Column(modifier = Modifier.padding(8.dp)) {
-                Text(
-                    "Cam ${camera.cameraId}",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    formatTimestamp(camera.timestamp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-private fun formatTimestamp(timestamp: String): String {
-    return try {
-        // Input: "2026-04-05T11:36:04+08:00" -> "11:36:04"
-        val timePart = timestamp.substringAfter("T").substringBefore("+").substringBefore("-")
-        timePart.ifEmpty { timestamp }
-    } catch (_: Exception) {
-        timestamp
     }
 }

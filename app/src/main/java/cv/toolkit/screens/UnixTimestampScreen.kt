@@ -1,488 +1,217 @@
 package cv.toolkit.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.navigation.NavController
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.*
+import cv.toolkit.R
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.GregorianCalendar
+import java.util.Locale
+import java.util.TimeZone
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UnixTimestampScreen(navController: NavController) {
-    var currentTimestamp by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
-    var timestampInput by remember { mutableStateOf("") }
-    var dateInput by remember { mutableStateOf("") }
-    var convertedDate by remember { mutableStateOf<String?>(null) }
-    var convertedTimestamp by remember { mutableStateOf<Long?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var useMilliseconds by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-
-    // Update current timestamp every second
-    LaunchedEffect(Unit) {
+    var inMillis by rememberSaveable { mutableStateOf(false) }
+    var stampText by rememberSaveable { mutableStateOf("") }
+    var dateText by rememberSaveable { mutableStateOf("") }
+    val now by produceState(System.currentTimeMillis()) {
         while (true) {
-            currentTimestamp = if (useMilliseconds) System.currentTimeMillis() else System.currentTimeMillis() / 1000
-            delay(1000)
+            delay(1000 - System.currentTimeMillis() % 1000)
+            value = System.currentTimeMillis()
         }
     }
+    val zone = TimeZone.getDefault()
+    val stamp = readTimestamp(stampText, inMillis)
+    val date = parseDateText(dateText, zone)
 
-    // Update current timestamp when unit changes
-    LaunchedEffect(useMilliseconds) {
-        currentTimestamp = if (useMilliseconds) System.currentTimeMillis() else System.currentTimeMillis() / 1000
-    }
+    fun written(millis: Long) = (if (inMillis) millis else Math.floorDiv(millis, 1000L)).toString()
 
-    fun convertTimestampToDate() {
-        errorMessage = null
-        convertedDate = null
+    val stampRows = if (stamp == null) emptyList() else listOf(
+        "Your time" to stampDate(stamp.millis, zone, "EEE, d MMM yyyy, HH:mm:ss z"),
+        "UTC" to stampDate(stamp.millis, utcZone, "EEE, d MMM yyyy, HH:mm:ss"),
+        "ISO 8601" to stampDate(stamp.millis, zone, "yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US),
+        "RFC 2822" to stampDate(stamp.millis, zone, "EEE, dd MMM yyyy HH:mm:ss Z", Locale.US),
+    )
+    val dateRow = date?.let { stampDate(it, zone, "EEEE, d MMMM yyyy, HH:mm:ss") to written(it) }
 
-        if (timestampInput.isBlank()) return
-
-        try {
-            val timestamp = timestampInput.trim().toLong()
-            val millis = if (useMilliseconds) timestamp else timestamp * 1000
-
-            if (millis < 0 || millis > 253402300799000L) {
-                errorMessage = "Timestamp out of valid range"
-                return
+    ToolPage(
+        stringResource(R.string.unix_timestamp_title),
+        { navController.popBackStack() },
+        actions = {
+            ShareResultAction(stamp != null || date != null) {
+                val typed = if (stamp == null) emptyList() else listOf("Timestamp" to stampText.trim())
+                resultReport("Unix timestamp", typed + stampRows + listOfNotNull(dateRow))
             }
-
-            val date = Date(millis)
-            val formats = listOf(
-                "yyyy-MM-dd HH:mm:ss z" to TimeZone.getDefault(),
-                "yyyy-MM-dd HH:mm:ss 'UTC'" to TimeZone.getTimeZone("UTC"),
-                "EEE, dd MMM yyyy HH:mm:ss z" to TimeZone.getDefault(),
-                "ISO 8601" to null
-            )
-
-            val result = StringBuilder()
-            formats.forEach { (pattern, tz) ->
-                if (pattern == "ISO 8601") {
-                    val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.getDefault())
-                    iso.timeZone = TimeZone.getDefault()
-                    result.appendLine("ISO 8601: ${iso.format(date)}")
-                } else {
-                    val sdf = SimpleDateFormat(pattern, Locale.getDefault())
-                    tz?.let { sdf.timeZone = it }
-                    result.appendLine("${if (tz?.id == "UTC") "UTC" else "Local"}: ${sdf.format(date)}")
-                }
-            }
-
-            convertedDate = result.toString().trim()
-        } catch (e: NumberFormatException) {
-            errorMessage = "Invalid timestamp format"
-        } catch (e: Exception) {
-            errorMessage = "Conversion failed: ${e.message}"
-        }
-    }
-
-    fun convertDateToTimestamp() {
-        errorMessage = null
-        convertedTimestamp = null
-
-        if (dateInput.isBlank()) return
-
-        val formats = listOf(
-            "yyyy-MM-dd HH:mm:ss",
-            "yyyy-MM-dd HH:mm",
-            "yyyy-MM-dd",
-            "MM/dd/yyyy HH:mm:ss",
-            "MM/dd/yyyy",
-            "dd-MM-yyyy HH:mm:ss",
-            "dd-MM-yyyy",
-            "yyyy/MM/dd HH:mm:ss",
-            "yyyy/MM/dd"
-        )
-
-        for (format in formats) {
-            try {
-                val sdf = SimpleDateFormat(format, Locale.getDefault())
-                sdf.isLenient = false
-                val date = sdf.parse(dateInput.trim())
-                if (date != null) {
-                    convertedTimestamp = if (useMilliseconds) date.time else date.time / 1000
-                    return
-                }
-            } catch (_: Exception) {
-                continue
-            }
-        }
-
-        errorMessage = "Could not parse date. Try formats like:\nyyyy-MM-dd HH:mm:ss\nMM/dd/yyyy\nyyyy-MM-dd"
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Unix Timestamp") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Current timestamp card
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        "Current Unix Timestamp",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            currentTimestamp.toString(),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    clipboard.setClipEntry(
-                                        androidx.compose.ui.platform.ClipEntry(
-                                            android.content.ClipData.newPlainText("timestamp", currentTimestamp.toString())
-                                        )
-                                    )
-                                }
-                            }
-                        ) {
-                            Icon(
-                                Icons.Filled.ContentCopy,
-                                "Copy",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                    Text(
-                        if (useMilliseconds) "milliseconds" else "seconds",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                    )
-                }
-            }
-
-            // Unit toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text("Seconds", style = MaterialTheme.typography.bodySmall)
-                Switch(
-                    checked = useMilliseconds,
-                    onCheckedChange = { useMilliseconds = it },
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-                Text("Milliseconds", style = MaterialTheme.typography.bodySmall)
-            }
-
-            HorizontalDivider()
-
-            // Timestamp to Date conversion
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Timestamp → Date",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(12.dp))
-
-                    AppTextField(
-                        value = timestampInput,
-                        onValueChange = { timestampInput = it },
-                        label = { Text("Unix Timestamp") },
-                        placeholder = { Text(if (useMilliseconds) "1702300800000" else "1702300800") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        trailingIcon = {
-                            if (timestampInput.isNotEmpty()) {
-                                IconButton(onClick = { timestampInput = ""; convertedDate = null }) {
-                                    Icon(Icons.Filled.Clear, "Clear")
-                                }
-                            }
-                        }
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AppSecondaryButton(
-                            onClick = {
-                                timestampInput = currentTimestamp.toString()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.AccessTime, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Now")
-                        }
-                        AppButton(
-                            onClick = { convertTimestampToDate() },
-                            modifier = Modifier.weight(1f),
-                            enabled = timestampInput.isNotBlank()
-                        ) {
-                            Icon(Icons.Filled.Transform, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Convert")
-                        }
-                    }
-
-                    convertedDate?.let { result ->
-                        Spacer(Modifier.height(12.dp))
-                        AppCard(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "Result",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                clipboard.setClipEntry(
-                                                    androidx.compose.ui.platform.ClipEntry(
-                                                        android.content.ClipData.newPlainText("date", result)
-                                                    )
-                                                )
-                                            }
-                                        },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(Icons.Filled.ContentCopy, "Copy", modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                                Text(
-                                    result,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Date to Timestamp conversion
-            AppCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        "Date → Timestamp",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(12.dp))
-
-                    AppTextField(
-                        value = dateInput,
-                        onValueChange = { dateInput = it },
-                        label = { Text("Date & Time") },
-                        placeholder = { Text("2024-12-11 15:30:00") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        trailingIcon = {
-                            if (dateInput.isNotEmpty()) {
-                                IconButton(onClick = { dateInput = ""; convertedTimestamp = null }) {
-                                    Icon(Icons.Filled.Clear, "Clear")
-                                }
-                            }
-                        }
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AppSecondaryButton(
-                            onClick = {
-                                val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
-                                dateInput = sdf.format(Date())
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.Today, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Now")
-                        }
-                        AppButton(
-                            onClick = { convertDateToTimestamp() },
-                            modifier = Modifier.weight(1f),
-                            enabled = dateInput.isNotBlank()
-                        ) {
-                            Icon(Icons.Filled.Transform, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Convert")
-                        }
-                    }
-
-                    convertedTimestamp?.let { result ->
-                        Spacer(Modifier.height(12.dp))
-                        AppCard(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        "Unix Timestamp",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                    Text(
-                                        result.toString(),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            clipboard.setClipEntry(
-                                                androidx.compose.ui.platform.ClipEntry(
-                                                    android.content.ClipData.newPlainText("timestamp", result.toString())
-                                                )
-                                            )
-                                        }
-                                    }
-                                ) {
-                                    Icon(Icons.Filled.ContentCopy, "Copy")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Error message
-            errorMessage?.let {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Error,
-                            null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            it,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
-
-            // Reference card
-            AppCard(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        "Common Timestamps",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    TimestampReference("Y2K (2000-01-01)", 946684800)
-                    TimestampReference("Unix Epoch (1970-01-01)", 0)
-                    TimestampReference("Y2K38 Problem", 2147483647)
-                }
-            }
-
+    ) {
+        ResultFigure("Now", written(now), note = stampDate(now, zone, "EEE, d MMM yyyy, HH:mm:ss")) {
+            PillTabs(listOf(false, true), inMillis, { inMillis = it }) { if (it) "Milliseconds" else "Seconds" }
         }
+        SectionCard(title = "Timestamp to date") {
+            AppTextField(
+                value = stampText,
+                onValueChange = { stampText = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Timestamp") },
+                placeholder = { Text("1735128000") },
+                trailingIcon = { SignButton(stampText) { stampText = it } },
+                supportingText = when {
+                    stampText.isBlank() -> null
+                    stamp == null -> {
+                        { Text("Enter a whole number for a date between the years 1 and 9999") }
+                    }
+                    stamp.unit != (if (inMillis) "milliseconds" else "seconds") -> {
+                        { Text("Read as ${stamp.unit}, because the number is that long") }
+                    }
+                    else -> null
+                },
+                isError = stampText.isNotBlank() && stamp == null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            )
+            if (stampRows.isNotEmpty()) {
+                Column {
+                    stampRows.forEachIndexed { index, (label, value) ->
+                        if (index > 0) RowDivider()
+                        // The last two are written for programs.
+                        CopyRow(label, value, mono = index >= 2)
+                    }
+                }
+            }
+        }
+        SectionCard(
+            title = "Date to timestamp",
+            trailing = {
+                TextButton(onClick = { dateText = stampDate(System.currentTimeMillis(), zone, "yyyy-MM-dd HH:mm:ss", Locale.US) }) { Text("Use now") }
+            },
+        ) {
+            AppTextField(
+                value = dateText,
+                onValueChange = { dateText = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Date and time") },
+                placeholder = { Text("2026-12-25 18:30:00") },
+                supportingText = {
+                    Text(
+                        if (dateText.isNotBlank() && date == null) "Write the date like 2026-12-25, 25-12-2026 or 12/25/2026"
+                        else "Your time zone, unless the text ends in Z or an offset like +08:00",
+                    )
+                },
+                isError = dateText.isNotBlank() && date == null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            )
+            dateRow?.let { (label, value) -> CopyRow(label, value) }
+        }
+        InfoRowsCard(
+            "Well-known timestamps",
+            listOf(
+                "Start of Unix time, 1 Jan 1970" to written(0),
+                "Year 2000, 1 Jan 2000" to written(946684800_000),
+                "Last 32-bit second, 19 Jan 2038" to written(2147483647_000),
+            ),
+            mono = true,
+        )
     }
 }
 
-@Composable
-private fun TimestampReference(label: String, timestamp: Long) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            timestamp.toString(),
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace
-        )
+private val utcZone: TimeZone = TimeZone.getTimeZone("UTC")
+
+private fun stampDate(millis: Long, zone: TimeZone, pattern: String, locale: Locale = Locale.getDefault()): String =
+    SimpleDateFormat(pattern, locale).apply {
+        // Today's calendar for all years, as ISO 8601 asks, instead of switching to the Julian one before 1582.
+        setCalendar(GregorianCalendar(zone, locale).apply { gregorianChange = Date(Long.MIN_VALUE) })
+    }.format(Date(millis))
+
+internal data class ReadTimestamp(val millis: Long, val unit: String)
+
+private const val FIRST_MILLI = -62_135_596_800_000L
+private const val LAST_MILLI = 253_402_300_799_999L
+
+/** Milliseconds for a typed timestamp. Numbers too long for the chosen unit are read in the smaller one they fit. */
+internal fun readTimestamp(text: String, inMillis: Boolean): ReadTimestamp? {
+    val digits = text.trim().filterNot { it == ',' || it == ' ' || it == '_' }.replace('\u2212', '-')
+    val number = digits.toLongOrNull() ?: return null
+    val (millis, unit) = when {
+        number in -99_999_999_999_999..99_999_999_999_999 && (inMillis || number !in -99_999_999_999..99_999_999_999) -> number to "milliseconds"
+        number in -99_999_999_999..99_999_999_999 -> number * 1000 to "seconds"
+        number in -99_999_999_999_999_999..99_999_999_999_999_999 -> Math.floorDiv(number, 1000L) to "microseconds"
+        else -> Math.floorDiv(number, 1_000_000L) to "nanoseconds"
     }
+    return if (millis in FIRST_MILLI..LAST_MILLI) ReadTimestamp(millis, unit) else null
+}
+
+private val dateTextPattern = Regex(
+    """(?:(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})|(\d{1,2})([-/.])(\d{1,2})\5(\d{4}))""" +
+        """(?:[T,\s]\s*(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,9}))?)?\s*([AaPp][Mm])?)?\s*(Z|z|UTC|GMT|[+-]\d{2}:?\d{2})?""",
+)
+
+/**
+ * Reads 2026-12-25, 2026/12/25, 25-12-2026 and 12/25/2026 with an optional time and zone.
+ * With slashes the month comes first, unless that number can only be a day.
+ */
+internal fun parseDateText(text: String, zone: TimeZone): Long? {
+    val plain = text.trim().map { if (it.isDigit()) '0' + Character.digit(it, 10) else it }.joinToString("")
+    val parts = dateTextPattern.matchEntire(plain)?.groupValues ?: return null
+    val year: Int
+    val month: Int
+    val day: Int
+    if (parts[1].isNotEmpty()) {
+        year = parts[1].toInt()
+        month = parts[2].toInt()
+        day = parts[3].toInt()
+    } else {
+        val first = parts[4].toInt()
+        val second = parts[6].toInt()
+        val monthFirst = parts[5] == "/" && first <= 12
+        year = parts[7].toInt()
+        month = if (monthFirst) first else second
+        day = if (monthFirst) second else first
+    }
+    if (year < 1 || month !in 1..12 || day !in 1..daysInMonth(year, month)) return null
+
+    var hour = parts[8].ifEmpty { "0" }.toInt()
+    val minute = parts[9].ifEmpty { "0" }.toInt()
+    val second = parts[10].ifEmpty { "0" }.toInt()
+    val milli = parts[11].padEnd(3, '0').take(3).toInt()
+    val half = parts[12].lowercase(Locale.ROOT)
+    if (half.isNotEmpty()) {
+        if (hour !in 1..12) return null
+        hour = hour % 12 + if (half == "pm") 12 else 0
+    }
+    if (hour > 23 || minute > 59 || second > 59) return null
+
+    val written = parts[13]
+    val used = when {
+        written.isEmpty() -> zone
+        written[0] == '+' || written[0] == '-' -> {
+            if (written.substring(1, 3).toInt() > 14) return null
+            TimeZone.getTimeZone("GMT$written")
+        }
+        else -> utcZone
+    }
+    return GregorianCalendar(used, Locale.US).apply {
+        gregorianChange = Date(Long.MIN_VALUE)
+        clear()
+        set(year, month - 1, day, hour, minute, second)
+    }.timeInMillis + milli
 }

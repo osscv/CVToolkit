@@ -1,490 +1,220 @@
 package cv.toolkit.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.google.gson.Gson
+import com.google.gson.JsonParseException
 import com.google.gson.annotations.SerializedName
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.concurrent.TimeUnit
+import cv.toolkit.R
+import cv.toolkit.data.OpenData
 import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.ErrorState
+import cv.toolkit.ui.components.LoadingState
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SelectField
+import kotlinx.coroutines.CancellationException
+import java.util.Currency
+import java.util.Locale
+import kotlin.math.abs
 
-private data class ExchangeRateResponse(
+
+private class RatesAnswer(
     @SerializedName("result") val result: String?,
-    @SerializedName("base_code") val baseCode: String?,
-    @SerializedName("time_last_update_utc") val timeLastUpdateUtc: String?,
-    @SerializedName("rates") val rates: Map<String, Double>?
+    @SerializedName("time_last_update_unix") val updated: Long?,
+    @SerializedName("rates") val rates: Map<String, Double?>?,
 )
 
-private data class CachedRates(
-    val base: String,
-    val rates: Map<String, Double>,
-    val lastUpdated: String,
-    val fetchedAt: Long
+/** How much of each currency one US dollar buys. */
+private class RateTable(val perDollar: Map<String, Double>, val updated: Long?)
+
+private data class CurrencyChoice(val code: String, val name: String)
+
+private val mainCurrencies = listOf(
+    CurrencyChoice("USD", "US Dollar"),
+    CurrencyChoice("EUR", "Euro"),
+    CurrencyChoice("GBP", "British Pound"),
+    CurrencyChoice("JPY", "Japanese Yen"),
+    CurrencyChoice("CNY", "Chinese Yuan"),
+    CurrencyChoice("KRW", "South Korean Won"),
+    CurrencyChoice("AUD", "Australian Dollar"),
+    CurrencyChoice("CAD", "Canadian Dollar"),
+    CurrencyChoice("CHF", "Swiss Franc"),
+    CurrencyChoice("HKD", "Hong Kong Dollar"),
+    CurrencyChoice("SGD", "Singapore Dollar"),
+    CurrencyChoice("MYR", "Malaysian Ringgit"),
+    CurrencyChoice("THB", "Thai Baht"),
+    CurrencyChoice("INR", "Indian Rupee"),
+    CurrencyChoice("IDR", "Indonesian Rupiah"),
+    CurrencyChoice("PHP", "Philippine Peso"),
+    CurrencyChoice("VND", "Vietnamese Dong"),
+    CurrencyChoice("TWD", "Taiwan Dollar"),
+    CurrencyChoice("BRL", "Brazilian Real"),
+    CurrencyChoice("MXN", "Mexican Peso"),
+    CurrencyChoice("RUB", "Russian Ruble"),
+    CurrencyChoice("TRY", "Turkish Lira"),
+    CurrencyChoice("ZAR", "South African Rand"),
+    CurrencyChoice("SEK", "Swedish Krona"),
+    CurrencyChoice("NOK", "Norwegian Krone"),
+    CurrencyChoice("DKK", "Danish Krone"),
+    CurrencyChoice("NZD", "New Zealand Dollar"),
+    CurrencyChoice("SAR", "Saudi Riyal"),
+    CurrencyChoice("AED", "UAE Dirham"),
+    CurrencyChoice("KWD", "Kuwaiti Dinar"),
 )
 
-private data class CurrencyInfo(val code: String, val name: String, val flag: String)
+private const val RATES_URL = "https://open.er-api.com/v6/latest/USD"
 
-private val CURRENCIES = listOf(
-    CurrencyInfo("USD", "US Dollar", "\uD83C\uDDFA\uD83C\uDDF8"),
-    CurrencyInfo("EUR", "Euro", "\uD83C\uDDEA\uD83C\uDDFA"),
-    CurrencyInfo("GBP", "British Pound", "\uD83C\uDDEC\uD83C\uDDE7"),
-    CurrencyInfo("JPY", "Japanese Yen", "\uD83C\uDDEF\uD83C\uDDF5"),
-    CurrencyInfo("CNY", "Chinese Yuan", "\uD83C\uDDE8\uD83C\uDDF3"),
-    CurrencyInfo("KRW", "South Korean Won", "\uD83C\uDDF0\uD83C\uDDF7"),
-    CurrencyInfo("AUD", "Australian Dollar", "\uD83C\uDDE6\uD83C\uDDFA"),
-    CurrencyInfo("CAD", "Canadian Dollar", "\uD83C\uDDE8\uD83C\uDDE6"),
-    CurrencyInfo("CHF", "Swiss Franc", "\uD83C\uDDE8\uD83C\uDDED"),
-    CurrencyInfo("HKD", "Hong Kong Dollar", "\uD83C\uDDED\uD83C\uDDF0"),
-    CurrencyInfo("SGD", "Singapore Dollar", "\uD83C\uDDF8\uD83C\uDDEC"),
-    CurrencyInfo("MYR", "Malaysian Ringgit", "\uD83C\uDDF2\uD83C\uDDFE"),
-    CurrencyInfo("THB", "Thai Baht", "\uD83C\uDDF9\uD83C\uDDED"),
-    CurrencyInfo("INR", "Indian Rupee", "\uD83C\uDDEE\uD83C\uDDF3"),
-    CurrencyInfo("IDR", "Indonesian Rupiah", "\uD83C\uDDEE\uD83C\uDDE9"),
-    CurrencyInfo("PHP", "Philippine Peso", "\uD83C\uDDF5\uD83C\uDDED"),
-    CurrencyInfo("VND", "Vietnamese Dong", "\uD83C\uDDFB\uD83C\uDDF3"),
-    CurrencyInfo("TWD", "Taiwan Dollar", "\uD83C\uDDF9\uD83C\uDDFC"),
-    CurrencyInfo("BRL", "Brazilian Real", "\uD83C\uDDE7\uD83C\uDDF7"),
-    CurrencyInfo("MXN", "Mexican Peso", "\uD83C\uDDF2\uD83C\uDDFD"),
-    CurrencyInfo("RUB", "Russian Ruble", "\uD83C\uDDF7\uD83C\uDDFA"),
-    CurrencyInfo("TRY", "Turkish Lira", "\uD83C\uDDF9\uD83C\uDDF7"),
-    CurrencyInfo("ZAR", "South African Rand", "\uD83C\uDDFF\uD83C\uDDE6"),
-    CurrencyInfo("SEK", "Swedish Krona", "\uD83C\uDDF8\uD83C\uDDEA"),
-    CurrencyInfo("NOK", "Norwegian Krone", "\uD83C\uDDF3\uD83C\uDDF4"),
-    CurrencyInfo("DKK", "Danish Krone", "\uD83C\uDDE9\uD83C\uDDF0"),
-    CurrencyInfo("NZD", "New Zealand Dollar", "\uD83C\uDDF3\uD83C\uDDFF"),
-    CurrencyInfo("SAR", "Saudi Riyal", "\uD83C\uDDF8\uD83C\uDDE6"),
-    CurrencyInfo("AED", "UAE Dirham", "\uD83C\uDDE6\uD83C\uDDEA"),
-    CurrencyInfo("KWD", "Kuwaiti Dinar", "\uD83C\uDDF0\uD83C\uDDFC")
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CurrencyConverterScreen(navController: NavController) {
-    var amount by remember { mutableStateOf("1") }
-    var fromCurrency by remember { mutableStateOf(CURRENCIES[0]) }
-    var toCurrency by remember { mutableStateOf(CURRENCIES[1]) }
-    var convertedResult by remember { mutableStateOf<String?>(null) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var lastUpdated by remember { mutableStateOf<String?>(null) }
+    var input by rememberSaveable { mutableStateOf("1") }
+    var from by rememberSaveable { mutableStateOf("USD") }
+    var to by rememberSaveable { mutableStateOf("EUR") }
+    var table by remember { mutableStateOf<RateTable?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loads by remember { mutableIntStateOf(0) }
 
-    val ratesCache = remember { mutableMapOf<String, CachedRates>() }
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
-    val gson = remember { Gson() }
-    val scope = rememberCoroutineScope()
-
-    fun convert() {
-        val inputAmount = amount.toDoubleOrNull()
-        if (inputAmount == null || inputAmount < 0) {
-            convertedResult = null
-            errorMessage = if (amount.isNotEmpty()) "Invalid amount" else null
-            return
-        }
-
-        val base = fromCurrency.code
-        val target = toCurrency.code
-
-        // Check if same currency
-        if (base == target) {
-            convertedResult = formatCurrencyResult(inputAmount)
-            errorMessage = null
-            return
-        }
-
-        // Check cache (valid for 30 minutes)
-        val cached = ratesCache[base]
-        if (cached != null && (System.currentTimeMillis() - cached.fetchedAt) < 30 * 60 * 1000) {
-            val rate = cached.rates[target]
-            if (rate != null) {
-                convertedResult = formatCurrencyResult(inputAmount * rate)
-                lastUpdated = cached.lastUpdated
-                errorMessage = null
-                return
-            }
-        }
-
-        // Fetch from API
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            try {
-                val response = withContext(Dispatchers.IO) {
-                    val request = Request.Builder()
-                        .url("https://open.er-api.com/v6/latest/$base")
-                        .build()
-                    client.newCall(request).execute()
-                }
-
-                val body = response.body.string()
-                if (!response.isSuccessful) {
-                    errorMessage = "Failed to fetch rates (HTTP ${response.code})"
-                    isLoading = false
-                    return@launch
-                }
-
-                val parsed = gson.fromJson(body, ExchangeRateResponse::class.java)
-                if (parsed.result != "success" || parsed.rates == null) {
-                    errorMessage = "API returned an error"
-                    isLoading = false
-                    return@launch
-                }
-
-                // Cache the rates
-                val updatedTime = parsed.timeLastUpdateUtc ?: "Unknown"
-                ratesCache[base] = CachedRates(
-                    base = base,
-                    rates = parsed.rates,
-                    lastUpdated = updatedTime,
-                    fetchedAt = System.currentTimeMillis()
-                )
-
-                val rate = parsed.rates[target]
-                if (rate != null) {
-                    convertedResult = formatCurrencyResult(inputAmount * rate)
-                    lastUpdated = updatedTime
-                } else {
-                    errorMessage = "Rate for $target not found"
-                }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Network error"
-            }
-            isLoading = false
+    LaunchedEffect(loads) {
+        error = null
+        try {
+            table = loadRates(refresh = loads > 0)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = OpenData.describe(e)
         }
     }
 
-    // Auto-convert when inputs change
-    LaunchedEffect(amount, fromCurrency, toCurrency) {
-        convert()
-    }
+    val rates = table
+    val currencies = remember(rates) { currenciesIn(rates) }
+    val amount = parseDecimal(input)?.takeIf { it >= 0 }
+    val invalid = input.isNotBlank() && amount == null
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("Currency Converter") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
+    val rate = rates?.let { crossRate(it.perDollar, from, to) }
+    val updated = rates?.updated?.let { it * 1000 }
+    val asked = amount?.let { "${formatDecimal(it)} $from" }.orEmpty()
+    val answer = if (amount == null || rate == null) null else "${moneyText(amount * rate)} $to"
+    val pair = if (rate == null) emptyList() else listOf("1 $from" to "${rateFigure(rate)} $to", "1 $to" to "${rateFigure(1 / rate)} $from")
+
+    ToolPage(
+        stringResource(R.string.currency_converter_title),
+        { navController.popBackStack() },
+        actions = {
+            ShareResultAction(rate != null) { resultReport("Currency conversion", listOf(asked to answer) + pair + ("Rates from" to updated?.let(::dayTimeText))) }
+            IconButton(onClick = { loads++ }) { Icon(Icons.Filled.Refresh, "Refresh rates") }
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Amount input
-                AppCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Amount", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(8.dp))
-                        AppTextField(
-                            value = amount,
-                            onValueChange = { newValue ->
-                                amount = newValue.filter { c -> c.isDigit() || c == '.' }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            textStyle = LocalTextStyle.current.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            placeholder = { Text("Enter amount") },
-                            trailingIcon = {
-                                if (amount.isNotEmpty()) {
-                                    IconButton(onClick = { amount = "" }) {
-                                        Icon(Icons.Filled.Clear, "Clear")
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-
-                // From currency
-                AppCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("From", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(8.dp))
-                        CurrencyDropdown(
-                            selected = fromCurrency,
-                            onSelect = { fromCurrency = it }
-                        )
-                    }
-                }
-
-                // Swap button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    FilledIconButton(
-                        onClick = {
-                            val temp = fromCurrency
-                            fromCurrency = toCurrency
-                            toCurrency = temp
-                        }
-                    ) {
-                        Icon(Icons.Filled.SwapVert, "Swap currencies")
-                    }
-                }
-
-                // To currency
-                AppCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("To", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(8.dp))
-                        CurrencyDropdown(
-                            selected = toCurrency,
-                            onSelect = { toCurrency = it }
-                        )
-                    }
-                }
-
-                // Loading indicator
-                AnimatedVisibility(visible = isLoading) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                    }
-                }
-
-                // Error message
-                errorMessage?.let { error ->
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Filled.Warning,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                error,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                }
-
-                // Result card
-                if (convertedResult != null && errorMessage == null) {
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                "Result",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Spacer(Modifier.height(8.dp))
-
-                            val displayAmount = amount.toDoubleOrNull()?.let { formatCurrencyResult(it) } ?: amount
-                            Text(
-                                "$displayAmount ${fromCurrency.code}",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                "=",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f)
-                            )
-                            Text(
-                                "$convertedResult ${toCurrency.code}",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "${toCurrency.flag} ${toCurrency.name}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
-                }
-
-                // Last updated
-                lastUpdated?.let { timestamp ->
-                    Text(
-                        "Rates last updated: $timestamp",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
+    ) {
+        SectionCard {
+            AppTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Amount") },
+                placeholder = { Text("100") },
+                suffix = { Text(from) },
+                trailingIcon = if (input.isEmpty()) null else {
+                    { ClearButton { input = "" } }
+                },
+                supportingText = if (invalid) {
+                    { Text("Enter an amount, like 12.50") }
+                } else null,
+                isError = invalid,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            )
+            SwapFields(
+                onSwap = { from = to.also { to = from } },
+                from = { CurrencyField("From", currencies, from) { from = it } },
+                to = { CurrencyField("To", currencies, to) { to = it } },
+            )
+        }
+        when {
+            rates == null && error != null -> ErrorState(error.orEmpty(), { loads++ })
+            rates == null -> LoadingState(message = "Loading today's rates")
+            rate == null -> ErrorState("There is no rate for this pair today.", { loads++ })
+            else -> {
+                if (amount != null && answer != null) {
+                    ResultFigure(
+                        "$asked is",
+                        answer,
+                        note = updated?.let { "Rates from ${dayTimeText(it)}" },
+                        copy = moneyText(amount * rate).replace(",", ""),
                     )
                 }
+                InfoRowsCard("Rate", pair)
+                InfoRowsCard(
+                    "Common amounts",
+                    listOf(5, 10, 50, 100, 500, 1000).map {
+                        String.format(Locale.US, "%,d %s", it, from) to "${moneyText(it * rate)} $to"
+                    },
+                )
+                HintText("Mid-market rates from ExchangeRate-API, updated once a day. Banks and cards add their own fee.")
             }
-
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CurrencyDropdown(
-    selected: CurrencyInfo,
-    onSelect: (CurrencyInfo) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-
-    val filteredCurrencies = remember(searchQuery) {
-        if (searchQuery.isBlank()) {
-            CURRENCIES
-        } else {
-            val query = searchQuery.lowercase()
-            CURRENCIES.filter {
-                it.code.lowercase().contains(query) || it.name.lowercase().contains(query)
-            }
-        }
-    }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it }
-    ) {
-        AppTextField(
-            value = "${selected.flag} ${selected.code} - ${selected.name}",
-            onValueChange = {},
-            readOnly = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) }
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = {
-                expanded = false
-                searchQuery = ""
-            }
-        ) {
-            // Search field inside dropdown
-            AppTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                placeholder = { Text("Search currency...") },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Filled.Clear, "Clear", modifier = Modifier.size(18.dp))
-                        }
-                    }
-                },
-                textStyle = MaterialTheme.typography.bodySmall
-            )
-
-            filteredCurrencies.forEach { currency ->
-                DropdownMenuItem(
-                    text = {
-                        Text("${currency.flag} ${currency.code} - ${currency.name}")
-                    },
-                    onClick = {
-                        onSelect(currency)
-                        expanded = false
-                        searchQuery = ""
-                    },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
-
-            if (filteredCurrencies.isEmpty()) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            "No currencies found",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    },
-                    onClick = {},
-                    enabled = false
-                )
-            }
-        }
-    }
+private fun CurrencyField(label: String, currencies: List<CurrencyChoice>, code: String, onSelect: (String) -> Unit) {
+    SelectField(
+        label = label,
+        options = currencies,
+        selected = currencies.firstOrNull { it.code == code },
+        onSelect = { onSelect(it.code) },
+        modifier = Modifier.fillMaxWidth(),
+        optionSupporting = { it.code },
+        optionLabel = { it.name },
+    )
 }
 
-private fun formatCurrencyResult(value: Double): String {
-    return when {
-        value == 0.0 -> "0"
-        kotlin.math.abs(value) >= 1e12 -> String.format("%.2e", value)
-        value == value.toLong().toDouble() && kotlin.math.abs(value) < 1e15 -> {
-            String.format("%,.0f", value)
-        }
-        kotlin.math.abs(value) >= 1.0 -> String.format("%,.2f", value)
-        kotlin.math.abs(value) >= 0.01 -> String.format("%.4f", value)
-        else -> String.format("%.6f", value)
-    }
+private suspend fun loadRates(refresh: Boolean): RateTable {
+    val answer = OpenData.json<RatesAnswer>(RATES_URL, RatesAnswer::class.java, refresh = refresh, maxAgeMinutes = 60)
+    val rates = answer.rates.orEmpty().mapNotNull { (code, rate) -> if (rate != null && rate > 0) code to rate else null }.toMap()
+    if (answer.result != "success" || rates.isEmpty()) throw JsonParseException("No rates")
+    return RateTable(rates, answer.updated)
 }
+
+/** The usual currencies first, then everything else there is a rate for. */
+private fun currenciesIn(table: RateTable?): List<CurrencyChoice> {
+    if (table == null) return mainCurrencies
+    val known = mainCurrencies.map { it.code }.toSet()
+    val others = table.perDollar.keys.filter { it !in known }.mapNotNull { code ->
+        val name = try {
+            Currency.getInstance(code).getDisplayName(Locale.ENGLISH)
+        } catch (_: IllegalArgumentException) {
+            return@mapNotNull null
+        }
+        CurrencyChoice(code, name)
+    }
+    return mainCurrencies + others.sortedBy { it.name }
+}
+
+/** One table is enough for every pair: from → dollar → to. */
+internal fun crossRate(perDollar: Map<String, Double>, from: String, to: String): Double? {
+    if (from == to) return 1.0
+    val source = perDollar[from] ?: return null
+    val target = perDollar[to] ?: return null
+    return target / source
+}
+
+/** Two decimals, or four digits when the amount is below one. */
+internal fun moneyText(value: Double): String =
+    if (abs(value) >= 1 || value == 0.0) String.format(Locale.US, "%,.2f", value) else formatDecimal(value, 4)
+
+private fun rateFigure(rate: Double): String = formatDecimal(rate, 6)

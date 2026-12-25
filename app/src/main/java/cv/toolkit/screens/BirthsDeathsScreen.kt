@@ -1,532 +1,173 @@
 package cv.toolkit.screens
 
-import cv.toolkit.ui.components.ChartPoint
-import cv.toolkit.ui.components.ChartLine
-import cv.toolkit.ui.components.SimpleLineChart
-import cv.toolkit.ui.components.SimpleBarChart
-import cv.toolkit.ui.components.StatCard
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import com.google.gson.Gson
-import com.google.gson.annotations.SerializedName
-import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
+import cv.toolkit.R
+import cv.toolkit.data.Dated
+import cv.toolkit.data.MALAYSIA
+import cv.toolkit.data.fixedNumber
+import cv.toolkit.data.loadCsv
+import cv.toolkit.data.placeName
+import cv.toolkit.data.placesInOrder
+import cv.toolkit.data.signedCount
+import cv.toolkit.data.statisticsFile
+import cv.toolkit.data.wholeNumber
+import cv.toolkit.data.yearDate
+import cv.toolkit.data.yearLabel
+import cv.toolkit.data.yearOf
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.percentChange
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.theme.extendedColors
 import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.text.NumberFormat
-import java.util.Locale
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
+import kotlinx.coroutines.coroutineScope
 
-// --- Data models ---
+/** Births or deaths of one place in one year; [rate] is per 1,000 people. */
+internal data class VitalRow(val place: String, val year: Int, val count: Double, val rate: Double?)
 
-private data class AnnualBirthRecord(
-    @SerializedName("date") val date: String?,
-    @SerializedName("abs") val abs: Long?,
-    @SerializedName("rate") val rate: Double?
-)
+internal data class VitalYear(val place: String, val year: Int, val births: VitalRow?, val deaths: VitalRow?) {
+    val increase: Double? get() = if (births == null || deaths == null) null else births.count - deaths.count
+}
 
-private data class DeathRecord(
-    @SerializedName("date") val date: String?,
-    @SerializedName("abs") val abs: Long?,
-    @SerializedName("rate") val rate: Double?
-)
+/** Births and deaths joined by place and year, oldest first. A year known to only one of them is kept. */
+internal fun vitalYears(births: List<VitalRow>, deaths: List<VitalRow>): List<VitalYear> {
+    val born = births.associateBy { it.place to it.year }
+    val died = deaths.associateBy { it.place to it.year }
+    return (born.keys + died.keys)
+        .map { key -> VitalYear(key.first, key.second, born[key], died[key]) }
+        .sortedBy { it.year }
+}
 
-private data class YearlyData(
-    val year: String,
-    val births: Long?,
-    val birthRate: Double?,
-    val deaths: Long?,
-    val deathRate: Double?
-)
+private suspend fun loadVitals(refresh: Boolean): List<VitalYear> = coroutineScope {
+    fun read(file: String, byState: Boolean) = async {
+        val columns = listOfNotNull("date", "abs", "rate", if (byState) "state" else null)
+        loadCsv(statisticsFile("demography/$file"), columns, refresh) { cells ->
+            val year = yearOf(cells[0])
+            val count = cells[1].toDoubleOrNull()
+            if (year == null || count == null) null
+            else VitalRow(if (byState) cells[3] else MALAYSIA, year, count, cells[2].toDoubleOrNull())
+        }
+    }
+    val births = listOf(read("birth", byState = false), read("birth_state", byState = true))
+    val deaths = listOf(read("death", byState = false), read("death_state", byState = true))
+    vitalYears(births.flatMap { it.await() }, deaths.flatMap { it.await() })
+}
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun vitalRate(row: VitalRow?): String = row?.rate?.let { fixedNumber(it, 1) } ?: "–"
+
 @Composable
 fun BirthsDeathsScreen(navController: NavController) {
-    val scope = rememberCoroutineScope()
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+    val loader = rememberLoader { refresh -> loadVitals(refresh) }
+    var place by rememberSaveable { mutableStateOf(MALAYSIA) }
+    var chosenYear by rememberSaveable { mutableStateOf<Int?>(null) }
 
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var yearlyData by remember { mutableStateOf<List<YearlyData>>(emptyList()) }
-    var sortAscending by remember { mutableStateOf(false) }
+    val all = loader.data
+    val places = remember(all) { placesInOrder(listOf(MALAYSIA) + all.orEmpty().map { it.place }) }
+    val mine = remember(all, place) { all.orEmpty().filter { it.place == place } }
+    val years = remember(mine) { mine.map { it.year }.sortedDescending() }
+    val year = chosenYear?.takeIf { it in years } ?: years.firstOrNull()
 
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
-    val gson = remember { Gson() }
+    DataPage(
+        title = stringResource(R.string.births_deaths_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "National Registration Department and Department of Statistics Malaysia. States are where the mother or the deceased lived.",
+        filters = { PlaceYearFilters(places, place, { place = it }, years, year, { chosenYear = it }) },
+    ) { rows ->
+        val current = mine.find { it.year == year } ?: return@DataPage
+        val before = mine.find { it.year == current.year - 1 }
+        val increase = current.increase
+        val change = before?.increase?.let { old -> increase?.minus(old) }
 
-    fun fetchData() {
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            try {
-                val (births, deaths) = withContext(Dispatchers.IO) {
-                    val birthsDeferred = async {
-                        val request = Request.Builder()
-                            .url("https://api.data.gov.my/data-catalogue?id=births_annual&limit=100")
-                            .build()
-                        val response = client.newCall(request).execute()
-                        val body = response.body.string()
-                        val type = object : TypeToken<List<AnnualBirthRecord>>() {}.type
-                        gson.fromJson<List<AnnualBirthRecord>>(body, type)
-                    }
-                    val deathsDeferred = async {
-                        val request = Request.Builder()
-                            .url("https://api.data.gov.my/data-catalogue?id=deaths&limit=100")
-                            .build()
-                        val response = client.newCall(request).execute()
-                        val body = response.body.string()
-                        val type = object : TypeToken<List<DeathRecord>>() {}.type
-                        gson.fromJson<List<DeathRecord>>(body, type)
-                    }
-                    Pair(birthsDeferred.await(), deathsDeferred.await())
-                }
-
-                val deathsByYear = deaths.associateBy { it.date }
-                yearlyData = births.mapNotNull { b ->
-                    b.date?.let { date ->
-                        val year = date.take(4)
-                        val d = deathsByYear[date]
-                        YearlyData(
-                            year = year,
-                            births = b.abs,
-                            birthRate = b.rate,
-                            deaths = d?.abs,
-                            deathRate = d?.rate
-                        )
-                    }
-                }.sortedByDescending { it.year }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to fetch data"
-            } finally {
-                isLoading = false
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) { fetchData() }
-
-    val displayData = remember(yearlyData, sortAscending) {
-        if (sortAscending) yearlyData.sortedBy { it.year }
-        else yearlyData.sortedByDescending { it.year }
-    }
-
-    val birthsColor = Color(0xFF4CAF50)
-    val deathsColor = Color(0xFFF44336)
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("MY Births & Deaths") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
+        item(key = "hero") {
+            HeroStat(
+                label = "Births minus deaths",
+                value = wholeNumber(increase),
+                period = "${current.year}",
+                change = change,
+                changeText = change?.let(::signedCount),
+                changeNote = "since ${current.year - 1}",
+                history = mine.filter { it.year <= current.year }.mapNotNull { it.increase?.toFloat() },
             )
-        },
-        bottomBar = {
         }
-    ) { padding ->
-        when {
-            isLoading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-
-            errorMessage != null -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            errorMessage ?: "Unknown error",
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        AppButton(onClick = { fetchData() }) {
-                            Text("Retry")
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                val latest = yearlyData.firstOrNull()
-                val chronological = yearlyData.sortedBy { it.year }
-
-                // Chart lines
-                val chartLines = listOf(
-                    ChartLine(
-                        label = "Births",
-                        points = chronological.mapNotNull { d ->
-                            d.births?.let { ChartPoint(label = d.year, value = it.toFloat()) }
-                        },
-                        color = birthsColor
+        item(key = "tiles") {
+            val colors = extendedColors.chart
+            val since = before?.let { "since ${it.year}" }
+            StatGrid(
+                listOf(
+                    Stat(
+                        "Births", wholeNumber(current.births?.count), note = since, color = colors[0],
+                        change = percentChange(before?.births?.count, current.births?.count),
                     ),
-                    ChartLine(
-                        label = "Deaths",
-                        points = chronological.mapNotNull { d ->
-                            d.deaths?.let { ChartPoint(label = d.year, value = it.toFloat()) }
-                        },
-                        color = deathsColor
-                    )
-                )
-
-                // Bar chart data
-                val barData = chronological.mapNotNull { d ->
-                    d.births?.let { ChartPoint(label = d.year, value = it.toFloat()) }
-                }
-
-                // Summary stats
-                val totalBirths = yearlyData.sumOf { it.births ?: 0L }
-                val totalDeaths = yearlyData.sumOf { it.deaths ?: 0L }
-                val naturalGrowth = totalBirths - totalDeaths
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Summary card — latest year
-                    item {
-                        if (latest != null) {
-                            LatestYearCard(
-                                data = latest,
-                                numberFormat = numberFormat,
-                                birthsColor = birthsColor,
-                                deathsColor = deathsColor
-                            )
-                        }
-                    }
-
-                    // Stat cards row
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(8.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                StatCard(
-                                    label = "Total Births",
-                                    value = numberFormat.format(totalBirths),
-                                    modifier = Modifier.weight(1f),
-                                    valueColor = birthsColor
-                                )
-                                StatCard(
-                                    label = "Total Deaths",
-                                    value = numberFormat.format(totalDeaths),
-                                    modifier = Modifier.weight(1f),
-                                    valueColor = deathsColor
-                                )
-                                StatCard(
-                                    label = "Natural Growth",
-                                    value = numberFormat.format(naturalGrowth),
-                                    modifier = Modifier.weight(1f),
-                                    valueColor = if (naturalGrowth >= 0) birthsColor else deathsColor
-                                )
-                            }
-                        }
-                    }
-
-                    // Line chart
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Births vs Deaths Over Time",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                SimpleLineChart(
-                                    lines = chartLines,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    yAxisLabel = "People"
-                                )
-                            }
-                        }
-                    }
-
-                    // Bar chart
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Annual Births",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                SimpleBarChart(
-                                    data = barData,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    barColor = birthsColor,
-                                    maxBars = 20,
-                                    yAxisLabel = "Births"
-                                )
-                            }
-                        }
-                    }
-
-                    // History header with sort toggle
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Yearly Records",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            TextButton(onClick = { sortAscending = !sortAscending }) {
-                                Text(
-                                    if (sortAscending) "Year \u2191" else "Year \u2193",
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-                    }
-
-                    // History list
-                    items(displayData) { data ->
-                        BirthsDeathsHistoryCard(
-                            data = data,
-                            numberFormat = numberFormat,
-                            birthsColor = birthsColor,
-                            deathsColor = deathsColor
-                        )
-                    }
-                }
+                    Stat(
+                        "Deaths", wholeNumber(current.deaths?.count), note = since, color = colors[1],
+                        change = percentChange(before?.deaths?.count, current.deaths?.count),
+                    ),
+                    Stat("Birth rate", vitalRate(current.births), note = "per 1,000 people"),
+                    Stat("Death rate", vitalRate(current.deaths), note = "per 1,000 people"),
+                ),
+            )
+        }
+        item(key = "counts") {
+            RangeChartCard(
+                title = "Births and deaths by year",
+                series = vitalSeries(mine, extendedColors.chart) { it?.count },
+                ranges = listOf(HistoryRange.TEN_YEARS, HistoryRange.ALL),
+                unit = "People",
+                initial = HistoryRange.ALL,
+                dateLabel = ::yearLabel,
+                valueFormat = { wholeNumber(it) },
+            )
+        }
+        item(key = "rates") {
+            RangeChartCard(
+                title = "Birth and death rates",
+                series = vitalSeries(mine, extendedColors.chart) { it?.rate },
+                ranges = listOf(HistoryRange.TEN_YEARS, HistoryRange.ALL),
+                unit = "Per 1,000 people",
+                initial = HistoryRange.ALL,
+                dateLabel = ::yearLabel,
+                valueFormat = { fixedNumber(it, 1) },
+            )
+        }
+        if (place == MALAYSIA) {
+            val rates = rows
+                .filter { it.year == current.year && it.place != MALAYSIA }
+                .mapNotNull { row -> row.births?.rate?.let { row.place to it } }
+            item(key = "ranking") {
+                StateRankingCard("Birth rate by state, ${current.year}", rates.toMap(), "Per 1,000 people") { fixedNumber(it, 1) }
             }
+        }
+        item(key = "table") {
+            DataTable(
+                title = "By year, ${placeName(place)}",
+                columns = listOf("Year", "Births", "Deaths"),
+                rows = mine.asReversed().map { row ->
+                    DataRow(
+                        "${row.year}",
+                        listOf(wholeNumber(row.births?.count), wholeNumber(row.deaths?.count)),
+                        note = row.increase?.let { "${signedCount(it)} people" },
+                    )
+                },
+            )
         }
     }
 }
 
-@Composable
-private fun LatestYearCard(
-    data: YearlyData,
-    numberFormat: NumberFormat,
-    birthsColor: Color,
-    deathsColor: Color
-) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                "Latest Data \u2014 ${data.year}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "Births",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        data.births?.let { numberFormat.format(it) } ?: "\u2014",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = birthsColor
-                    )
-                    data.birthRate?.let { rate ->
-                        Text(
-                            "Rate: $rate/1k",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f)
-                        )
-                    }
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "Deaths",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        data.deaths?.let { numberFormat.format(it) } ?: "\u2014",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = deathsColor
-                    )
-                    data.deathRate?.let { rate ->
-                        Text(
-                            "Rate: $rate/1k",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f)
-                        )
-                    }
-                }
-            }
-            if (data.births != null && data.deaths != null) {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f)
-                )
-                Spacer(Modifier.height(12.dp))
-                val growth = data.births - data.deaths
-                Text(
-                    "Natural Growth: ${numberFormat.format(growth)}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (growth >= 0) birthsColor else deathsColor
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BirthsDeathsHistoryCard(
-    data: YearlyData,
-    numberFormat: NumberFormat,
-    birthsColor: Color,
-    deathsColor: Color
-) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                data.year,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        "Births",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        data.births?.let { numberFormat.format(it) } ?: "\u2014",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = birthsColor
-                    )
-                    data.birthRate?.let { rate ->
-                        Text(
-                            "$rate/1k",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        "Deaths",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        data.deaths?.let { numberFormat.format(it) } ?: "\u2014",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = deathsColor
-                    )
-                    data.deathRate?.let { rate ->
-                        Text(
-                            "$rate/1k",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        "Growth",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val growth = if (data.births != null && data.deaths != null)
-                        data.births - data.deaths else null
-                    Text(
-                        growth?.let { numberFormat.format(it) } ?: "\u2014",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = when {
-                            growth == null -> MaterialTheme.colorScheme.onSurface
-                            growth >= 0 -> birthsColor
-                            else -> deathsColor
-                        }
-                    )
-                }
-            }
-        }
-    }
+private fun vitalSeries(rows: List<VitalYear>, colors: List<Color>, value: (VitalRow?) -> Double?): List<RangeSeries> {
+    fun line(label: String, i: Int, pick: (VitalYear) -> VitalRow?) =
+        RangeSeries(label, colors[i], rows.mapNotNull { row -> value(pick(row))?.let { Dated(yearDate(row.year), it) } })
+    return listOf(line("Births", 0) { it.births }, line("Deaths", 1) { it.deaths })
 }

@@ -40,7 +40,8 @@ enum class LegalDocument(
                 listOf(
                     "IP Lookup sends the address you look up, or your own public address, to ipinfo.dkly.net, a service run by the developer of this app. Cloudflare is used to detect your IPv4 and IPv6 addresses.",
                     "Ping, traceroute, port scan, DNS, WHOIS, SSL, HTTP and API tools contact the host or address you enter, and public DNS and WHOIS servers.",
-                    "Speed and latency tests exchange test data with the servers listed in the tool.",
+                    "DNS Lookup and Traceroute send the names and addresses they look up to Google Public DNS (dns.google).",
+                    "Speed and latency tests exchange test data with the servers listed in the tool. The upload test sends random data, never your files, to Cloudflare.",
                     "Open Data asks the public data portals of Malaysia, Sarawak, Singapore and Ireland for the data you open.",
                     "Maps load tiles from OpenStreetMap, which reveals the area you are viewing.",
                     "Currency Converter gets rates from open.er-api.com.",

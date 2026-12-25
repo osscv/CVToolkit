@@ -1,321 +1,171 @@
 package cv.toolkit.screens
 
-import cv.toolkit.ui.components.ChartPoint
-import cv.toolkit.ui.components.SimpleBarChart
-import cv.toolkit.ui.components.StatCard
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
-import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.text.NumberFormat
-import java.util.Locale
-import java.util.concurrent.TimeUnit
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
-import cv.toolkit.ui.components.AppCard
+import cv.toolkit.R
+import cv.toolkit.data.MALAYSIA
+import cv.toolkit.data.OpenData
+import cv.toolkit.data.malaysiaDataset
+import cv.toolkit.data.placeName
+import cv.toolkit.data.placesInOrder
+import cv.toolkit.data.rankText
+import cv.toolkit.data.shareText
+import cv.toolkit.data.wholeNumber
+import cv.toolkit.data.yearOf
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.DataPage
+import cv.toolkit.ui.components.DataRow
+import cv.toolkit.ui.components.DataTable
+import cv.toolkit.ui.components.HeroStat
+import cv.toolkit.ui.components.RiseIs
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.SimpleBarChart
+import cv.toolkit.ui.components.Stat
+import cv.toolkit.ui.components.StatGrid
+import cv.toolkit.ui.components.percentChange
+import cv.toolkit.ui.components.rememberLoader
+import cv.toolkit.ui.components.signedPercent
 
-private data class CrimeRecord(
-    val date: String?,
-    val type: String?,
-    val state: String?,
-    val crimes: Int?,
-    val category: String?,
-    val district: String?
-)
+/** A yearly count. "all" rows hold the total of their category, and Malaysia rows the total of the states. */
+internal data class CrimeRow(val date: String?, val state: String?, val category: String?, val type: String?, val crimes: Double?)
 
-private data class CategoryOption(val key: String, val label: String)
+/** What can be picked, and which rows to add up for it. A null [category] takes both. */
+internal enum class CrimeType(val label: String, private val category: String?, private val types: Set<String>) {
+    ALL("All crimes", null, setOf("all")),
+    VIOLENT("Violent crimes", "assault", setOf("all")),
+    MURDER("Murder", "assault", setOf("murder")),
+    RAPE("Rape", "assault", setOf("rape")),
+    ROBBERY(
+        "Robbery", "assault",
+        setOf("robbery_solo_armed", "robbery_solo_unarmed", "robbery_gang_armed", "robbery_gang_unarmed"),
+    ),
+    INJURY("Causing injury", "assault", setOf("causing_injury")),
+    PROPERTY("Property crimes", "property", setOf("all")),
+    BREAK_IN("Burglary", "property", setOf("break_in")),
+    VEHICLE("Vehicle theft", "property", setOf("theft_vehicle_motorcar", "theft_vehicle_motorcycle", "theft_vehicle_lorry")),
+    THEFT("Other theft", "property", setOf("theft_other"));
 
-private val CATEGORIES = listOf(
-    CategoryOption("all", "All Categories"),
-    CategoryOption("assault", "Assault"),
-    CategoryOption("robbery", "Robbery"),
-    CategoryOption("theft", "Theft"),
-    CategoryOption("vehicle_theft", "Vehicle Theft"),
-    CategoryOption("burglary", "Burglary"),
-    CategoryOption("rape", "Rape"),
-    CategoryOption("murder", "Murder")
-)
+    fun matches(row: CrimeRow): Boolean = row.type in types && (category == null || row.category == category)
 
-@OptIn(ExperimentalMaterial3Api::class)
+    /** The single types this one is made of, or none if it is a single type itself. */
+    val parts: List<CrimeType>
+        get() = if ("all" !in types) emptyList()
+        else entries.filter { "all" !in it.types && (category == null || it.category == category) }
+}
+
+/** Crimes of one [type] by place and year. */
+internal fun crimesByPlace(rows: List<CrimeRow>, type: CrimeType): Map<String, Map<Int, Double>> = rows
+    .filter { type.matches(it) && it.state != null && it.crimes != null }
+    .groupBy { it.state.orEmpty() }
+    .mapValues { (_, mine) ->
+        mine.filter { it.date != null }
+            .groupBy { yearOf(it.date.orEmpty()) ?: 0 }
+            .mapValues { (_, same) -> same.sumOf { it.crimes ?: 0.0 } }
+            .toSortedMap()
+    }
+
 @Composable
 fun CrimeScreen(navController: NavController) {
-    var records by remember { mutableStateOf<List<CrimeRecord>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var selectedCategory by remember { mutableStateOf(CATEGORIES[0]) }
-    var categoryExpanded by remember { mutableStateOf(false) }
-
-    val client = remember {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
+    val loader = rememberLoader { refresh ->
+        val rows: List<CrimeRow> = OpenData.json(
+            malaysiaDataset("crime_district", limit = 5000, filter = "All@district"),
+            object : TypeToken<List<CrimeRow>>() {}.type,
+            refresh,
+            maxAgeMinutes = 360,
+        )
+        rows.ifEmpty { throw IllegalStateException("No crime figures were published. Try again later.") }
     }
-    val gson = remember { Gson() }
-    val scope = rememberCoroutineScope()
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+    var type by rememberSaveable { mutableStateOf(CrimeType.ALL) }
+    var place by rememberSaveable { mutableStateOf(MALAYSIA) }
+    var chosenYear by rememberSaveable { mutableStateOf<Int?>(null) }
 
-    fun loadData() {
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            try {
-                val url = "https://api.data.gov.my/data-catalogue?id=crime_district&limit=200&filter=All@district,all@type"
-                val body = withContext(Dispatchers.IO) {
-                    val request = Request.Builder().url(url).build()
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                        response.body.string()
-                    }
-                }
-                val type = object : TypeToken<List<CrimeRecord>>() {}.type
-                records = gson.fromJson(body, type)
-                if (records.isEmpty()) {
-                    errorMessage = "No crime data available"
-                }
-            } catch (e: Exception) {
-                errorMessage = e.message ?: "Failed to fetch data"
-            }
-            isLoading = false
-        }
-    }
+    val all = loader.data
+    val counts = remember(all, type) { crimesByPlace(all.orEmpty(), type) }
+    val places = remember(all) { placesInOrder(listOf(MALAYSIA) + all.orEmpty().mapNotNull { it.state }) }
+    val mine = counts[place].orEmpty()
+    val years = mine.keys.sortedDescending()
+    val year = chosenYear?.takeIf { it in years } ?: years.firstOrNull()
 
-    LaunchedEffect(Unit) {
-        loadData()
-    }
-
-    // Filter records by selected category
-    val filteredRecords = remember(records, selectedCategory) {
-        if (selectedCategory.key == "all") {
-            records
-        } else {
-            records.filter { it.category.equals(selectedCategory.key, ignoreCase = true) }
-        }
-    }
-
-    // Group by year and sum crimes
-    val yearlyData = remember(filteredRecords) {
-        filteredRecords
-            .filter { it.date != null && it.crimes != null }
-            .groupBy { it.date!!.substring(0, 4) }
-            .map { (year, recs) -> year to recs.sumOf { it.crimes ?: 0 } }
-            .sortedBy { it.first }
-    }
-
-    // Chart points (oldest first)
-    val chartPoints = remember(yearlyData) {
-        yearlyData.map { (year, total) -> ChartPoint(year, total.toFloat()) }
-    }
-
-    // Summary stats
-    val totalCrimes = remember(yearlyData) { yearlyData.sumOf { it.second } }
-    val avgPerYear = remember(yearlyData) {
-        if (yearlyData.isNotEmpty()) totalCrimes / yearlyData.size else 0
-    }
-    val trend = remember(yearlyData) {
-        if (yearlyData.size >= 2) {
-            val firstHalf = yearlyData.take(yearlyData.size / 2).sumOf { it.second }
-            val secondHalf = yearlyData.drop(yearlyData.size / 2).sumOf { it.second }
-            if (secondHalf > firstHalf) "Increasing" else "Decreasing"
-        } else "N/A"
-    }
-
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = { Text("MY Crime Statistics") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }
-            )
+    DataPage(
+        title = stringResource(R.string.crime_title),
+        onBack = { navController.popBackStack() },
+        loader = loader,
+        source = "Royal Malaysia Police and Department of Statistics Malaysia, via data.gov.my. " +
+            "Confirmed crimes, not every report. Putrajaya is counted in Kuala Lumpur, and Labuan in Sabah.",
+        filters = {
+            PlaceYearFilters(places, place, { place = it }, years, year, { chosenYear = it })
+            ChipSelector(CrimeType.entries, type, { type = it }) { it.label }
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // Category selector
-            AppCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Category", style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(6.dp))
-                    ExposedDropdownMenuBox(
-                        expanded = categoryExpanded,
-                        onExpandedChange = { categoryExpanded = it }
-                    ) {
-                        AppTextField(
-                            value = selectedCategory.label,
-                            onValueChange = {},
-                            readOnly = true,
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                            singleLine = true
-                        )
-                        ExposedDropdownMenu(
-                            expanded = categoryExpanded,
-                            onDismissRequest = { categoryExpanded = false }
-                        ) {
-                            CATEGORIES.forEach { cat ->
-                                DropdownMenuItem(
-                                    text = { Text(cat.label) },
-                                    onClick = {
-                                        selectedCategory = cat
-                                        categoryExpanded = false
-                                    }
-                                )
-                            }
-                        }
+    ) { rows ->
+        if (year == null) return@DataPage
+        val current = mine[year]
+        val byState = counts.filterKeys { it != MALAYSIA }.mapNotNull { (state, crimes) -> crimes[year]?.let { state to it } }.toMap()
+        val first = mine.keys.min()
+        val last = mine.keys.max()
+
+        item(key = "hero") {
+            HeroStat(
+                label = "${type.label} in ${placeName(place)}",
+                value = wholeNumber(current),
+                period = "$year",
+                change = percentChange(mine[year - 1], current),
+                changeNote = "since ${year - 1}",
+                rise = RiseIs.BAD,
+                history = mine.filterKeys { it <= year }.values.map { it.toFloat() },
+            )
+        }
+        item(key = "tiles") {
+            val peak = mine.maxBy { it.value }
+            StatGrid(
+                buildList {
+                    add(Stat("Average a year", wholeNumber(mine.values.average()), note = "$first to $last"))
+                    add(Stat("All years together", wholeNumber(mine.values.sum()), note = "$first to $last"))
+                    if (place == MALAYSIA) {
+                        add(Stat("Most in one year", wholeNumber(peak.value), note = "${peak.key}"))
+                        val change = percentChange(mine[first], current).takeIf { year != first }
+                        add(Stat("Change since $first", change?.let(::signedPercent) ?: "–"))
+                    } else {
+                        add(Stat("Share of Malaysia", shareText(current, counts[MALAYSIA]?.get(year))))
+                        add(Stat("Rank among states", rankText(place, byState) ?: "–", note = "1 has the most"))
                     }
-                }
+                },
+            )
+        }
+        item(key = "years") {
+            SectionCard(title = "${type.label} by year") {
+                SimpleBarChart(mine.map { (each, count) -> ChartPoint("$each", count.toFloat()) }, valueFormat = { wholeNumber(it) })
             }
-
-            // Loading
-            AnimatedVisibility(visible = isLoading) {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(32.dp))
+        }
+        if (type.parts.isNotEmpty()) {
+            item(key = "types") {
+                val byType = type.parts.mapNotNull { part ->
+                    crimesByPlace(rows, part)[place]?.get(year)?.let { part.label to it }
                 }
+                RankingCard("By type of crime, $year", byType.toMap()) { wholeNumber(it) }
             }
-
-            // Error
-            errorMessage?.let { error ->
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Warning, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
-                        Spacer(Modifier.width(8.dp))
-                        Text(error, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+        }
+        if (place == MALAYSIA) {
+            item(key = "ranking") {
+                StateRankingCard("By state, $year", byState) { wholeNumber(it) }
             }
-
-            // Content
-            if (filteredRecords.isNotEmpty() && errorMessage == null && !isLoading) {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Bar chart
-                    if (chartPoints.isNotEmpty()) {
-                        item {
-                            AppCard(
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(
-                                        "Crimes by Year",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    SimpleBarChart(
-                                        data = chartPoints,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        barColor = MaterialTheme.colorScheme.error,
-                                        yAxisLabel = "Total Crimes"
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Summary stats
-                    item {
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(8.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                StatCard(
-                                    label = "Total",
-                                    value = numberFormat.format(totalCrimes),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                StatCard(
-                                    label = "Avg / Year",
-                                    value = numberFormat.format(avgPerYear),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                StatCard(
-                                    label = "Trend",
-                                    value = trend,
-                                    modifier = Modifier.weight(1f),
-                                    valueColor = if (trend == "Increasing") Color(0xFFD32F2F) else Color(0xFF388E3C)
-                                )
-                            }
-                        }
-                    }
-
-                    // Year-by-year cards
-                    items(yearlyData.reversed()) { (year, count) ->
-                        AppCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    year,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    numberFormat.format(count),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
-                    }
-                }
-            } else if (!isLoading && errorMessage == null) {
-                Spacer(Modifier.weight(1f))
-            }
-
+        }
+        item(key = "table") {
+            DataTable(
+                title = "By year",
+                columns = listOf("Year", "Crimes", "Change"),
+                rows = years.map { each ->
+                    val change = percentChange(mine[each - 1], mine[each])
+                    DataRow("$each", listOf(wholeNumber(mine[each]), change?.let(::signedPercent) ?: "–"))
+                },
+            )
         }
     }
 }
