@@ -1,0 +1,21 @@
+{
+  "version": "12.0",
+  "version_code": 12,
+  "title": "CV Toolkit 12 is available",
+  "description": "A new, cleaner design for every tool, live packet loss in the ping tests, and one map for all trains and buses.",
+  "changelog": [
+    "Ping Test and Continuous Ping show packets sent, received and lost, loss in percent, and average, minimum and maximum latency while the test runs",
+    "New design in light and dark: all tools share the same cards, buttons and layout",
+    "Tools are grouped by purpose, with search, recent and pinned tools on the home screen",
+    "KTMB, Rapid, MRT feeder and myBAS on one live map, with next stop and estimated delay for trains",
+    "Open data starts with the country and subject, and shows key figures before the charts",
+    "IP Lookup shows network, security and time zone details",
+    "Fewer interruptions from ads: one banner, and full-screen ads only when you return home",
+    "Privacy policy, terms of use, disclaimer and data sources under Settings",
+    "Many fixes, and support for Android 17"
+  ],
+  "download_url": "https://raw.githubusercontent.com/osscv/CVToolkit/refs/heads/main/app/release/files/CVToolkit-V12-release.apk",
+  "mandatory": false,
+  "release_date": "",
+  "file_size": ""
+}

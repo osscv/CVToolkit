@@ -14,8 +14,8 @@ android {
         applicationId = "cv.toolkit"
         minSdk = 24
         targetSdk = 37
-        versionCode = 11
-        versionName = "11.0"
+        versionCode = 12
+        versionName = "12.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
