@@ -1,17 +1,23 @@
-# Builds the signed APK and publishes it as a GitHub release.
+# Publishes a version as a GitHub release.
 #
-# Before the first run, add two secrets under Settings > Secrets and variables > Actions:
+# It starts by itself when app/release/files/CVToolkit-V<versionCode>-release.apk is pushed to main,
+# and publishes that signed APK. The version is the one in app/build.gradle.kts, so raise
+# versionCode and versionName in the same push or before it.
+#
+# It can also build and sign the APK itself: choose Actions > Release > Run workflow while the
+# version has no APK in that folder. This needs two secrets under
+# Settings > Secrets and variables > Actions:
 #   KEYSTORE_BASE64    the keystore file (.jks) that signed the earlier versions, as Base64 text
 #   KEYSTORE_PASSWORD  its password
 # Add KEY_PASSWORD only if the key has a password of its own, and KEY_ALIAS only if the
 # keystore holds more than one key.
-#
-# For each version: raise versionCode and versionName in app/build.gradle.kts, push, then
-# choose Actions > Release > Run workflow.
 name: Release
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['app/release/files/*.apk']
 
 permissions:
   contents: write
@@ -46,18 +52,27 @@ jobs:
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "apk=CVToolkit-V$code-release.apk" >> "$GITHUB_OUTPUT"
+          apk="CVToolkit-V$code-release.apk"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          if [ -f "app/release/files/$apk" ]; then
+            cp "app/release/files/$apk" "$apk"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
 
+      # The next three steps are only for a version whose APK is not in the repository.
       - uses: actions/setup-java@v6
+        if: steps.version.outputs.ready != 'true'
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
 
       - name: Build
+        if: steps.version.outputs.ready != 'true'
         run: ./gradlew :app:assembleRelease
 
       - name: Sign
+        if: steps.version.outputs.ready != 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -79,8 +94,20 @@ jobs:
           "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
           "$tools/apksigner" sign --ks "$keystore" ${KEY_ALIAS:+--ks-key-alias "$KEY_ALIAS"} \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$APK" aligned.apk
+
+      - name: Check
+        env:
+          CODE: ${{ steps.version.outputs.code }}
+          NAME: ${{ steps.version.outputs.name }}
+          APK: ${{ steps.version.outputs.apk }}
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           if ! "$tools/apksigner" verify --print-certs "$APK" | grep -q "certificate SHA-256 digest: $CERTIFICATE"; then
-            echo "::error::This is not the key that signed the earlier versions, so phones would refuse the update. Nothing was published."
+            echo "::error::$APK is not signed with the key of the earlier versions, so phones would refuse the update. Nothing was published."
+            exit 1
+          fi
+          if ! "$tools/aapt2" dump badging "$APK" | grep -q "^package: name='cv.toolkit' versionCode='$CODE' versionName='$NAME'"; then
+            echo "::error::$APK is not version $NAME ($CODE). Nothing was published."
             exit 1
           fi
 
