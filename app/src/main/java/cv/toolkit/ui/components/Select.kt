@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -250,6 +251,8 @@ fun SearchField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    /** Use the surface colour when the field stands on the page instead of on a card or sheet. */
+    container: Color = MaterialTheme.colorScheme.surfaceVariant,
 ) {
     AppTextField(
         value = value,
@@ -262,5 +265,6 @@ fun SearchField(
         },
         singleLine = true,
         shape = CircleShape,
+        colors = appTextFieldColors(container),
     )
 }

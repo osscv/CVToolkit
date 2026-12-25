@@ -1,99 +1,148 @@
 <!DOCTYPE html>
-<html><head>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
-<link rel="stylesheet" href="https://appassets.androidplatform.net/assets/leaflet.css"/>
-<script src="https://appassets.androidplatform.net/assets/leaflet.js"></script>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live transport map</title>
+<link rel="stylesheet" href="leaflet.css">
+<script src="leaflet.js"></script>
 <style>
-*{margin:0;padding:0;box-sizing:border-box}
-html,body{width:100%;height:100%;overflow:hidden;background:#e0e0e0}
-#map{position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%}
+  :root { --surface: #fff; --ink: #1b1b1f; --page: #e8e8ee; }
+  .dark { --surface: #1c1b20; --ink: #ececf1; --page: #101014; }
+  html, body, #map { height: 100%; margin: 0; background: var(--page); }
+  body { font: 600 12px/1 system-ui, sans-serif; -webkit-tap-highlight-color: transparent; user-select: none; }
+  /* A calm base map, so the vehicles stand out. Dark tiles are the same map with lightness flipped. */
+  .leaflet-tile-pane { filter: saturate(.5) brightness(1.04); }
+  .dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) saturate(.35) brightness(1.15) contrast(.82); }
+  .leaflet-container .leaflet-control-attribution { background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--ink); font: 400 10px/1.5 system-ui, sans-serif; }
+  .leaflet-control-attribution a { color: inherit; }
+  .hit { display: flex; align-items: center; justify-content: center; }
+  .pin { position: relative; display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 12px; border: 2px solid var(--surface); background: var(--c); color: var(--t); box-shadow: 0 1px 4px #0006; white-space: nowrap; }
+  .pin svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
+  .pin.small { width: 24px; padding: 0; justify-content: center; }
+  .pin .arrow { width: 0; height: 0; border: 4px solid transparent; border-top: 0; border-bottom: 8px solid currentColor; }
+  .old { opacity: .55; }
+  .selected .pin { height: 30px; border-radius: 15px; font-size: 14px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 35%, transparent), 0 2px 8px #0008; }
+  .me { width: 16px; height: 16px; border-radius: 50%; background: #2b7bff; border: 3px solid #fff; box-shadow: 0 0 0 6px #2b7bff40, 0 1px 4px #0006; box-sizing: border-box; }
+  .stop { background: var(--surface); color: var(--ink); border: 0; border-radius: 6px; padding: 3px 6px; box-shadow: 0 1px 3px #0005; font: 600 11px/1.2 system-ui, sans-serif; }
+  .stop::before { display: none; }
 </style>
-</head><body>
+</head>
+<body>
 <div id="map"></div>
 <script>
-var mapDiv = document.getElementById('map');
-mapDiv.style.height = window.innerHeight + 'px';
-mapDiv.style.width = window.innerWidth + 'px';
-var map = L.map('map',{zoomControl:true}).setView([3.14, 101.69], 11);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  attribution: '&copy; OSM',
-  maxZoom: 19
+'use strict';
+const LABEL_ZOOM = 13, TRAIN_LABEL_ZOOM = 8, MAX_LABELS = 150;
+const TRAIN = 'M12 2c-4 0-8 .5-8 4v9.5a3.5 3.5 0 0 0 3.5 3.5L6 20.5V21h2.2l2-2h3.6l2 2H18v-.5L16.5 19a3.5 3.5 0 0 0 3.5-3.5V6c0-3.5-3.6-4-8-4zM7.5 17a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM11 10H6V6h5v4zm2 0V6h5v4h-5zm3.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z';
+
+const map = L.map('map', { zoomControl: false, attributionControl: true, renderer: L.canvas({ tolerance: 14, padding: .3 }) })
+  .setView([3.14, 101.69], 11);
+map.attributionControl.setPrefix(false);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 }).addTo(map);
-var markersLayer = L.layerGroup().addTo(map);
-var traceLinesLayer = L.layerGroup().addTo(map);
-var traceLines = {};
-var userMarker = null;
-function resizeMap(){
-  mapDiv.style.height = window.innerHeight + 'px';
-  mapDiv.style.width = window.innerWidth + 'px';
-  map.invalidateSize();
-}
-window.addEventListener('resize', resizeMap);
-setTimeout(resizeMap, 100);
-setTimeout(resizeMap, 500);
-setTimeout(resizeMap, 1500);
-setTimeout(resizeMap, 3000);
+map.createPane('route').style.zIndex = 420;
 
-function updateMarkers(data) {
-  markersLayer.clearLayers();
-  var bounds = [];
-  for (var i = 0; i < data.length; i++) {
-    var v = data[i];
-    var icon = L.divIcon({
-      className: '',
-      html: '<div style="width:12px;height:12px;border-radius:50%;background:' + v.color + ';border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,0.4)"></div>',
-      iconSize: [12, 12],
-      iconAnchor: [6, 6]
-    });
-    var m = L.marker([v.lat, v.lng], {icon: icon});
-    var speedText = v.speed >= 0 ? (v.speed * 3.6).toFixed(1) + ' km/h' : 'N/A';
-    m.bindPopup('<b>' + (v.route || 'No Route') + '</b><br/>' + (v.label || v.id) + '<br/>Speed: ' + speedText);
-    markersLayer.addLayer(m);
-    bounds.push([v.lat, v.lng]);
+const routeLayer = L.layerGroup().addTo(map);
+let trailLine = null, me = null, chosen = null;
+let vehicles = new Map();          // key -> {data, marker, style}
+
+const app = window.Android || { onSelect() {}, onMove() {} };
+
+function pinIcon(v, labelled, selected) {
+  const hit = document.createElement('div'), pin = document.createElement('div');
+  hit.className = 'hit' + (selected ? ' selected' : '') + (v.old ? ' old' : '');
+  pin.className = 'pin' + (labelled ? '' : ' small');
+  pin.style.setProperty('--c', v.c); hit.style.setProperty('--c', v.c); pin.style.setProperty('--t', v.t);
+  if (v.train) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24'); path.setAttribute('d', TRAIN); svg.append(path); pin.append(svg);
   }
-  if (bounds.length > 0) {
-    map.fitBounds(bounds, {padding: [30, 30], maxZoom: 14});
+  if (labelled && v.l) pin.append(document.createTextNode(v.l));   // text node: feed text is never read as HTML
+  if (labelled && v.b != null) {
+    const arrow = document.createElement('i'); arrow.className = 'arrow'; arrow.style.transform = `rotate(${v.b}deg)`; pin.append(arrow);
   }
+  hit.append(pin);
+  const width = labelled ? 34 + 8 * (v.l || '').length : 40;
+  return L.divIcon({ className: '', html: hit, iconSize: [width, 40], iconAnchor: [width / 2, 20] });
 }
 
-function setUserLocation(lat, lng) {
-  if (userMarker) map.removeLayer(userMarker);
-  userMarker = L.circleMarker([lat, lng], {radius: 8, color: '#4285F4', fillColor: '#4285F4', fillOpacity: 1, weight: 2}).addTo(map);
-  userMarker.bindPopup('You are here');
-}
-
-function panTo(lat, lng) {
-  map.setView([lat, lng], 16);
-}
-
-function traceVehicle(id, points, color) {
-  clearTrace(id);
-  if (points.length < 2) return;
-  var latlngs = points.map(function(p){ return [p[0], p[1]]; });
-  var line = L.polyline(latlngs, {color: color, weight: 4, opacity: 0.8, dashArray: '8,6'}).addTo(traceLinesLayer);
-  // Start marker (oldest point)
-  var startIcon = L.divIcon({className:'',html:'<div style="width:8px;height:8px;border-radius:50%;background:#fff;border:2px solid '+color+';"></div>',iconSize:[8,8],iconAnchor:[4,4]});
-  var startMarker = L.marker(latlngs[0], {icon: startIcon}).bindPopup('Route start');
-  traceLinesLayer.addLayer(startMarker);
-  // End marker with arrow showing direction
-  var endIcon = L.divIcon({className:'',html:'<div style="width:14px;height:14px;border-radius:50%;background:'+color+';border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.5)"></div>',iconSize:[14,14],iconAnchor:[7,7]});
-  var endMarker = L.marker(latlngs[latlngs.length-1], {icon: endIcon}).bindPopup('Current position');
-  traceLinesLayer.addLayer(endMarker);
-  traceLines[id] = {line: line, markers: [startMarker, endMarker]};
-  map.fitBounds(line.getBounds(), {padding: [40, 40]});
-}
-
-function clearTrace(id) {
-  if (traceLines[id]) {
-    traceLinesLayer.removeLayer(traceLines[id].line);
-    traceLines[id].markers.forEach(function(m){ traceLinesLayer.removeLayer(m); });
-    delete traceLines[id];
+/** Buses are plain dots until the map is close enough to read route numbers. */
+function draw() {
+  const zoom = map.getZoom(), bounds = map.getBounds().pad(.1);
+  let labels = 0;
+  for (const [key, item] of vehicles) {
+    const v = item.data, inside = bounds.contains([v.y, v.x]), selected = key === chosen;
+    let style = 'dot';
+    if (selected) style = 'selected';
+    else if (v.train) style = zoom >= TRAIN_LABEL_ZOOM ? 'label' : 'small';
+    else if (inside && zoom >= LABEL_ZOOM && labels < MAX_LABELS) { style = 'label'; labels++; }
+    const look = [style, v.c, v.l, v.b, v.old].join();
+    if (item.marker && item.look === look) { item.marker.setLatLng([v.y, v.x]); continue; }
+    if (item.marker) item.marker.remove();
+    item.marker = style === 'dot'
+      ? L.circleMarker([v.y, v.x], { radius: 5.5, weight: 2, color: '#fff', fillColor: v.c, fillOpacity: v.old ? .5 : 1, opacity: v.old ? .5 : 1 })
+      : L.marker([v.y, v.x], { icon: pinIcon(v, style !== 'small', selected), zIndexOffset: selected ? 2000 : v.train ? 1000 : 0, keyboard: false });
+    item.marker.on('click', e => { L.DomEvent.stop(e); app.onSelect(key); }).addTo(map);
+    item.look = look;
   }
 }
 
-function clearAllTraces() {
-  traceLinesLayer.clearLayers();
-  traceLines = {};
+function setVehicles(list) {
+  const next = new Map(list.map(v => [v.k, v]));
+  for (const [key, item] of vehicles) if (!next.has(key)) { item.marker?.remove(); vehicles.delete(key); }
+  for (const [key, data] of next) { const item = vehicles.get(key); if (item) item.data = data; else vehicles.set(key, { data }); }
+  draw();
 }
+
+function select(key) { chosen = key; draw(); }
+
+function decode(text) {
+  const points = []; let i = 0, lat = 0, lng = 0;
+  const read = () => { let shift = 0, result = 0, byte; do { byte = text.charCodeAt(i++) - 63; result |= (byte & 31) << shift; shift += 5; } while (byte >= 32); return result & 1 ? ~(result >> 1) : result >> 1; };
+  while (i < text.length) { lat += read(); lng += read(); points.push([lat / 1e5, lng / 1e5]); }
+  return points;
+}
+
+/** route: {color, encoded: [...], line: [[lat, lng]...], stops: [{y, x, n, next, passed}]} or null */
+function showRoute(route) {
+  routeLayer.clearLayers();
+  if (!route) return;
+  const lines = route.encoded.map(decode);
+  if (route.line.length) lines.push(route.line);
+  const canvas = L.canvas({ pane: 'route' });
+  for (const line of lines) {
+    L.polyline(line, { pane: 'route', renderer: canvas, color: '#fff', weight: 7, opacity: .9, interactive: false }).addTo(routeLayer);
+    L.polyline(line, { pane: 'route', renderer: canvas, color: route.color, weight: 4, interactive: false }).addTo(routeLayer);
+  }
+  route.stops.forEach((stop, i) => {
+    const mark = L.circleMarker([stop.y, stop.x], { pane: 'route', renderer: canvas, radius: stop.next ? 7 : 5, weight: 2.5, color: route.color, fillColor: stop.passed ? route.color : '#fff', fillOpacity: 1, interactive: false }).addTo(routeLayer);
+    if (stop.next || i === 0 || i === route.stops.length - 1) {
+      const text = document.createElement('span'); text.textContent = stop.n;
+      mark.bindTooltip(text, { permanent: true, direction: 'right', offset: [6, 0], className: 'stop' });
+    }
+  });
+}
+
+function showTrail(points, color) {
+  trailLine?.remove(); trailLine = null;
+  if (points && points.length > 1) trailLine = L.polyline(points, { color, weight: 5, opacity: .9, dashArray: '1 9', lineCap: 'round', interactive: false }).addTo(map);
+}
+
+function setMe(lat, lng) {
+  if (!me) me = L.marker([lat, lng], { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), interactive: false }).addTo(map);
+  me.setLatLng([lat, lng]);
+}
+
+function flyTo(lat, lng, zoom) { map.setView([lat, lng], Math.max(zoom, map.getZoom()), { animate: true }); }
+function showBox(south, west, north, east) { map.fitBounds([[south, west], [north, east]], { padding: [16, 16], animate: true }); }
+function setDark(dark) { document.documentElement.classList.toggle('dark', dark); }
+
+function report() { const b = map.getBounds(); app.onMove(b.getSouth(), b.getWest(), b.getNorth(), b.getEast()); }
+map.on('moveend zoomend', () => { draw(); report(); });
+map.on('click', () => app.onSelect(''));
+new ResizeObserver(() => map.invalidateSize({ pan: false })).observe(document.getElementById('map'));
+report();
 </script>
-</body></html>
+</body>
+</html>

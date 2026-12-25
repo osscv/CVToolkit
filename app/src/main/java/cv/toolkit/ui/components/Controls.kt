@@ -257,10 +257,10 @@ fun RowScope.AppSegment(
 }
 
 @Composable
-private fun appTextFieldColors(): TextFieldColors = TextFieldDefaults.colors(
-    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+internal fun appTextFieldColors(container: Color = MaterialTheme.colorScheme.surfaceVariant): TextFieldColors = TextFieldDefaults.colors(
+    focusedContainerColor = container,
+    unfocusedContainerColor = container,
+    disabledContainerColor = container.copy(alpha = 0.6f),
     errorContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,

@@ -15,6 +15,8 @@ import androidx.navigation.compose.rememberNavController
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import cv.toolkit.ads.LocalAdsEnabled
+import cv.toolkit.data.LegalDocument
+import cv.toolkit.navigation.Screen
 import cv.toolkit.navigation.ToolRegistry
 import cv.toolkit.screens.MainScreen
 import cv.toolkit.screens.MainTab
@@ -43,7 +45,7 @@ class ScreensTest(private val name: String) {
     fun opens() {
         val folder = System.getProperty("cvtoolkit.screenshots")
         show(dark = false)
-        if (folder != null) save(File(folder, "light/$name.png"))
+        if (folder != null) save(File(folder, "light/${name.replace('/', '_')}.png"))
     }
 
     @Test
@@ -51,7 +53,7 @@ class ScreensTest(private val name: String) {
         val folder = System.getProperty("cvtoolkit.screenshots") ?: return
         if (System.getProperty("cvtoolkit.dark") == "false") return
         show(dark = true)
-        save(File(folder, "dark/$name.png"))
+        save(File(folder, "dark/${name.replace('/', '_')}.png"))
     }
 
     private fun show(dark: Boolean) {
@@ -98,7 +100,8 @@ class ScreensTest(private val name: String) {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun names(): List<String> {
-            val all = MainTab.entries.map { "tab_${it.name.lowercase()}" } + ToolRegistry.all.map { it.route }
+            val all = MainTab.entries.map { "tab_${it.name.lowercase()}" } +
+                LegalDocument.entries.map(Screen.Legal::of) + ToolRegistry.all.map { it.route }
             val only = System.getProperty("cvtoolkit.routes")?.split(',') ?: return all
             return all.filter { it in only }
         }
