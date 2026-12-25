@@ -15,11 +15,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.*
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 enum class UuidVersion(val label: String, val description: String) {
     V1("UUID v1", "Time-based (MAC address)"),
@@ -69,20 +74,16 @@ fun UuidGeneratorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("UUID Generator") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -92,12 +93,11 @@ fun UuidGeneratorScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Version selector
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                 UuidVersion.entries.forEachIndexed { index, version ->
-                    SegmentedButton(
+                    AppSegment(
                         selected = selectedVersion == version,
-                        onClick = { selectedVersion = version },
-                        shape = SegmentedButtonDefaults.itemShape(index, UuidVersion.entries.size)
+                        onClick = { selectedVersion = version }
                     ) {
                         Text(version.label, style = MaterialTheme.typography.labelSmall)
                     }
@@ -105,7 +105,7 @@ fun UuidGeneratorScreen(navController: NavController) {
             }
 
             // Version description
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
             ) {
@@ -129,7 +129,7 @@ fun UuidGeneratorScreen(navController: NavController) {
 
             // UUID v5 specific inputs
             if (selectedVersion == UuidVersion.V5) {
-                OutlinedTextField(
+                AppTextField(
                     value = namespace,
                     onValueChange = { namespace = it },
                     label = { Text("Namespace (UUID or string)") },
@@ -137,7 +137,7 @@ fun UuidGeneratorScreen(navController: NavController) {
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
-                OutlinedTextField(
+                AppTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Name") },
@@ -148,9 +148,8 @@ fun UuidGeneratorScreen(navController: NavController) {
             }
 
             // Options
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -193,7 +192,7 @@ fun UuidGeneratorScreen(navController: NavController) {
             }
 
             // Generate button
-            Button(
+            AppButton(
                 onClick = { generateUuids() },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -203,11 +202,10 @@ fun UuidGeneratorScreen(navController: NavController) {
             }
 
             // Generated UUIDs
-            Card(
+            AppCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    .weight(1f)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
@@ -274,7 +272,6 @@ fun UuidGeneratorScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -285,7 +282,7 @@ private fun UuidItem(
     showCopyButton: Boolean,
     onCopy: () -> Unit
 ) {
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
         Row(

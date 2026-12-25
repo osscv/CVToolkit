@@ -17,9 +17,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
 import java.math.BigInteger
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,20 +84,16 @@ fun NumberBaseConverterScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Number Base Converter") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -108,7 +108,7 @@ fun NumberBaseConverterScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Input field
-                OutlinedTextField(
+                AppTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
                     label = { Text("Number Input") },
@@ -129,13 +129,12 @@ fun NumberBaseConverterScreen(navController: NavController) {
                 Text("From Base", style = MaterialTheme.typography.labelMedium)
 
                 // Quick base buttons
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                     val quickBases = listOf(2 to "Bin", 8 to "Oct", 10 to "Dec", 16 to "Hex")
                     quickBases.forEachIndexed { index, (base, label) ->
-                        SegmentedButton(
+                        AppSegment(
                             selected = fromBase == base,
-                            onClick = { fromBase = base },
-                            shape = SegmentedButtonDefaults.itemShape(index, quickBases.size)
+                            onClick = { fromBase = base }
                         ) {
                             Text(label, style = MaterialTheme.typography.labelSmall)
                         }
@@ -147,7 +146,7 @@ fun NumberBaseConverterScreen(navController: NavController) {
                     expanded = fromBaseDropdownExpanded,
                     onExpandedChange = { fromBaseDropdownExpanded = it }
                 ) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = "Base $fromBase",
                         onValueChange = {},
                         readOnly = true,
@@ -181,7 +180,7 @@ fun NumberBaseConverterScreen(navController: NavController) {
 
                 // Error message
                 errorMessage?.let {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                     ) {
@@ -196,9 +195,8 @@ fun NumberBaseConverterScreen(navController: NavController) {
 
                 // Results card
                 parsedValue?.let { value ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -269,7 +267,7 @@ fun NumberBaseConverterScreen(navController: NavController) {
                                     onExpandedChange = { customBaseDropdownExpanded = it },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    OutlinedTextField(
+                                    AppTextField(
                                         value = "Base $customOutputBase",
                                         onValueChange = {},
                                         readOnly = true,
@@ -310,7 +308,6 @@ fun NumberBaseConverterScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

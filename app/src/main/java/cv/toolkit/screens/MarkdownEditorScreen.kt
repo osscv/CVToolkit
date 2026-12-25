@@ -32,7 +32,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 private enum class EditorViewMode { Split, EditorOnly, PreviewOnly }
 
@@ -158,7 +162,7 @@ fun MarkdownEditorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = {
                     Column {
                         Text(stringResource(R.string.markdown_editor_title))
@@ -263,11 +267,7 @@ fun MarkdownEditorScreen(navController: NavController) {
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         bottomBar = {
@@ -301,10 +301,9 @@ fun MarkdownEditorScreen(navController: NavController) {
                         )
                     }
                 }
-                BannerAd(modifier = Modifier.fillMaxWidth())
             }
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -345,32 +344,26 @@ fun MarkdownEditorScreen(navController: NavController) {
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SingleChoiceSegmentedButtonRow {
-                    SegmentedButton(
+                AppSegmentedRow {
+                    AppSegment(
                         selected = viewMode == EditorViewMode.EditorOnly,
                         onClick = { viewMode = EditorViewMode.EditorOnly },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                        icon = {}
                     ) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Editor")
                     }
-                    SegmentedButton(
+                    AppSegment(
                         selected = viewMode == EditorViewMode.Split,
                         onClick = { viewMode = EditorViewMode.Split },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        icon = {}
                     ) {
                         Icon(Icons.Filled.Splitscreen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Split")
                     }
-                    SegmentedButton(
+                    AppSegment(
                         selected = viewMode == EditorViewMode.PreviewOnly,
                         onClick = { viewMode = EditorViewMode.PreviewOnly },
-                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        icon = {}
                     ) {
                         Icon(Icons.Filled.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -524,7 +517,7 @@ private fun EditorTextField(
     onValueChange: (TextFieldValue) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    OutlinedTextField(
+    AppTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier,
@@ -558,9 +551,8 @@ private fun EditorPreviewPane(
         )
     }
 
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = modifier
     ) {
         SelectionContainer {
             Text(

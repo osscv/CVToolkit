@@ -1,5 +1,10 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.SimpleLineChart
+import cv.toolkit.ui.components.SimpleBarChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,7 +22,6 @@ import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,6 +30,9 @@ import okhttp3.Request
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 // --- Data model ---
 
@@ -80,7 +87,7 @@ fun BloodDonationScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Blood Donations") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -90,7 +97,6 @@ fun BloodDonationScreen(navController: NavController) {
             )
         },
         bottomBar = {
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     ) { padding ->
         when {
@@ -120,7 +126,7 @@ fun BloodDonationScreen(navController: NavController) {
                             modifier = Modifier.padding(16.dp)
                         )
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = { fetchData() }) {
+                        AppButton(onClick = { fetchData() }) {
                             Text("Retry")
                         }
                     }
@@ -189,7 +195,7 @@ fun BloodDonationScreen(navController: NavController) {
                 ) {
                     // Summary card
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -246,11 +252,8 @@ fun BloodDonationScreen(navController: NavController) {
 
                     // Line chart
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -270,11 +273,8 @@ fun BloodDonationScreen(navController: NavController) {
 
                     // Monthly bar chart
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -328,11 +328,8 @@ private fun DonationRecordCard(
         else -> Color(0xFFF44336)
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        )
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

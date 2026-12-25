@@ -24,8 +24,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.delay
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 // ── Enums ────────────────────────────────────────────────────────────────────
 
@@ -1121,7 +1127,7 @@ fun TypingTestScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.typing_test_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -1134,14 +1140,10 @@ fun TypingTestScreen(navController: NavController) {
                             Icon(Icons.Filled.Refresh, "Reset")
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
 
         Column(
@@ -1160,19 +1162,15 @@ fun TypingTestScreen(navController: NavController) {
             if (testState == TestState.IDLE) {
 
                 // Mode selector
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                     TypingMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
+                        AppSegment(
                             selected = typingMode == mode,
                             onClick = {
                                 typingMode = mode
                                 targetText = generateText(mode, difficulty)
                                 typedText = ""
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = TypingMode.entries.size
-                            )
+                            }
                         ) {
                             Text(mode.label, maxLines = 1)
                         }
@@ -1203,7 +1201,7 @@ fun TypingTestScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Difficulty.entries.forEach { diff ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = difficulty == diff,
                                 onClick = {
                                     difficulty = diff
@@ -1240,7 +1238,7 @@ fun TypingTestScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         TestDuration.entries.forEach { dur ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = testDuration == dur,
                                 onClick = { testDuration = dur },
                                 label = { Text(dur.label, maxLines = 1) }
@@ -1253,7 +1251,7 @@ fun TypingTestScreen(navController: NavController) {
             // ── Live Stats Bar (visible when RUNNING) ────────────────────────
 
             if (testState == TestState.RUNNING) {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -1280,11 +1278,8 @@ fun TypingTestScreen(navController: NavController) {
             // ── Text Display Area ────────────────────────────────────────────
 
             if (testState != TestState.COMPLETED) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(modifier = Modifier.padding(16.dp)) {
                         Text(
@@ -1355,7 +1350,7 @@ fun TypingTestScreen(navController: NavController) {
                 val finalWpm = if (elapsedSeconds > 0) ((correctChars / 5.0) / (elapsedSeconds / 60.0)) else 0.0
                 val finalAccuracy = if (totalTyped > 0) (correctChars.toDouble() / totalTyped * 100) else 100.0
 
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -1434,7 +1429,7 @@ fun TypingTestScreen(navController: NavController) {
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedButton(
+                            AppSecondaryButton(
                                 onClick = {
                                     // Repeat same text
                                     testState = TestState.IDLE
@@ -1449,7 +1444,7 @@ fun TypingTestScreen(navController: NavController) {
                                 Spacer(Modifier.width(4.dp))
                                 Text("Repeat")
                             }
-                            Button(
+                            AppButton(
                                 onClick = { resetTest() },
                                 modifier = Modifier.weight(1f)
                             ) {
@@ -1464,7 +1459,6 @@ fun TypingTestScreen(navController: NavController) {
 
             // ── Banner Ad ────────────────────────────────────────────────────
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
 
             Spacer(Modifier.height(8.dp))
         }

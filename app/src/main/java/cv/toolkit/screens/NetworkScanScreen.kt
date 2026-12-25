@@ -19,10 +19,14 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.*
 import java.net.InetAddress
 import java.net.NetworkInterface
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 data class NetworkDevice(
     val ip: String,
@@ -259,20 +263,16 @@ fun NetworkScanScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.network_scan_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -282,9 +282,8 @@ fun NetworkScanScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Network Info Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Network Info", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -299,12 +298,11 @@ fun NetworkScanScreen(navController: NavController) {
 
             // Scan Method Selection
             Text("Scan Method", style = MaterialTheme.typography.labelMedium)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                 ScanMethod.entries.forEachIndexed { index, method ->
-                    SegmentedButton(
+                    AppSegment(
                         selected = scanMethod == method,
                         onClick = { scanMethod = method },
-                        shape = SegmentedButtonDefaults.itemShape(index, ScanMethod.entries.size),
                         enabled = !isScanning
                     ) { Text(method.name) }
                 }
@@ -317,7 +315,7 @@ fun NetworkScanScreen(navController: NavController) {
             }
 
             // Scan Button
-            Button(
+            AppButton(
                 onClick = { if (isScanning) isScanning = false else startScan() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = localIp.isNotEmpty()
@@ -346,16 +344,14 @@ fun NetworkScanScreen(navController: NavController) {
                     DeviceCard(device, device.ip == localIp, device.ip == gatewayIp)
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun DeviceCard(device: NetworkDevice, isLocal: Boolean, isGateway: Boolean) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(16.dp),

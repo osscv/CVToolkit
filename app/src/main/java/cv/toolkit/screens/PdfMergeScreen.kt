@@ -34,7 +34,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -44,6 +43,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class PdfFileInfo(
     val id: Long,
@@ -140,7 +142,7 @@ fun PdfMergeScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = {
                     Text(if (showPreview) "Preview" else stringResource(R.string.pdf_merge_title))
                 },
@@ -155,14 +157,10 @@ fun PdfMergeScreen(navController: NavController) {
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -235,7 +233,7 @@ fun PdfMergeScreen(navController: NavController) {
                             }
                         }
                         Spacer(Modifier.height(12.dp))
-                        Button(
+                        AppButton(
                             onClick = {
                                 showPreview = false
                                 previewPages = emptyList()
@@ -263,7 +261,7 @@ fun PdfMergeScreen(navController: NavController) {
             ) {
                 // Add PDF button
                 item {
-                    Button(
+                    AppButton(
                         onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isMerging
@@ -276,7 +274,7 @@ fun PdfMergeScreen(navController: NavController) {
 
                 // Info note about merge quality
                 item {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -306,7 +304,7 @@ fun PdfMergeScreen(navController: NavController) {
                     item {
                         val totalPages = pdfFiles.sumOf { it.pageCount }
                         val totalSize = pdfFiles.sumOf { it.size }
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -372,11 +370,8 @@ fun PdfMergeScreen(navController: NavController) {
                 // Progress indicator
                 if (isMerging) {
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier
@@ -407,7 +402,7 @@ fun PdfMergeScreen(navController: NavController) {
                 // Error message
                 if (errorMessage != null) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer
@@ -437,7 +432,7 @@ fun PdfMergeScreen(navController: NavController) {
                 // Success message
                 if (successMessage != null) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer
@@ -519,7 +514,7 @@ fun PdfMergeScreen(navController: NavController) {
                 // Empty state
                 if (pdfFiles.isEmpty() && !isMerging) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -558,7 +553,7 @@ fun PdfMergeScreen(navController: NavController) {
                 // Merge button
                 if (pdfFiles.size >= 2) {
                     item {
-                        Button(
+                        AppButton(
                             onClick = {
                                 successMessage = null
                                 errorMessage = null
@@ -593,7 +588,6 @@ fun PdfMergeScreen(navController: NavController) {
             }
             } // end else
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -607,9 +601,8 @@ private fun PdfFileCard(
     isDragged: Boolean,
     onRemove: () -> Unit
 ) {
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(
             defaultElevation = if (isDragged) 8.dp else 0.dp
         )

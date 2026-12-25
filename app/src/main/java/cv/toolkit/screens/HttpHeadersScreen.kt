@@ -18,12 +18,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 data class HttpHeaderResult(
     val url: String,
@@ -72,20 +76,16 @@ fun HttpHeadersScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("HTTP Headers") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -95,7 +95,7 @@ fun HttpHeadersScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Input field
-            OutlinedTextField(
+            AppTextField(
                 value = urlInput,
                 onValueChange = { urlInput = it },
                 label = { Text("URL") },
@@ -126,7 +126,7 @@ fun HttpHeadersScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         scope.launch {
                             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -140,7 +140,7 @@ fun HttpHeadersScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Paste")
                 }
-                Button(
+                AppButton(
                     onClick = { fetchHeaders() },
                     modifier = Modifier.weight(1f),
                     enabled = urlInput.isNotBlank() && !isLoading
@@ -161,7 +161,7 @@ fun HttpHeadersScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -188,7 +188,7 @@ fun HttpHeadersScreen(navController: NavController) {
             // Results
             headerResult?.let { result ->
                 // Status card
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = when {
@@ -231,11 +231,10 @@ fun HttpHeadersScreen(navController: NavController) {
                 }
 
                 // Headers list
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(
@@ -293,7 +292,7 @@ fun HttpHeadersScreen(navController: NavController) {
 
             // Empty state
             if (headerResult == null && errorMessage == null && !isLoading) {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -330,11 +329,10 @@ fun HttpHeadersScreen(navController: NavController) {
 
             // Loading state
             if (isLoading) {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .weight(1f)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
@@ -348,7 +346,6 @@ fun HttpHeadersScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -359,7 +356,7 @@ private fun HeaderItem(
     headerValues: List<String>,
     onCopy: () -> Unit
 ) {
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(12.dp)) {

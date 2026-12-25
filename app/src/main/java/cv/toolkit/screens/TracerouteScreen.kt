@@ -22,12 +22,16 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.URL
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppFilterChip
 
 data class ResolvedIp(val ip: String, val type: String) // type: "IPv4" or "IPv6"
 data class TracerouteHop(
@@ -269,20 +273,16 @@ fun TracerouteScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.traceroute_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -291,7 +291,7 @@ fun TracerouteScreen(navController: NavController) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(
+            AppTextField(
                 value = target,
                 onValueChange = { target = it },
                 label = { Text("IP or Domain") },
@@ -304,7 +304,7 @@ fun TracerouteScreen(navController: NavController) {
             Text("Popular Targets", style = MaterialTheme.typography.labelMedium)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(popularTargets) { t ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = target == t,
                         onClick = { target = t },
                         label = { Text(t) },
@@ -313,7 +313,7 @@ fun TracerouteScreen(navController: NavController) {
                 }
             }
 
-            Button(
+            AppButton(
                 onClick = { if (isTracing) isTracing = false else onStartClick() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = (target.isNotBlank() || isTracing) && !isResolving
@@ -347,7 +347,6 @@ fun TracerouteScreen(navController: NavController) {
                     HopCard(hop)
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 
@@ -364,7 +363,7 @@ fun TracerouteScreen(navController: NavController) {
                     )
                     Spacer(Modifier.height(8.dp))
                     resolvedIps.forEach { resolvedIp ->
-                        Card(
+                        AppCard(
                             onClick = {
                                 showIpSelectionDialog = false
                                 startTraceroute(resolvedIp.ip)
@@ -442,9 +441,8 @@ fun TracerouteScreen(navController: NavController) {
 
 @Composable
 private fun HopCard(hop: TracerouteHop) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(12.dp),

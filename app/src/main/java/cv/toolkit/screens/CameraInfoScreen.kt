@@ -25,9 +25,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 data class CameraInfo(
     val id: String,
@@ -70,20 +74,16 @@ fun CameraInfoScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.camera_info_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -94,7 +94,7 @@ fun CameraInfoScreen(navController: NavController) {
         ) {
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -120,7 +120,7 @@ fun CameraInfoScreen(navController: NavController) {
 
             // Camera count summary
             if (cameras.isNotEmpty()) {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 ) {
@@ -153,12 +153,11 @@ fun CameraInfoScreen(navController: NavController) {
 
                 // Camera selector
                 if (cameras.size > 1) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                         cameras.forEachIndexed { index, camera ->
-                            SegmentedButton(
+                            AppSegment(
                                 selected = selectedCameraIndex == index,
                                 onClick = { selectedCameraIndex = index },
-                                shape = SegmentedButtonDefaults.itemShape(index, cameras.size),
                                 icon = {
                                     Icon(
                                         when (camera.facing) {
@@ -269,7 +268,7 @@ fun CameraInfoScreen(navController: NavController) {
 
                     // Copy button
                     item {
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = {
                                 val text = buildCameraInfoText(camera)
                                 scope.launch {
@@ -292,7 +291,7 @@ fun CameraInfoScreen(navController: NavController) {
                 // Empty state
                 if (cameras.isEmpty() && errorMessage == null) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                         ) {
@@ -314,7 +313,6 @@ fun CameraInfoScreen(navController: NavController) {
                 }
 
                 item {
-                    BannerAd(modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -329,9 +327,8 @@ private fun CameraDetailCard(
 ) {
     if (items.isEmpty()) return
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,5 +1,7 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.SimpleBarChart
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -24,6 +25,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class StationReading(val name: String, val value: Double)
 
@@ -118,21 +122,16 @@ fun SgEnvironmentScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG Environment") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        bottomBar = { BannerAd() },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -150,7 +149,7 @@ fun SgEnvironmentScreen(navController: NavController) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(errorMessage ?: "", color = MaterialTheme.colorScheme.error)
                             Spacer(Modifier.height(8.dp))
-                            Button(onClick = { loadData() }) { Text("Retry") }
+                            AppButton(onClick = { loadData() }) { Text("Retry") }
                         }
                     }
                 }
@@ -167,7 +166,7 @@ fun SgEnvironmentScreen(navController: NavController) {
                             val avgHumidity = if (humidity.isNotEmpty()) humidity.map { it.value }.average() else 0.0
                             val avgWind = if (windSpeed.isNotEmpty()) windSpeed.map { it.value }.average() else 0.0
 
-                            Card(
+                            AppCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                             ) {
@@ -306,9 +305,8 @@ private fun StationCard(
     value: String,
     valueColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),

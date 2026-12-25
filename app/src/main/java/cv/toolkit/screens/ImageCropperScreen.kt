@@ -38,11 +38,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private data class CropRatio(val name: String, val ratioW: Float, val ratioH: Float)
 
@@ -175,35 +179,31 @@ fun ImageCropperScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Image Cropper") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Button(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                AppButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                     Icon(Icons.Filled.Image, null, Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Select Image")
                 }
 
                 if (originalBitmap == null && !isProcessing) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                     ) {
@@ -226,13 +226,13 @@ fun ImageCropperScreen(navController: NavController) {
 
                 originalBitmap?.let { bitmap ->
                     // Aspect ratio presets
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("Aspect Ratio", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(8.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(cropRatios) { ratio ->
-                                    FilterChip(
+                                    AppFilterChip(
                                         selected = selectedRatio == ratio,
                                         onClick = {
                                             selectedRatio = ratio
@@ -249,7 +249,7 @@ fun ImageCropperScreen(navController: NavController) {
                     }
 
                     // Crop area with overlay
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -315,7 +315,7 @@ fun ImageCropperScreen(navController: NavController) {
 
                     // Result preview
                     croppedBitmap?.let { cropped ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        AppCard() {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text("Result", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -332,14 +332,14 @@ fun ImageCropperScreen(navController: NavController) {
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     }
 
-                    Button(onClick = { cropImage() }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                    AppButton(onClick = { cropImage() }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                         Icon(Icons.Filled.Crop, null, Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Crop Image")
                     }
 
                     if (croppedBytes != null) {
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = {
                                 val baseName = originalName.substringBeforeLast(".")
                                 saveLauncher.launch("${baseName}_cropped.png")
@@ -353,7 +353,6 @@ fun ImageCropperScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

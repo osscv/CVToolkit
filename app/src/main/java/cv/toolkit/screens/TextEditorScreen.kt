@@ -36,11 +36,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppFilterChip
 
 private enum class TextSizeOption(val label: String, val size: Int) {
     Small("S", 12),
@@ -319,7 +321,7 @@ fun TextEditorScreen(navController: NavController) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = {
                     Column {
                         Text(displayTitle, maxLines = 1)
@@ -420,7 +422,7 @@ fun TextEditorScreen(navController: NavController) {
                                     ) {
                                         Text("Text Size: ")
                                         TextSizeOption.entries.forEach { option ->
-                                            FilterChip(
+                                            AppFilterChip(
                                                 selected = textSizeOption == option,
                                                 onClick = {
                                                     textSizeOption = option
@@ -442,14 +444,10 @@ fun TextEditorScreen(navController: NavController) {
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -668,7 +666,6 @@ fun TextEditorScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 
@@ -678,7 +675,7 @@ fun TextEditorScreen(navController: NavController) {
             onDismissRequest = { showGoToLineDialog = false },
             title = { Text("Go to Line") },
             text = {
-                OutlinedTextField(
+                AppTextField(
                     value = goToLineInput,
                     onValueChange = { goToLineInput = it.filter { c -> c.isDigit() } },
                     label = { Text("Line number (1-$lineCount)") },
@@ -738,7 +735,7 @@ private fun FindReplaceBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                OutlinedTextField(
+                AppTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
                     modifier = Modifier.weight(1f),
@@ -768,7 +765,7 @@ private fun FindReplaceBar(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                FilterChip(
+                AppFilterChip(
                     selected = caseSensitive,
                     onClick = { onCaseSensitiveToggle(!caseSensitive) },
                     label = { Text("Aa", fontSize = 11.sp) },
@@ -784,7 +781,7 @@ private fun FindReplaceBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                OutlinedTextField(
+                AppTextField(
                     value = replaceQuery,
                     onValueChange = onReplaceQueryChange,
                     modifier = Modifier.weight(1f),

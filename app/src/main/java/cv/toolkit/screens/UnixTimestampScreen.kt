@@ -15,11 +15,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,20 +132,16 @@ fun UnixTimestampScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Unix Timestamp") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -152,7 +152,7 @@ fun UnixTimestampScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Current timestamp card
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
@@ -223,9 +223,8 @@ fun UnixTimestampScreen(navController: NavController) {
             HorizontalDivider()
 
             // Timestamp to Date conversion
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -235,7 +234,7 @@ fun UnixTimestampScreen(navController: NavController) {
                     )
                     Spacer(Modifier.height(12.dp))
 
-                    OutlinedTextField(
+                    AppTextField(
                         value = timestampInput,
                         onValueChange = { timestampInput = it },
                         label = { Text("Unix Timestamp") },
@@ -257,7 +256,7 @@ fun UnixTimestampScreen(navController: NavController) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = {
                                 timestampInput = currentTimestamp.toString()
                             },
@@ -267,7 +266,7 @@ fun UnixTimestampScreen(navController: NavController) {
                             Spacer(Modifier.width(4.dp))
                             Text("Now")
                         }
-                        Button(
+                        AppButton(
                             onClick = { convertTimestampToDate() },
                             modifier = Modifier.weight(1f),
                             enabled = timestampInput.isNotBlank()
@@ -280,7 +279,7 @@ fun UnixTimestampScreen(navController: NavController) {
 
                     convertedDate?.let { result ->
                         Spacer(Modifier.height(12.dp))
-                        Card(
+                        AppCard(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
@@ -321,9 +320,8 @@ fun UnixTimestampScreen(navController: NavController) {
             }
 
             // Date to Timestamp conversion
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -333,7 +331,7 @@ fun UnixTimestampScreen(navController: NavController) {
                     )
                     Spacer(Modifier.height(12.dp))
 
-                    OutlinedTextField(
+                    AppTextField(
                         value = dateInput,
                         onValueChange = { dateInput = it },
                         label = { Text("Date & Time") },
@@ -355,7 +353,7 @@ fun UnixTimestampScreen(navController: NavController) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = {
                                 val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
                                 dateInput = sdf.format(Date())
@@ -366,7 +364,7 @@ fun UnixTimestampScreen(navController: NavController) {
                             Spacer(Modifier.width(4.dp))
                             Text("Now")
                         }
-                        Button(
+                        AppButton(
                             onClick = { convertDateToTimestamp() },
                             modifier = Modifier.weight(1f),
                             enabled = dateInput.isNotBlank()
@@ -379,7 +377,7 @@ fun UnixTimestampScreen(navController: NavController) {
 
                     convertedTimestamp?.let { result ->
                         Spacer(Modifier.height(12.dp))
-                        Card(
+                        AppCard(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                         ) {
                             Row(
@@ -422,7 +420,7 @@ fun UnixTimestampScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -447,7 +445,7 @@ fun UnixTimestampScreen(navController: NavController) {
             }
 
             // Reference card
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             ) {
@@ -464,7 +462,6 @@ fun UnixTimestampScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

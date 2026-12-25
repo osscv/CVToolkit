@@ -29,11 +29,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class SlideItem(
     val uri: Uri,
@@ -107,21 +110,17 @@ fun SlidesToPdfScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.slides_to_pdf_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -138,7 +137,7 @@ fun SlidesToPdfScreen(navController: NavController) {
                 Spacer(Modifier.height(4.dp))
 
                 // Info note at top
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
@@ -163,7 +162,7 @@ fun SlidesToPdfScreen(navController: NavController) {
                 }
 
                 // Add slides button
-                Button(
+                AppButton(
                     onClick = { imagePickerLauncher.launch("image/*") },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !isConverting
@@ -175,7 +174,7 @@ fun SlidesToPdfScreen(navController: NavController) {
 
                 // Empty state
                 if (slides.isEmpty() && !isConverting) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -240,9 +239,8 @@ fun SlidesToPdfScreen(navController: NavController) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         itemsIndexed(slides, key = { index, item -> "${item.uri}_$index" }) { index, item ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            AppCard(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
                                     modifier = Modifier.padding(8.dp),
@@ -359,9 +357,8 @@ fun SlidesToPdfScreen(navController: NavController) {
                     )
 
                     // Page size dropdown
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -374,7 +371,7 @@ fun SlidesToPdfScreen(navController: NavController) {
                                 expanded = pageSizeMenuExpanded,
                                 onExpandedChange = { pageSizeMenuExpanded = it }
                             ) {
-                                OutlinedTextField(
+                                AppTextField(
                                     value = pageSize.label,
                                     onValueChange = {},
                                     readOnly = true,
@@ -383,8 +380,7 @@ fun SlidesToPdfScreen(navController: NavController) {
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
+                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                                 )
                                 ExposedDropdownMenu(
                                     expanded = pageSizeMenuExpanded,
@@ -407,9 +403,8 @@ fun SlidesToPdfScreen(navController: NavController) {
                     }
 
                     // Slide numbers toggle
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
@@ -439,9 +434,8 @@ fun SlidesToPdfScreen(navController: NavController) {
 
                     // Progress bar
                     if (isConverting) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier
@@ -466,7 +460,7 @@ fun SlidesToPdfScreen(navController: NavController) {
                     }
 
                     // Convert button
-                    Button(
+                    AppButton(
                         onClick = {
                             isConverting = true
                             conversionProgress = 0f
@@ -514,7 +508,6 @@ fun SlidesToPdfScreen(navController: NavController) {
             }
 
             // Banner ad at bottom
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

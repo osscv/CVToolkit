@@ -24,9 +24,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
 import org.json.*
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private enum class JsonAction { FORMAT, MINIFY, VALIDATE }
 
@@ -98,20 +103,16 @@ fun JsonFormatterScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.json_formatter_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -122,7 +123,7 @@ fun JsonFormatterScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Input
-            OutlinedTextField(
+            AppTextField(
                 value = inputText,
                 onValueChange = {
                     inputText = it
@@ -152,7 +153,7 @@ fun JsonFormatterScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         scope.launch {
                             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -166,7 +167,7 @@ fun JsonFormatterScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Paste", maxLines = 1)
                 }
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = { loadSample() },
                     modifier = Modifier.weight(1f)
                 ) {
@@ -177,9 +178,8 @@ fun JsonFormatterScreen(navController: NavController) {
             }
 
             // Indent size selector
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
@@ -191,7 +191,7 @@ fun JsonFormatterScreen(navController: NavController) {
                     Text("Indent:", style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(2, 3, 4).forEach { size ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = indentSize == size,
                                 onClick = { indentSize = size },
                                 label = { Text("${size}sp") }
@@ -206,7 +206,7 @@ fun JsonFormatterScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
+                AppButton(
                     onClick = { process(JsonAction.FORMAT) },
                     modifier = Modifier.weight(1f),
                     enabled = inputText.isNotBlank()
@@ -215,7 +215,7 @@ fun JsonFormatterScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Format")
                 }
-                Button(
+                AppButton(
                     onClick = { process(JsonAction.MINIFY) },
                     modifier = Modifier.weight(1f),
                     enabled = inputText.isNotBlank()
@@ -224,7 +224,7 @@ fun JsonFormatterScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Minify")
                 }
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = { process(JsonAction.VALIDATE) },
                     modifier = Modifier.weight(1f),
                     enabled = inputText.isNotBlank()
@@ -237,7 +237,7 @@ fun JsonFormatterScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let { msg ->
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -259,7 +259,7 @@ fun JsonFormatterScreen(navController: NavController) {
 
             // Valid badge
             if (showOutput && errorMessage == null) {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF2E7D32).copy(alpha = 0.1f))
                 ) {
@@ -276,9 +276,8 @@ fun JsonFormatterScreen(navController: NavController) {
 
             // Stats
             stats?.let { s ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Statistics", style = MaterialTheme.typography.labelLarge)
@@ -309,9 +308,8 @@ fun JsonFormatterScreen(navController: NavController) {
 
             // Output
             if (showOutput && outputText.isNotEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -371,7 +369,6 @@ fun JsonFormatterScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

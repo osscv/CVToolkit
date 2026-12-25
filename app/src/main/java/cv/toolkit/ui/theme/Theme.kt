@@ -1,6 +1,8 @@
 package cv.toolkit.ui.theme
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -9,137 +11,162 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-// ─── Dark scheme — terminal at night ────────────────────────────────────────
-private val DarkScheme = darkColorScheme(
-    primary           = SignalCyan70,
-    onPrimary         = SignalCyan10,
-    primaryContainer  = SignalCyan30,
-    onPrimaryContainer = SignalCyan90,
+private val LightScheme = lightColorScheme(
+    primary = Violet40,
+    onPrimary = Color.White,
+    primaryContainer = Violet90,
+    onPrimaryContainer = Violet10,
+    inversePrimary = Violet80,
 
-    secondary           = TerminalGreen60,
-    onSecondary         = TerminalGreen10,
-    secondaryContainer  = TerminalGreen20,
-    onSecondaryContainer = TerminalGreen90,
+    secondary = Color(0xFF5B5670),
+    onSecondary = Color.White,
+    secondaryContainer = Violet95,
+    onSecondaryContainer = Violet20,
 
-    tertiary           = Amber60,
-    onTertiary         = Amber20,
-    tertiaryContainer  = Amber20,
-    onTertiaryContainer = Amber90,
+    tertiary = Gold40,
+    onTertiary = Color.White,
+    tertiaryContainer = Gold90,
+    onTertiaryContainer = Gold20,
 
-    error           = Alarm80,
-    onError         = Alarm20,
-    errorContainer  = Alarm20,
-    onErrorContainer = Alarm90,
+    error = Color(0xFFC81E1E),
+    onError = Color.White,
+    errorContainer = Color(0xFFFFE4E1),
+    onErrorContainer = Color(0xFF5C0A0A),
 
-    background        = Ink05,
-    onBackground      = Ink90,
-    surface           = Ink10,
-    onSurface         = Ink90,
-    surfaceVariant    = Ink20,
-    onSurfaceVariant  = Ink70,
-    surfaceTint       = SignalCyan70,
-    inverseSurface    = Ink90,
-    inverseOnSurface  = Ink15,
-    inversePrimary    = SignalCyan40,
+    background = PageLight,
+    onBackground = InkLight,
+    surface = CardLight,
+    onSurface = InkLight,
+    surfaceVariant = FieldLight,
+    onSurfaceVariant = InkMutedLight,
+    surfaceTint = Color.Transparent,
+    inverseSurface = Color(0xFF2A2934),
+    inverseOnSurface = Color(0xFFF4F3FA),
 
-    surfaceContainerLowest = Ink05,
-    surfaceContainerLow    = Ink10,
-    surfaceContainer       = Ink15,
-    surfaceContainerHigh   = Ink20,
-    surfaceContainerHighest = Ink25,
-    surfaceBright          = Ink30,
-    surfaceDim             = Ink05,
+    // Dialogs, menus, sheets and the nav bar are all plain white surfaces.
+    surfaceBright = CardLight,
+    surfaceDim = TrackLight,
+    surfaceContainerLowest = CardLight,
+    surfaceContainerLow = CardLight,
+    surfaceContainer = CardLight,
+    surfaceContainerHigh = CardLight,
+    surfaceContainerHighest = TrackLight,
 
-    outline         = Ink50,
-    outlineVariant  = Ink25,
-    scrim           = Color.Black,
+    outline = OutlineLight,
+    outlineVariant = HairlineLight,
+    scrim = Color.Black,
 )
 
-// ─── Light scheme — paper terminal ─────────────────────────────────────────
-private val LightScheme = lightColorScheme(
-    primary           = SignalCyan40,
-    onPrimary         = Color.White,
-    primaryContainer  = SignalCyan95,
-    onPrimaryContainer = SignalCyan10,
+private val DarkScheme = darkColorScheme(
+    primary = Violet80,
+    onPrimary = Violet10,
+    primaryContainer = Violet20,
+    onPrimaryContainer = Violet90,
+    inversePrimary = Violet40,
 
-    secondary           = TerminalGreen40,
-    onSecondary         = Color.White,
-    secondaryContainer  = TerminalGreen90,
-    onSecondaryContainer = TerminalGreen10,
+    secondary = Color(0xFFC9C4DC),
+    onSecondary = Color(0xFF2D2A3B),
+    secondaryContainer = Color(0xFF2A2440),
+    onSecondaryContainer = Violet90,
 
-    tertiary           = Amber40,
-    onTertiary         = Color.White,
-    tertiaryContainer  = Amber90,
-    onTertiaryContainer = Amber20,
+    tertiary = Gold80,
+    onTertiary = Gold20,
+    tertiaryContainer = Gold30,
+    onTertiaryContainer = Gold90,
 
-    error           = Alarm40,
-    onError         = Color.White,
-    errorContainer  = Alarm90,
-    onErrorContainer = Alarm10,
+    error = Color(0xFFFF8A80),
+    onError = Color(0xFF4A0505),
+    errorContainer = Color(0xFF4A1515),
+    onErrorContainer = Color(0xFFFFDAD6),
 
-    background        = Paper99,
-    onBackground      = Ink10,
-    surface           = Paper100,
-    onSurface         = Ink10,
-    surfaceVariant    = Paper95,
-    onSurfaceVariant  = Ink40,
-    surfaceTint       = SignalCyan40,
-    inverseSurface    = Ink20,
-    inverseOnSurface  = Paper95,
-    inversePrimary    = SignalCyan70,
+    background = PageDark,
+    onBackground = InkDark,
+    surface = CardDark,
+    onSurface = InkDark,
+    surfaceVariant = FieldDark,
+    onSurfaceVariant = InkMutedDark,
+    surfaceTint = Color.Transparent,
+    inverseSurface = InkDark,
+    inverseOnSurface = Color(0xFF1E1E24),
 
-    surfaceContainerLowest = Paper100,
-    surfaceContainerLow    = Paper99,
-    surfaceContainer       = Paper97,
-    surfaceContainerHigh   = Paper95,
-    surfaceContainerHighest = Paper90,
-    surfaceBright          = Paper100,
-    surfaceDim             = Paper95,
+    surfaceBright = Color(0xFF34343E),
+    surfaceDim = PageDark,
+    surfaceContainerLowest = PageDark,
+    surfaceContainerLow = CardDark,
+    surfaceContainer = CardDark,
+    surfaceContainerHigh = CardHighDark,
+    surfaceContainerHighest = TrackDark,
 
-    outline         = Paper70,
-    outlineVariant  = Paper90,
-    scrim           = Color.Black,
+    outline = OutlineDark,
+    outlineVariant = HairlineDark,
+    scrim = Color.Black,
 )
 
 @Composable
 fun CVToolkitTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Custom brand identity by default. Opt-in to Material You via this flag.
     dynamicColor: Boolean = false,
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkScheme
-        else      -> LightScheme
+    val context = LocalContext.current
+    val base = if (darkTheme) DarkScheme else LightScheme
+    val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // Take the accents from the wallpaper but keep our neutrals, so the page/card
+        // hierarchy looks the same whichever palette is active.
+        val dynamic = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        base.copy(
+            primary = dynamic.primary,
+            onPrimary = dynamic.onPrimary,
+            primaryContainer = dynamic.primaryContainer,
+            onPrimaryContainer = dynamic.onPrimaryContainer,
+            inversePrimary = dynamic.inversePrimary,
+            secondary = dynamic.secondary,
+            onSecondary = dynamic.onSecondary,
+            secondaryContainer = dynamic.secondaryContainer,
+            onSecondaryContainer = dynamic.onSecondaryContainer,
+            tertiary = dynamic.tertiary,
+            onTertiary = dynamic.onTertiary,
+            tertiaryContainer = dynamic.tertiaryContainer,
+            onTertiaryContainer = dynamic.onTertiaryContainer,
+        )
+    } else base
+
+    val extended = (if (darkTheme) DarkExtendedColors else LightExtendedColors).let {
+        if (dynamicColor) it.copy(headerTint = colorScheme.primaryContainer) else it
     }
 
-    // Sync system bar icon contrast with the theme background.
-    // Bar transparency is already handled by `enableEdgeToEdge()` in MainActivity.
+    // Icon contrast for the transparent system bars set up by enableEdgeToEdge().
     val view = LocalView.current
-    if (!view.isInEditMode) {
+    val window = view.context.findActivity()?.window
+    if (!view.isInEditMode && window != null) {
         SideEffect {
-            val window = (view.context as Activity).window
-            val controller = WindowCompat.getInsetsController(window, view)
-            val lightBg = colorScheme.background.luminance() > 0.5f
-            controller.isAppearanceLightStatusBars = lightBg
-            controller.isAppearanceLightNavigationBars = lightBg
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography  = Typography,
-        shapes      = AppShapes,
-        content     = content,
-    )
+    CompositionLocalProvider(LocalExtendedColors provides extended) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            shapes = AppShapes,
+            content = content,
+        )
+    }
+}
+
+/** Unwraps ContextWrappers; a composition's context is not always the Activity itself. */
+tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

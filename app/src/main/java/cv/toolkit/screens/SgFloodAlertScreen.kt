@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -24,6 +23,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class FloodReading(
     val areaDesc: String?,
@@ -121,7 +123,7 @@ fun SgFloodAlertScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG Flood Alerts") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -135,7 +137,6 @@ fun SgFloodAlertScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         when {
             isLoading && readings.isEmpty() -> {
@@ -170,7 +171,7 @@ fun SgFloodAlertScreen(navController: NavController) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text("Error: $errorMessage", color = MaterialTheme.colorScheme.error)
                         Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { fetchAlerts() }) {
+                        AppButton(onClick = { fetchAlerts() }) {
                             Text("Retry")
                         }
                     }
@@ -188,7 +189,7 @@ fun SgFloodAlertScreen(navController: NavController) {
                     // Status card
                     item {
                         if (readings.isEmpty()) {
-                            Card(
+                            AppCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(
                                     containerColor = Color(0xFF4CAF50).copy(alpha = 0.15f)
@@ -221,7 +222,7 @@ fun SgFloodAlertScreen(navController: NavController) {
                                 }
                             }
                         } else {
-                            Card(
+                            AppCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(
                                     containerColor = Color(0xFFD32F2F).copy(alpha = 0.15f)
@@ -259,7 +260,7 @@ fun SgFloodAlertScreen(navController: NavController) {
                     // Alert cards
                     items(readings) { reading ->
                         val color = severityColor(reading.severity)
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = color.copy(alpha = 0.1f)

@@ -32,11 +32,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -217,35 +224,31 @@ fun ImageWatermarkScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.image_watermark_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Button(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                AppButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                     Icon(Icons.Filled.Image, null, Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Select Image")
                 }
 
                 if (originalBitmap == null && !isProcessing) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                     ) {
@@ -268,7 +271,7 @@ fun ImageWatermarkScreen(navController: NavController) {
 
                 originalBitmap?.let { source ->
                     // Preview
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Image(
                             bitmap = source.asImageBitmap(),
                             contentDescription = "Source",
@@ -278,27 +281,25 @@ fun ImageWatermarkScreen(navController: NavController) {
                     }
 
                     // Mode selector
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
+                    AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
+                        AppSegment(
                             selected = watermarkMode == 0,
-                            onClick = { watermarkMode = 0; resultBitmap = null; resultBytes = null },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2)
+                            onClick = { watermarkMode = 0; resultBitmap = null; resultBytes = null }
                         ) { Text("Text") }
-                        SegmentedButton(
+                        AppSegment(
                             selected = watermarkMode == 1,
-                            onClick = { watermarkMode = 1; resultBitmap = null; resultBytes = null },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2)
+                            onClick = { watermarkMode = 1; resultBitmap = null; resultBytes = null }
                         ) { Text("Image") }
                     }
 
                     if (watermarkMode == 0) {
                         // Text watermark settings
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        AppCard() {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text("Text Watermark", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.height(12.dp))
 
-                                OutlinedTextField(
+                                AppTextField(
                                     value = watermarkText,
                                     onValueChange = { watermarkText = it; resultBitmap = null; resultBytes = null },
                                     label = { Text("Watermark text") },
@@ -322,7 +323,7 @@ fun ImageWatermarkScreen(navController: NavController) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     textColors.forEach { (color, name) ->
-                                        FilterChip(
+                                        AppFilterChip(
                                             selected = textColor == color,
                                             onClick = { textColor = color; resultBitmap = null; resultBytes = null },
                                             label = { Text(name, style = MaterialTheme.typography.labelSmall) }
@@ -337,12 +338,12 @@ fun ImageWatermarkScreen(navController: NavController) {
                         }
                     } else {
                         // Image watermark settings
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        AppCard() {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text("Image Watermark", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.height(12.dp))
 
-                                OutlinedButton(
+                                AppSecondaryButton(
                                     onClick = { watermarkImagePicker.launch("image/*") },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -372,7 +373,7 @@ fun ImageWatermarkScreen(navController: NavController) {
                     }
 
                     // Position and tiling
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Tiled pattern", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -389,7 +390,7 @@ fun ImageWatermarkScreen(navController: NavController) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             for (col in 0..2) {
                                                 val idx = row * 3 + col
-                                                FilterChip(
+                                                AppFilterChip(
                                                     selected = positionIndex == idx,
                                                     onClick = { positionIndex = idx; resultBitmap = null; resultBytes = null },
                                                     label = { Text(positions[idx], style = MaterialTheme.typography.labelSmall) },
@@ -409,7 +410,7 @@ fun ImageWatermarkScreen(navController: NavController) {
                         }
                     }
 
-                    Button(
+                    AppButton(
                         onClick = { applyWatermark() },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isProcessing && (watermarkMode == 0 || watermarkBitmap != null)
@@ -421,7 +422,7 @@ fun ImageWatermarkScreen(navController: NavController) {
 
                     // Result
                     resultBitmap?.let { result ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        AppCard() {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text("Result", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -439,7 +440,7 @@ fun ImageWatermarkScreen(navController: NavController) {
                                 )
                             }
                         }
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = {
                                 val baseName = originalName.substringBeforeLast(".")
                                 saveLauncher.launch("${baseName}_watermarked.png")
@@ -454,7 +455,6 @@ fun ImageWatermarkScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

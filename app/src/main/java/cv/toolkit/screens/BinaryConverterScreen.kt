@@ -16,8 +16,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 enum class BaseConverterMode {
     ENCODE, DECODE
@@ -126,20 +132,16 @@ fun BinaryConverterScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Base Converter") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -149,27 +151,25 @@ fun BinaryConverterScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Mode selector
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
+                AppSegment(
                     selected = mode == BaseConverterMode.ENCODE,
                     onClick = {
                         mode = BaseConverterMode.ENCODE
                         inputText = ""
                         outputText = ""
                     },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
                     icon = { Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp)) }
                 ) {
                     Text("Encode")
                 }
-                SegmentedButton(
+                AppSegment(
                     selected = mode == BaseConverterMode.DECODE,
                     onClick = {
                         mode = BaseConverterMode.DECODE
                         inputText = ""
                         outputText = ""
                     },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
                     icon = { Icon(Icons.Filled.LockOpen, null, modifier = Modifier.size(18.dp)) }
                 ) {
                     Text("Decode")
@@ -178,16 +178,15 @@ fun BinaryConverterScreen(navController: NavController) {
 
             // Common bases quick selector
             Text("Quick Select", style = MaterialTheme.typography.labelMedium)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                 NumberBase.commonBases.forEachIndexed { index, base ->
-                    SegmentedButton(
+                    AppSegment(
                         selected = selectedBase == base,
                         onClick = {
                             selectedBase = base
                             inputText = ""
                             outputText = ""
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index, NumberBase.commonBases.size)
+                        }
                     ) {
                         Text(base.shortLabel, style = MaterialTheme.typography.labelSmall)
                     }
@@ -207,7 +206,7 @@ fun BinaryConverterScreen(navController: NavController) {
                     onExpandedChange = { baseDropdownExpanded = it },
                     modifier = Modifier.width(200.dp)
                 ) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = selectedBase.label,
                         onValueChange = {},
                         readOnly = true,
@@ -246,7 +245,7 @@ fun BinaryConverterScreen(navController: NavController) {
             }
 
             // Input field
-            OutlinedTextField(
+            AppTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
                 label = {
@@ -283,7 +282,7 @@ fun BinaryConverterScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         scope.launch {
                             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -297,7 +296,7 @@ fun BinaryConverterScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Paste")
                 }
-                Button(
+                AppButton(
                     onClick = {
                         val temp = outputText
                         mode = if (mode == BaseConverterMode.ENCODE) BaseConverterMode.DECODE else BaseConverterMode.ENCODE
@@ -314,7 +313,7 @@ fun BinaryConverterScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -328,11 +327,10 @@ fun BinaryConverterScreen(navController: NavController) {
             }
 
             // Output field
-            Card(
+            AppCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    .weight(1f)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
@@ -373,9 +371,8 @@ fun BinaryConverterScreen(navController: NavController) {
             }
 
             // Reference card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text("Character 'A' (65) in different bases:", style = MaterialTheme.typography.labelMedium)
@@ -400,7 +397,6 @@ fun BinaryConverterScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

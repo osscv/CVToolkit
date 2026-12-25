@@ -13,9 +13,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import java.text.SimpleDateFormat
 import java.util.*
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -99,20 +103,16 @@ fun DateCalculatorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Date Calculator") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -148,7 +148,6 @@ fun DateCalculatorScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -215,14 +214,13 @@ private fun DaysBetweenTab() {
     }
 
     // Start date
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Start Date", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            AppSecondaryButton(
                 onClick = { showStartPicker = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -234,14 +232,13 @@ private fun DaysBetweenTab() {
     }
 
     // End date
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("End Date", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            AppSecondaryButton(
                 onClick = { showEndPicker = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -253,9 +250,8 @@ private fun DaysBetweenTab() {
     }
 
     // Include end date toggle
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
@@ -287,7 +283,7 @@ private fun DaysBetweenTab() {
     val finalMonths = adjustedMonths + carryMonth + (years * 12)
     val finalDaysInMonthBreakdown = if (carryMonth > 0) adjustedDays - 30 else adjustedDays
 
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
@@ -364,14 +360,13 @@ private fun AddSubtractTab() {
     }
 
     // Start date
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Start Date", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            AppSecondaryButton(
                 onClick = { showDatePicker = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -383,9 +378,8 @@ private fun AddSubtractTab() {
     }
 
     // Add / Subtract toggle
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Operation", style = MaterialTheme.typography.labelLarge)
@@ -394,7 +388,7 @@ private fun AddSubtractTab() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                AppFilterChip(
                     selected = isAdd,
                     onClick = { isAdd = true },
                     label = { Text("Add") },
@@ -403,7 +397,7 @@ private fun AddSubtractTab() {
                     } else null,
                     modifier = Modifier.weight(1f)
                 )
-                FilterChip(
+                AppFilterChip(
                     selected = !isAdd,
                     onClick = { isAdd = false },
                     label = { Text("Subtract") },
@@ -417,9 +411,8 @@ private fun AddSubtractTab() {
     }
 
     // Duration inputs
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -428,14 +421,14 @@ private fun AddSubtractTab() {
             Text("Duration", style = MaterialTheme.typography.labelLarge)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                AppTextField(
                     value = yearsInput,
                     onValueChange = { yearsInput = it.filter { c -> c.isDigit() } },
                     label = { Text("Years") },
                     modifier = Modifier.weight(1f),
                     singleLine = true
                 )
-                OutlinedTextField(
+                AppTextField(
                     value = monthsInput,
                     onValueChange = { monthsInput = it.filter { c -> c.isDigit() } },
                     label = { Text("Months") },
@@ -444,14 +437,14 @@ private fun AddSubtractTab() {
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                AppTextField(
                     value = weeksInput,
                     onValueChange = { weeksInput = it.filter { c -> c.isDigit() } },
                     label = { Text("Weeks") },
                     modifier = Modifier.weight(1f),
                     singleLine = true
                 )
-                OutlinedTextField(
+                AppTextField(
                     value = daysInput,
                     onValueChange = { daysInput = it.filter { c -> c.isDigit() } },
                     label = { Text("Days") },
@@ -482,7 +475,7 @@ private fun AddSubtractTab() {
     }
 
     resultDate?.let { result ->
-        Card(
+        AppCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
         ) {
@@ -551,14 +544,13 @@ private fun AgeCalculatorTab() {
     }
 
     // Birth date
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Date of Birth", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            AppSecondaryButton(
                 onClick = { showDatePicker = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -571,7 +563,7 @@ private fun AgeCalculatorTab() {
 
     // Validation
     if (!birthDate.before(today)) {
-        Card(
+        AppCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
         ) {
@@ -600,7 +592,7 @@ private fun AgeCalculatorTab() {
     val daysUntilBirthday = daysBetween(today, nextBirthday)
 
     // Exact age
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
@@ -621,9 +613,8 @@ private fun AgeCalculatorTab() {
     }
 
     // Details
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -640,7 +631,7 @@ private fun AgeCalculatorTab() {
     }
 
     // Next birthday
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
     ) {

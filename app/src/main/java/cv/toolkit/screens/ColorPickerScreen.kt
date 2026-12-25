@@ -37,10 +37,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class PickedColor(
     val red: Int,
@@ -107,7 +109,7 @@ fun ColorPickerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Color Picker") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -124,15 +126,11 @@ fun ColorPickerScreen(navController: NavController) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = "Copy all")
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             LazyColumn(
@@ -141,7 +139,7 @@ fun ColorPickerScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Button(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                    AppButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                         Icon(Icons.Filled.Image, null, Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Select Image")
@@ -150,7 +148,7 @@ fun ColorPickerScreen(navController: NavController) {
 
                 if (bitmap == null && !isProcessing) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                         ) {
@@ -172,7 +170,7 @@ fun ColorPickerScreen(navController: NavController) {
                 bitmap?.let { bmp ->
                     // Image with tap
                     item {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -215,7 +213,7 @@ fun ColorPickerScreen(navController: NavController) {
                     // Current color display
                     currentColor?.let { color ->
                         item {
-                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            AppCard() {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(
@@ -261,9 +259,8 @@ fun ColorPickerScreen(navController: NavController) {
                         }
 
                         items(pickedColors.reversed()) { color ->
-                            Card(
-                                onClick = { currentColor = color },
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            AppCard(
+                                onClick = { currentColor = color }
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -295,7 +292,6 @@ fun ColorPickerScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

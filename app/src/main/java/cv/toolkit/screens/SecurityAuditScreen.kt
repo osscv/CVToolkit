@@ -34,8 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import java.io.File
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
 
 data class SecurityCheck(
     val name: String,
@@ -260,20 +261,16 @@ fun SecurityAuditScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.security_audit_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             LazyColumn(
@@ -301,7 +298,6 @@ fun SecurityAuditScreen(navController: NavController) {
 
                 item { Spacer(Modifier.height(8.dp)) }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -320,9 +316,8 @@ private fun SecurityScoreHeader(
         label = "scoreAnimation"
     )
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
@@ -412,9 +407,8 @@ private fun SecurityCheckCard(check: SecurityCheck) {
     val statusIcon = if (check.isPassed) Icons.Filled.CheckCircle else Icons.Filled.Warning
     val statusText = if (check.isPassed) "Secure" else "At Risk"
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

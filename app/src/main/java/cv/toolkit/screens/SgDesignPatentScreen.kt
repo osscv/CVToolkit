@@ -17,7 +17,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,6 +26,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 private const val API_KEY = "v2:3628e11212324251b93eccb69f46844aa70b7877ab736bf17f2f75deb7c19c0b:bmc3TaMdW9V-4pdcz5quf7qP-4VCHR2B"
 private const val DESIGNS_URL = "https://api.data.gov.sg/v1/technology/ipos/designs"
@@ -129,21 +132,16 @@ fun SgDesignPatentScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG IP Applications") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        bottomBar = { BannerAd(modifier = Modifier.fillMaxWidth()) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -180,7 +178,7 @@ fun SgDesignPatentScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Info card
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
@@ -201,14 +199,13 @@ fun SgDesignPatentScreen(navController: NavController) {
                 }
 
                 // Date picker card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Lodgement Date", style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = { showDatePicker = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -217,7 +214,7 @@ fun SgDesignPatentScreen(navController: NavController) {
                             Text(selectedDate.format(dateFormatter))
                         }
                         Spacer(Modifier.height(8.dp))
-                        Button(
+                        AppButton(
                             onClick = { fetchData(selectedDate) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -237,7 +234,7 @@ fun SgDesignPatentScreen(navController: NavController) {
 
                 // Error
                 errorMessage?.let { error ->
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                     ) {
@@ -256,7 +253,7 @@ fun SgDesignPatentScreen(navController: NavController) {
                     val label = if (selectedTab == 0) "design" else "patent"
 
                     // Count card
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                     ) {
@@ -347,9 +344,8 @@ private fun ApplicationCard(item: Map<String, Any>) {
         else -> Color.Gray
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(

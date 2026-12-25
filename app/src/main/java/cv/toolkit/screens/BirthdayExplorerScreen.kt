@@ -1,5 +1,7 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.SimpleBarChart
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -31,6 +32,9 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSecondaryButton
 
 private data class BirthRecord(
     val date: String?,
@@ -176,20 +180,16 @@ fun BirthdayExplorerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Birthday Explorer") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -204,7 +204,7 @@ fun BirthdayExplorerScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Info card
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
                 ) {
@@ -223,14 +223,13 @@ fun BirthdayExplorerScreen(navController: NavController) {
                 }
 
                 // Date picker card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Select your birthday", style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = { showDatePicker = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -253,7 +252,7 @@ fun BirthdayExplorerScreen(navController: NavController) {
 
                 // Error
                 errorMessage?.let { error ->
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                     ) {
@@ -271,7 +270,7 @@ fun BirthdayExplorerScreen(navController: NavController) {
                     val date = selectedDate!!
 
                     // Birth count card
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                     ) {
@@ -305,9 +304,8 @@ fun BirthdayExplorerScreen(navController: NavController) {
                         val afterMonths = afterYears.plusMonths(months)
                         val days = ChronoUnit.DAYS.between(afterMonths, today)
 
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -336,7 +334,7 @@ fun BirthdayExplorerScreen(navController: NavController) {
 
                     // Year summary card
                     if (yearStat != null) {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                         ) {
@@ -396,9 +394,8 @@ fun BirthdayExplorerScreen(navController: NavController) {
 
                     // Same day across years chart
                     if (sameDayAcrossYears.size >= 2) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -423,9 +420,8 @@ fun BirthdayExplorerScreen(navController: NavController) {
                     }
 
                     // Date details
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("Date Details", style = MaterialTheme.typography.labelLarge)
@@ -464,7 +460,6 @@ fun BirthdayExplorerScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

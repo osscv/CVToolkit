@@ -44,8 +44,11 @@ import androidx.navigation.NavController
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
-import cv.toolkit.ads.BannerAd
 import java.util.concurrent.Executors
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 data class ScanResult(
     val rawValue: String,
@@ -113,7 +116,7 @@ fun QrScannerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("QR/Barcode Scanner") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -127,14 +130,10 @@ fun QrScannerScreen(navController: NavController) {
                             if (showHistory) "Camera" else "History"
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -145,7 +144,7 @@ fun QrScannerScreen(navController: NavController) {
         ) {
             if (!hasCameraPermission) {
                 // Permission denied state
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -174,18 +173,17 @@ fun QrScannerScreen(navController: NavController) {
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
                         Spacer(Modifier.height(16.dp))
-                        Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                        AppButton(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
                             Text("Grant Permission")
                         }
                     }
                 }
             } else if (showHistory) {
                 // History view
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -252,11 +250,10 @@ fun QrScannerScreen(navController: NavController) {
                 }
             } else {
                 // Camera preview
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .aspectRatio(1f)
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -329,7 +326,7 @@ fun QrScannerScreen(navController: NavController) {
 
                 // Scan result
                 scanResult?.let { result ->
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                     ) {
@@ -389,9 +386,8 @@ fun QrScannerScreen(navController: NavController) {
                     }
 
                     // Content card
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -412,7 +408,7 @@ fun QrScannerScreen(navController: NavController) {
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedButton(
+                                AppSecondaryButton(
                                     onClick = {
                                         copyToClipboard(context, result.rawValue)
                                         copyMessage = "Copied to clipboard"
@@ -428,7 +424,7 @@ fun QrScannerScreen(navController: NavController) {
                                     Text("Copy")
                                 }
                                 if (canOpenContent(result)) {
-                                    Button(
+                                    AppButton(
                                         onClick = { openContent(context, result) },
                                         modifier = Modifier.weight(1f)
                                     ) {
@@ -448,7 +444,7 @@ fun QrScannerScreen(navController: NavController) {
 
                 // Copy message
                 copyMessage?.let {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                     ) {
@@ -470,7 +466,7 @@ fun QrScannerScreen(navController: NavController) {
 
                 // Info card
                 if (scanResult == null) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -497,7 +493,6 @@ fun QrScannerScreen(navController: NavController) {
             }
 
             Spacer(Modifier.weight(1f))
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -508,7 +503,7 @@ private fun HistoryItem(
     onCopy: () -> Unit,
     onOpen: () -> Unit
 ) {
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {

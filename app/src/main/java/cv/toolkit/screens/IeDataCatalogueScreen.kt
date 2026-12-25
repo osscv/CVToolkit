@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -30,6 +29,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 // --- Data models for Ireland CKAN API ---
 
@@ -140,30 +144,23 @@ fun IeDataCatalogueScreen(navController: NavController) {
         // Prefer datastore-active resource
         val resource = dataset.resources?.firstOrNull { it.datastoreActive } ?: dataset.resources?.firstOrNull() ?: return
         val resourceId = resource.url ?: return
-        val encodedName = URLEncoder.encode(dataset.title, "UTF-8")
-        val encodedId = URLEncoder.encode(resourceId, "UTF-8")
         navController.navigate(
-            cv.toolkit.navigation.Screen.IeDatasetViewer.createRoute(encodedId, encodedName)
+            cv.toolkit.navigation.Screen.IeDatasetViewer.createRoute(resourceId, dataset.title)
         )
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("IE Data Catalogue") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        bottomBar = { BannerAd(modifier = Modifier.fillMaxWidth()) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -171,7 +168,7 @@ fun IeDataCatalogueScreen(navController: NavController) {
                 .padding(paddingValues)
         ) {
             // Search bar
-            OutlinedTextField(
+            AppTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 modifier = Modifier
@@ -199,7 +196,7 @@ fun IeDataCatalogueScreen(navController: NavController) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 THEME_FILTERS.forEach { theme ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = selectedTheme == theme,
                         onClick = { selectedTheme = if (selectedTheme == theme) null else theme },
                         label = { Text(theme, style = MaterialTheme.typography.labelMedium) }
@@ -242,13 +239,13 @@ fun IeDataCatalogueScreen(navController: NavController) {
                 }
                 errorMessage != null && datasets.isEmpty() -> {
                     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                        AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(Icons.Filled.Warning, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.error)
                                 Spacer(Modifier.height(8.dp))
                                 Text(errorMessage!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                                 Spacer(Modifier.height(12.dp))
-                                FilledTonalButton(onClick = { loadDatasets(currentPage, debouncedQuery, selectedTheme) }) { Text("Retry") }
+                                AppSecondaryButton(onClick = { loadDatasets(currentPage, debouncedQuery, selectedTheme) }) { Text("Retry") }
                             }
                         }
                     }
@@ -290,7 +287,7 @@ fun IeDataCatalogueScreen(navController: NavController) {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                FilledTonalButton(
+                                AppSecondaryButton(
                                     onClick = { loadDatasets(currentPage - 1, debouncedQuery, selectedTheme) },
                                     enabled = currentPage > 0 && !isLoading
                                 ) { Text("Previous") }
@@ -299,7 +296,7 @@ fun IeDataCatalogueScreen(navController: NavController) {
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Medium
                                 )
-                                FilledTonalButton(
+                                AppSecondaryButton(
                                     onClick = { loadDatasets(currentPage + 1, debouncedQuery, selectedTheme) },
                                     enabled = currentPage < totalPages - 1 && !isLoading
                                 ) { Text("Next") }
@@ -317,11 +314,10 @@ private fun IeDatasetCard(dataset: IeDataset, onClick: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     val resource = dataset.resources?.firstOrNull()
 
-    Card(
+    AppCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            .clickable { onClick() }
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             // Title + format badge

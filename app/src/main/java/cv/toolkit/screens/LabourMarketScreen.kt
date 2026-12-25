@@ -1,5 +1,9 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.SimpleLineChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,7 +21,6 @@ import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,6 +29,9 @@ import okhttp3.Request
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 // --- Data model ---
 
@@ -95,21 +101,16 @@ fun LabourMarketScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Labour Market") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        bottomBar = { BannerAd(modifier = Modifier.fillMaxWidth()) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         when {
             isLoading && records.isEmpty() -> {
@@ -136,7 +137,7 @@ fun LabourMarketScreen(navController: NavController) {
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = { loadData() }) { Text("Retry") }
+                        AppButton(onClick = { loadData() }) { Text("Retry") }
                     }
                 }
             }
@@ -264,11 +265,8 @@ private fun LabourMarketContent(
 
         // Unemployment rate chart
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -290,11 +288,8 @@ private fun LabourMarketContent(
 
         // Labour force chart
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -339,11 +334,8 @@ private fun LfsMonthCard(record: LfsRecord, numberFormat: NumberFormat) {
         else -> Color(0xFFC62828)
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        )
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

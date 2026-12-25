@@ -1,5 +1,9 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.SimpleLineChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,7 +20,6 @@ import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,6 +28,9 @@ import okhttp3.Request
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class MarriageRecord(
     val date: String?,
@@ -108,7 +114,7 @@ fun MarriageScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Marriage Statistics") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -117,7 +123,6 @@ fun MarriageScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -144,7 +149,7 @@ fun MarriageScreen(navController: NavController) {
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(16.dp))
-                        Button(onClick = { fetchData() }) {
+                        AppButton(onClick = { fetchData() }) {
                             Text("Retry")
                         }
                     }
@@ -158,7 +163,7 @@ fun MarriageScreen(navController: NavController) {
                     // Summary card
                     if (latestRecord != null) {
                         item {
-                            Card(
+                            AppCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -206,7 +211,7 @@ fun MarriageScreen(navController: NavController) {
                     // Line chart
                     if (chartPoints.size >= 2) {
                         item {
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            AppCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
                                         "Marriages Trend Over Time",
@@ -243,7 +248,7 @@ fun MarriageScreen(navController: NavController) {
                         }
 
                         items(bothRecords, key = { it.date ?: "" }) { record ->
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            AppCard(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

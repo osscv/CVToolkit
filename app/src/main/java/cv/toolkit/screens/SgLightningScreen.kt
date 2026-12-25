@@ -28,7 +28,6 @@ import androidx.navigation.NavController
 import androidx.webkit.WebViewAssetLoader
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -39,6 +38,8 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
 
 // --- Data model ---
 
@@ -145,7 +146,7 @@ fun SgLightningScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG Lightning") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -162,7 +163,6 @@ fun SgLightningScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -306,7 +306,7 @@ private fun StatusCard(
         statusText = "$strikeCount Lightning Strike${if (strikeCount != 1) "s" else ""} Detected"
     }
 
-    Card(
+    AppCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -344,7 +344,7 @@ private fun StrikeCard(strike: LightningStrike) {
     val typeColor = if (strike.type == "G") Color(0xFFE53935) else Color(0xFFFDD835)
     val typeLabel = if (strike.type == "G") "Cloud to Ground" else "Cloud to Cloud"
 
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow

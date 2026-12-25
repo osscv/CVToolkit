@@ -2,77 +2,91 @@ package cv.toolkit.ads
 
 import android.app.Activity
 import android.content.Context
-import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.core.content.edit
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 
+/**
+ * Full-screen ads.
+ *
+ * Tools report finished runs through the `track…` functions. Once a tool passes its threshold
+ * an interstitial becomes *due*, but it is only shown at a natural break: when the user goes
+ * back to the home screen ([showDueInterstitial]). It never covers a result that just arrived.
+ *
+ * Every entry point may be called from any thread; the ads SDK itself is main-thread only.
+ */
 object AdMobManager {
 
-    // Ad Unit IDs
     object AdUnitIds {
         const val BANNER = "ca-app-pub-6119901489929327/2561491835"
         const val INTERSTITIAL = "ca-app-pub-6119901489929327/1356329172"
-        const val APP_OPEN = "ca-app-pub-6119901489929327/1460270950"
-        const val NATIVE_ADVANCED = "ca-app-pub-6119901489929327/7949657680"
-        const val REWARDED_INTERSTITIAL = "ca-app-pub-6119901489929327/6521025941"
         const val REWARDED = "ca-app-pub-6119901489929327/5207944279"
     }
 
-    // Usage thresholds for interstitial ads
-    object InterstitialThresholds {
-        const val IP_LOOKUP = 3
-        const val PING = 5
-        const val TRACEROUTE = 5
-        const val DNS = 5
-        const val PORT_SCAN = 4
-        const val DEVICE_DISCOVERY = 2
-        const val DRM_CODES = 2
-        const val DEVICE_INFO = 2
+    private enum class Usage(val key: String, val threshold: Int) {
+        IP_LOOKUP("ip_lookup_count", 3),
+        PING("ping_count", 5),
+        TRACEROUTE("traceroute_count", 5),
+        DNS("dns_count", 5),
+        PORT_SCAN("port_scan_count", 4),
+        DEVICE_DISCOVERY("device_discovery_count", 2),
+        DRM_CODES("drm_codes_count", 2),
+        DEVICE_INFO("device_info_count", 2),
     }
-
-    // Rewarded ad threshold
-    const val REWARDED_IP_LOOKUP_THRESHOLD = 12
 
     private const val PREFS_NAME = "ad_usage_prefs"
-    private const val KEY_IP_LOOKUP_COUNT = "ip_lookup_count"
-    private const val KEY_PING_COUNT = "ping_count"
-    private const val KEY_TRACEROUTE_COUNT = "traceroute_count"
-    private const val KEY_DNS_COUNT = "dns_count"
-    private const val KEY_PORT_SCAN_COUNT = "port_scan_count"
-    private const val KEY_DEVICE_DISCOVERY_COUNT = "device_discovery_count"
-    private const val KEY_DRM_CODES_COUNT = "drm_codes_count"
-    private const val KEY_DEVICE_INFO_COUNT = "device_info_count"
     private const val KEY_IP_LOOKUP_REWARDED_COUNT = "ip_lookup_rewarded_count"
+    private const val REWARDED_IP_LOOKUP_THRESHOLD = 12
+
+    /** At most one full-screen ad per this interval, however much the tools are used. */
+    private const val MIN_INTERVAL_MS = 3 * 60_000L
+
+    /** The SDK rejects interstitials older than an hour. */
+    private const val MAX_AD_AGE_MS = 55 * 60_000L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var interstitialAd: InterstitialAd? = null
-    private var rewardedAd: RewardedAd? = null
+    private var interstitialLoadedAt = 0L
     private var isLoadingInterstitial = false
+    private var interstitialDue = false
+    private var lastShownAt = 0L
+
+    private var rewardedAd: RewardedAd? = null
     private var isLoadingRewarded = false
 
-    private fun getPrefs(context: Context): SharedPreferences {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
     }
 
-    // Load interstitial ad
-    fun loadInterstitialAd(context: Context) {
+    /** Starts the SDK. Slow on first run, so call it off the main thread. */
+    fun initialize(context: Context) {
+        val app = context.applicationContext
+        MobileAds.initialize(app) { onMain { loadInterstitialAd(app) } }
+    }
+
+    private fun loadInterstitialAd(context: Context) {
+        if (SystemClock.elapsedRealtime() - interstitialLoadedAt > MAX_AD_AGE_MS) interstitialAd = null
         if (interstitialAd != null || isLoadingInterstitial) return
-
         isLoadingInterstitial = true
-        val adRequest = AdRequest.Builder().build()
-
         InterstitialAd.load(
-            context,
+            context.applicationContext,
             AdUnitIds.INTERSTITIAL,
-            adRequest,
+            AdRequest.Builder().build(),
             object : InterstitialAdLoadCallback() {
                 override fun onAdLoaded(ad: InterstitialAd) {
                     interstitialAd = ad
+                    interstitialLoadedAt = SystemClock.elapsedRealtime()
                     isLoadingInterstitial = false
                 }
 
@@ -80,21 +94,68 @@ object AdMobManager {
                     interstitialAd = null
                     isLoadingInterstitial = false
                 }
-            }
+            },
         )
     }
 
-    // Load rewarded ad
-    fun loadRewardedAd(context: Context) {
-        if (rewardedAd != null || isLoadingRewarded) return
+    /** Shows the interstitial if one is due, loaded, and enough time has passed. */
+    fun showDueInterstitial(activity: Activity) = onMain {
+        if (!interstitialDue || activity.isFinishing || activity.isDestroyed) return@onMain
+        val now = SystemClock.elapsedRealtime()
+        if (lastShownAt != 0L && now - lastShownAt < MIN_INTERVAL_MS) return@onMain
+        val ad = interstitialAd?.takeIf { now - interstitialLoadedAt < MAX_AD_AGE_MS }
+        if (ad == null) {
+            loadInterstitialAd(activity)
+            return@onMain
+        }
+        interstitialDue = false
+        interstitialAd = null
+        lastShownAt = now
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() = loadInterstitialAd(activity)
+            override fun onAdFailedToShowFullScreenContent(error: AdError) = loadInterstitialAd(activity)
+        }
+        ad.show(activity)
+    }
 
+    private fun track(activity: Activity, usage: Usage) = onMain {
+        val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val count = prefs.getInt(usage.key, 0) + 1
+        val due = count >= usage.threshold
+        prefs.edit { putInt(usage.key, if (due) 0 else count) }
+        if (due) {
+            interstitialDue = true
+            loadInterstitialAd(activity)
+        }
+    }
+
+    fun trackIpLookupUsage(activity: Activity) = track(activity, Usage.IP_LOOKUP)
+    fun trackPingUsage(activity: Activity) = track(activity, Usage.PING)
+    fun trackTracerouteUsage(activity: Activity) = track(activity, Usage.TRACEROUTE)
+    fun trackDnsUsage(activity: Activity) = track(activity, Usage.DNS)
+    fun trackPortScanUsage(activity: Activity) = track(activity, Usage.PORT_SCAN)
+    fun trackDeviceDiscoveryUsage(activity: Activity) = track(activity, Usage.DEVICE_DISCOVERY)
+    fun trackDrmCodesUsage(activity: Activity) = track(activity, Usage.DRM_CODES)
+    fun trackDeviceInfoUsage(activity: Activity) = track(activity, Usage.DEVICE_INFO)
+
+    // ── Rewarded ────────────────────────────────────────────────────────────
+
+    /** Counts an IP lookup towards the rewarded prompt; [onShowReward] runs on every 12th. */
+    fun trackIpLookupForReward(activity: Activity, onShowReward: () -> Unit, onSkip: () -> Unit) = onMain {
+        val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val count = prefs.getInt(KEY_IP_LOOKUP_REWARDED_COUNT, 0) + 1
+        val due = count >= REWARDED_IP_LOOKUP_THRESHOLD
+        prefs.edit { putInt(KEY_IP_LOOKUP_REWARDED_COUNT, if (due) 0 else count) }
+        if (due) onShowReward() else onSkip()
+    }
+
+    fun loadRewardedAd(context: Context) = onMain {
+        if (rewardedAd != null || isLoadingRewarded) return@onMain
         isLoadingRewarded = true
-        val adRequest = AdRequest.Builder().build()
-
         RewardedAd.load(
-            context,
+            context.applicationContext,
             AdUnitIds.REWARDED,
-            adRequest,
+            AdRequest.Builder().build(),
             object : RewardedAdLoadCallback() {
                 override fun onAdLoaded(ad: RewardedAd) {
                     rewardedAd = ad
@@ -105,175 +166,30 @@ object AdMobManager {
                     rewardedAd = null
                     isLoadingRewarded = false
                 }
-            }
+            },
         )
     }
 
-    // Show interstitial ad
-    private fun showInterstitialAd(activity: Activity, onDismissed: () -> Unit = {}) {
-        val ad = interstitialAd
-        if (ad != null) {
-            ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-                override fun onAdDismissedFullScreenContent() {
-                    interstitialAd = null
-                    loadInterstitialAd(activity)
-                    onDismissed()
-                }
-
-                override fun onAdFailedToShowFullScreenContent(error: AdError) {
-                    interstitialAd = null
-                    loadInterstitialAd(activity)
-                    onDismissed()
-                }
-            }
-            ad.show(activity)
-        } else {
-            loadInterstitialAd(activity)
-            onDismissed()
-        }
-    }
-
-    // Show rewarded ad
-    fun showRewardedAd(activity: Activity, onRewarded: () -> Unit, onDismissed: () -> Unit = {}) {
+    fun showRewardedAd(activity: Activity, onRewarded: () -> Unit, onDismissed: () -> Unit = {}) = onMain {
         val ad = rewardedAd
-        if (ad != null) {
-            ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-                override fun onAdDismissedFullScreenContent() {
-                    rewardedAd = null
-                    loadRewardedAd(activity)
-                    onDismissed()
-                }
-
-                override fun onAdFailedToShowFullScreenContent(error: AdError) {
-                    rewardedAd = null
-                    loadRewardedAd(activity)
-                    onDismissed()
-                }
-            }
-            ad.show(activity) { onRewarded() }
-        } else {
+        if (ad == null) {
             loadRewardedAd(activity)
             onDismissed()
+            return@onMain
         }
-    }
+        rewardedAd = null
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                loadRewardedAd(activity)
+                onDismissed()
+            }
 
-    // Track usage and show interstitial if threshold reached
-    fun trackIpLookupUsage(activity: Activity, onComplete: () -> Unit = {}) {
-        val prefs = getPrefs(activity)
-        val count = prefs.getInt(KEY_IP_LOOKUP_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_IP_LOOKUP_COUNT, count).apply()
-
-        if (count >= InterstitialThresholds.IP_LOOKUP) {
-            prefs.edit().putInt(KEY_IP_LOOKUP_COUNT, 0).apply()
-            showInterstitialAd(activity, onComplete)
-        } else {
-            onComplete()
+            override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                loadRewardedAd(activity)
+                onDismissed()
+            }
         }
-    }
-
-    fun trackPingUsage(activity: Activity, onComplete: () -> Unit = {}) {
-        val prefs = getPrefs(activity)
-        val count = prefs.getInt(KEY_PING_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_PING_COUNT, count).apply()
-
-        if (count >= InterstitialThresholds.PING) {
-            prefs.edit().putInt(KEY_PING_COUNT, 0).apply()
-            showInterstitialAd(activity, onComplete)
-        } else {
-            onComplete()
-        }
-    }
-
-    fun trackTracerouteUsage(activity: Activity, onComplete: () -> Unit = {}) {
-        val prefs = getPrefs(activity)
-        val count = prefs.getInt(KEY_TRACEROUTE_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_TRACEROUTE_COUNT, count).apply()
-
-        if (count >= InterstitialThresholds.TRACEROUTE) {
-            prefs.edit().putInt(KEY_TRACEROUTE_COUNT, 0).apply()
-            showInterstitialAd(activity, onComplete)
-        } else {
-            onComplete()
-        }
-    }
-
-    fun trackDnsUsage(activity: Activity, onComplete: () -> Unit = {}) {
-        val prefs = getPrefs(activity)
-        val count = prefs.getInt(KEY_DNS_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_DNS_COUNT, count).apply()
-
-        if (count >= InterstitialThresholds.DNS) {
-            prefs.edit().putInt(KEY_DNS_COUNT, 0).apply()
-            showInterstitialAd(activity, onComplete)
-        } else {
-            onComplete()
-        }
-    }
-
-    fun trackPortScanUsage(activity: Activity, onComplete: () -> Unit = {}) {
-        val prefs = getPrefs(activity)
-        val count = prefs.getInt(KEY_PORT_SCAN_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_PORT_SCAN_COUNT, count).apply()
-
-        if (count >= InterstitialThresholds.PORT_SCAN) {
-            prefs.edit().putInt(KEY_PORT_SCAN_COUNT, 0).apply()
-            showInterstitialAd(activity, onComplete)
-        } else {
-            onComplete()
-        }
-    }
-
-    fun trackDeviceDiscoveryUsage(activity: Activity, onComplete: () -> Unit = {}) {
-        val prefs = getPrefs(activity)
-        val count = prefs.getInt(KEY_DEVICE_DISCOVERY_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_DEVICE_DISCOVERY_COUNT, count).apply()
-
-        if (count >= InterstitialThresholds.DEVICE_DISCOVERY) {
-            prefs.edit().putInt(KEY_DEVICE_DISCOVERY_COUNT, 0).apply()
-            showInterstitialAd(activity, onComplete)
-        } else {
-            onComplete()
-        }
-    }
-
-    fun trackDrmCodesUsage(activity: Activity, onComplete: () -> Unit = {}) {
-        val prefs = getPrefs(activity)
-        val count = prefs.getInt(KEY_DRM_CODES_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_DRM_CODES_COUNT, count).apply()
-
-        if (count >= InterstitialThresholds.DRM_CODES) {
-            prefs.edit().putInt(KEY_DRM_CODES_COUNT, 0).apply()
-            showInterstitialAd(activity, onComplete)
-        } else {
-            onComplete()
-        }
-    }
-
-    fun trackDeviceInfoUsage(activity: Activity, onComplete: () -> Unit = {}) {
-        val prefs = getPrefs(activity)
-        val count = prefs.getInt(KEY_DEVICE_INFO_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_DEVICE_INFO_COUNT, count).apply()
-
-        if (count >= InterstitialThresholds.DEVICE_INFO) {
-            prefs.edit().putInt(KEY_DEVICE_INFO_COUNT, 0).apply()
-            showInterstitialAd(activity, onComplete)
-        } else {
-            onComplete()
-        }
-    }
-
-    // Track IP lookup for rewarded ad
-    fun trackIpLookupForReward(activity: Activity, onShowReward: () -> Unit, onSkip: () -> Unit) {
-        val prefs = getPrefs(activity)
-        val count = prefs.getInt(KEY_IP_LOOKUP_REWARDED_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_IP_LOOKUP_REWARDED_COUNT, count).apply()
-
-        if (count >= REWARDED_IP_LOOKUP_THRESHOLD) {
-            prefs.edit().putInt(KEY_IP_LOOKUP_REWARDED_COUNT, 0).apply()
-            onShowReward()
-        } else {
-            onSkip()
-        }
+        ad.show(activity) { onRewarded() }
     }
 
     fun isRewardedAdReady(): Boolean = rewardedAd != null

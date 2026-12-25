@@ -40,9 +40,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class PdfInfo(
     val fileName: String,
@@ -241,7 +244,7 @@ fun PdfViewerScreen(navController: NavController) {
                         "Enter page number (1 - $pageCount)",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = jumpPageText,
                         onValueChange = {
                             jumpPageText = it
@@ -299,7 +302,7 @@ fun PdfViewerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.pdf_viewer_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -332,15 +335,11 @@ fun PdfViewerScreen(navController: NavController) {
                     IconButton(onClick = { pdfPickerLauncher.launch("application/pdf") }) {
                         Icon(Icons.Filled.FileOpen, "Open PDF")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -355,7 +354,7 @@ fun PdfViewerScreen(navController: NavController) {
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Card(
+                    AppCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(32.dp),
@@ -389,7 +388,7 @@ fun PdfViewerScreen(navController: NavController) {
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(24.dp))
-                            Button(
+                            AppButton(
                                 onClick = { pdfPickerLauncher.launch("application/pdf") }
                             ) {
                                 Icon(
@@ -524,7 +523,7 @@ fun PdfViewerScreen(navController: NavController) {
                             key = { _, index -> index }
                         ) { _, pageIndex ->
                             val isSelected = pageIndex == currentPage
-                            Card(
+                            AppCard(
                                 onClick = { navigateToPage(pageIndex) },
                                 modifier = Modifier
                                     .width(60.dp)
@@ -583,7 +582,6 @@ fun PdfViewerScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

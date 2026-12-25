@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,6 +27,10 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 enum class HttpMethod(val displayName: String) {
     GET("GET"),
@@ -250,7 +253,7 @@ fun CustomRequestScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Custom Request") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -275,14 +278,10 @@ fun CustomRequestScreen(navController: NavController) {
                     ) {
                         Icon(Icons.Filled.ContentCopy, "Copy as CURL")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -303,7 +302,7 @@ fun CustomRequestScreen(navController: NavController) {
                     onExpandedChange = { showMethodDropdown = it },
                     modifier = Modifier.width(120.dp)
                 ) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = selectedMethod.displayName,
                         onValueChange = {},
                         readOnly = true,
@@ -329,7 +328,7 @@ fun CustomRequestScreen(navController: NavController) {
                 }
 
                 // URL input
-                OutlinedTextField(
+                AppTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
                     label = { Text("URL") },
@@ -391,11 +390,10 @@ fun CustomRequestScreen(navController: NavController) {
             when (selectedTab) {
                 0 -> {
                     // Headers section
-                    Card(
+                    AppCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(180.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            .height(180.dp)
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             // Add header row with dropdowns
@@ -410,7 +408,7 @@ fun CustomRequestScreen(navController: NavController) {
                                     onExpandedChange = { showHeaderKeyDropdown = it },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    OutlinedTextField(
+                                    AppTextField(
                                         value = newHeaderKey,
                                         onValueChange = {
                                             newHeaderKey = it
@@ -461,7 +459,7 @@ fun CustomRequestScreen(navController: NavController) {
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    OutlinedTextField(
+                                    AppTextField(
                                         value = newHeaderValue,
                                         onValueChange = {
                                             newHeaderValue = it
@@ -550,7 +548,7 @@ fun CustomRequestScreen(navController: NavController) {
                 }
                 1 -> {
                     // Body section
-                    OutlinedTextField(
+                    AppTextField(
                         value = requestBody,
                         onValueChange = { requestBody = it },
                         label = { Text("Request Body") },
@@ -564,7 +562,7 @@ fun CustomRequestScreen(navController: NavController) {
             }
 
             // Send button
-            Button(
+            AppButton(
                 onClick = { sendRequest() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = urlInput.isNotBlank() && !isLoading
@@ -584,7 +582,7 @@ fun CustomRequestScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -611,7 +609,7 @@ fun CustomRequestScreen(navController: NavController) {
             // Results
             requestResult?.let { result ->
                 // Status card
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = when {
@@ -668,11 +666,10 @@ fun CustomRequestScreen(navController: NavController) {
                     )
                 }
 
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .weight(1f)
                 ) {
                     when (responseTab) {
                         0 -> {
@@ -763,7 +760,7 @@ fun CustomRequestScreen(navController: NavController) {
 
             // Empty state
             if (requestResult == null && errorMessage == null && !isLoading) {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -801,11 +798,10 @@ fun CustomRequestScreen(navController: NavController) {
 
             // Loading state
             if (isLoading) {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .weight(1f)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
@@ -819,7 +815,6 @@ fun CustomRequestScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 
@@ -836,7 +831,7 @@ fun CustomRequestScreen(navController: NavController) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
+                    AppTextField(
                         value = curlInput,
                         onValueChange = { curlInput = it },
                         label = { Text("CURL Command") },
@@ -877,7 +872,7 @@ fun CustomRequestScreen(navController: NavController) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
+                    AppTextField(
                         value = pasteHeadersInput,
                         onValueChange = { pasteHeadersInput = it },
                         label = { Text("Headers") },
@@ -929,7 +924,7 @@ private fun ResponseHeaderItem(
     headerName: String,
     headerValues: List<String>
 ) {
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(12.dp)) {

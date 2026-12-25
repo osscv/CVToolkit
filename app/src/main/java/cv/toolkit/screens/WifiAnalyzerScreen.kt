@@ -28,7 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,20 +120,16 @@ fun WifiAnalyzerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.wifi_analyzer_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -142,7 +140,7 @@ fun WifiAnalyzerScreen(navController: NavController) {
         ) {
             if (!hasPermission) {
                 // Permission denied state
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer
@@ -172,7 +170,7 @@ fun WifiAnalyzerScreen(navController: NavController) {
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
                         Spacer(Modifier.height(16.dp))
-                        Button(
+                        AppButton(
                             onClick = {
                                 permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
                             }
@@ -185,10 +183,9 @@ fun WifiAnalyzerScreen(navController: NavController) {
                 }
 
                 Spacer(Modifier.weight(1f))
-                BannerAd(modifier = Modifier.fillMaxWidth())
             } else {
                 // Scan button
-                Button(
+                AppButton(
                     onClick = {
                         isScanning = true
                         updateConnectedInfo()
@@ -214,7 +211,7 @@ fun WifiAnalyzerScreen(navController: NavController) {
 
                 // Connected network info
                 if (connectedSsid != null) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -269,11 +266,8 @@ fun WifiAnalyzerScreen(navController: NavController) {
                 ) {
                     if (scanResults.isEmpty() && !isScanning) {
                         item {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surface
-                                )
+                            AppCard(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -308,7 +302,6 @@ fun WifiAnalyzerScreen(navController: NavController) {
                     }
 
                     item {
-                        BannerAd(modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -326,7 +319,7 @@ private fun WifiNetworkCard(scanResult: ScanResult, connectedBssid: String?) {
     val channel = getChannelFromFrequency(scanResult.frequency)
     val band = getFrequencyBand(scanResult.frequency)
 
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = if (isConnected)

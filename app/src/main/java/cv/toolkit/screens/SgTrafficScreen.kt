@@ -24,11 +24,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -36,6 +36,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private const val TAG = "SgTraffic"
 private const val API_URL = "https://api.data.gov.sg/v1/transport/traffic-images"
@@ -130,7 +133,7 @@ fun SgTrafficScreen(navController: NavController) {
             onDismissRequest = { expandedCamera = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Card(
+            AppCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
@@ -200,7 +203,7 @@ fun SgTrafficScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG Traffic Cameras") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -217,7 +220,6 @@ fun SgTrafficScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Box(
             modifier = Modifier
@@ -241,7 +243,7 @@ fun SgTrafficScreen(navController: NavController) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(errorMessage ?: "", textAlign = TextAlign.Center)
                         Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { scope.launch { fetchCameras() } }) {
+                        AppButton(onClick = { scope.launch { fetchCameras() } }) {
                             Text("Retry")
                         }
                     }
@@ -327,7 +329,7 @@ private fun CameraCell(
     camera: TrafficCamera,
     onClick: () -> Unit
 ) {
-    Card(
+    AppCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),

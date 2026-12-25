@@ -23,10 +23,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class ExifCategory(
     val name: String,
@@ -74,21 +76,17 @@ fun ExifViewerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("EXIF Viewer") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -102,7 +100,7 @@ fun ExifViewerScreen(navController: NavController) {
             ) {
                 // Pick image button
                 item {
-                    Button(
+                    AppButton(
                         onClick = { imagePicker.launch("image/*") },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isProcessing
@@ -125,7 +123,7 @@ fun ExifViewerScreen(navController: NavController) {
                 // Error
                 if (errorMessage != null) {
                     item {
-                        Card(
+                        AppCard(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer
                             )
@@ -142,7 +140,7 @@ fun ExifViewerScreen(navController: NavController) {
                 // Empty state
                 if (!isProcessing && errorMessage == null && categories.isEmpty()) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -182,7 +180,7 @@ fun ExifViewerScreen(navController: NavController) {
                 // File info
                 if (fileName != null && categories.isNotEmpty()) {
                     item {
-                        Card(
+                        AppCard(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                             )
@@ -239,10 +237,8 @@ fun ExifViewerScreen(navController: NavController) {
                         )
                     }
                     items(category.entries) { (key, value) ->
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Row(
                                 modifier = Modifier
@@ -269,7 +265,6 @@ fun ExifViewerScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

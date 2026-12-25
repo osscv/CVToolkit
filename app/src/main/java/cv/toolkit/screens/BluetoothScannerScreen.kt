@@ -32,8 +32,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.delay
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class BtDevice(
     val name: String,
@@ -175,20 +177,16 @@ fun BluetoothScannerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.bluetooth_scanner_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -196,11 +194,10 @@ fun BluetoothScannerScreen(navController: NavController) {
                 .padding(paddingValues)
         ) {
             // Scan button and status
-            Card(
+            AppCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    .padding(16.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -211,7 +208,7 @@ fun BluetoothScannerScreen(navController: NavController) {
                         Spacer(Modifier.height(8.dp))
                         Text("Bluetooth not available on this device", style = MaterialTheme.typography.bodyMedium)
                     } else {
-                        Button(
+                        AppButton(
                             onClick = {
                                 if (isScanning) {
                                     stopScanning(bluetoothAdapter, bleScanCallback)
@@ -270,7 +267,6 @@ fun BluetoothScannerScreen(navController: NavController) {
                     BluetoothDeviceCard(device)
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -295,9 +291,8 @@ private fun BluetoothDeviceCard(device: BtDevice) {
         }
     } ?: MaterialTheme.colorScheme.onSurfaceVariant
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

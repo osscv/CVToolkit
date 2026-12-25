@@ -36,11 +36,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private data class CollageLayout(
     val name: String,
@@ -227,35 +231,31 @@ fun PhotoCollageScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.photo_collage_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Button(onClick = { imagesPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                AppButton(onClick = { imagesPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                     Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Select Photos (2-6)")
                 }
 
                 if (selectedImages.isEmpty() && !isProcessing) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                     ) {
@@ -278,13 +278,13 @@ fun PhotoCollageScreen(navController: NavController) {
 
                 if (selectedImages.isNotEmpty()) {
                     // Thumbnail preview
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text("Selected (${selectedImages.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(8.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 itemsIndexed(selectedImages) { index, bitmap ->
-                                    Card(modifier = Modifier.size(64.dp)) {
+                                    AppCard(modifier = Modifier.size(64.dp)) {
                                         Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Photo ${index + 1}",
                                             modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     }
@@ -294,13 +294,13 @@ fun PhotoCollageScreen(navController: NavController) {
                     }
 
                     // Layout picker
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("Layout", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(8.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(collageLayouts.filter { selectedImages.size >= it.minImages }) { layout ->
-                                    FilterChip(
+                                    AppFilterChip(
                                         selected = selectedLayout == layout,
                                         onClick = {
                                             selectedLayout = layout
@@ -315,7 +315,7 @@ fun PhotoCollageScreen(navController: NavController) {
                     }
 
                     // Settings
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("Settings", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(12.dp))
@@ -365,7 +365,7 @@ fun PhotoCollageScreen(navController: NavController) {
                         }
                     }
 
-                    Button(
+                    AppButton(
                         onClick = { createCollage() },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isProcessing && selectedImages.size >= selectedLayout.minImages
@@ -377,7 +377,7 @@ fun PhotoCollageScreen(navController: NavController) {
 
                     // Result
                     collageBitmap?.let { result ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        AppCard() {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text("Result", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -395,7 +395,7 @@ fun PhotoCollageScreen(navController: NavController) {
                                 )
                             }
                         }
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = { saveLauncher.launch("collage.png") },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !isProcessing
@@ -407,7 +407,6 @@ fun PhotoCollageScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

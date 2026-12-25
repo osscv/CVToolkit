@@ -6,12 +6,14 @@ plugins {
 @Suppress("UnstableApiUsage")
 android {
     namespace = "cv.toolkit"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "cv.toolkit"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 11
         versionName = "11.0"
 
@@ -28,18 +30,40 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+            all { test ->
+                test.maxHeapSize = "3g"
+                // Lets CI / proxies point Robolectric at a Maven Central mirror.
+                listOf(
+                    "robolectric.dependency.repo.url",
+                    "cvtoolkit.screenshots",
+                    "cvtoolkit.routes",
+                    "cvtoolkit.wait",
+                    "cvtoolkit.dark",
+                ).forEach { key -> System.getProperty(key)?.let { test.systemProperty(key, it) } }
+                test.systemProperty("robolectric.graphicsMode", "NATIVE")
+                if (System.getProperty("cvtoolkit.screenshots") != null) {
+                    test.systemProperty("roborazzi.test.record", "true")
+                    test.outputs.upToDateWhen { false }
+                }
+            }
+        }
+    }
 }
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -70,6 +94,7 @@ dependencies {
 
     // Coil for image loading
     implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     implementation(libs.coil.svg)
 
     // ZXing for QR code generation
@@ -100,8 +125,12 @@ dependencies {
     implementation(libs.protobuf.java)
     implementation(libs.gtfs.realtime.bindings)
 
-
     testImplementation(libs.junit)
+    testImplementation(libs.androidx.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

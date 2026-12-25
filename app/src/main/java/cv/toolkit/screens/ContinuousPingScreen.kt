@@ -33,11 +33,15 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.*
 import java.net.InetAddress
 import kotlin.math.max
 import kotlin.math.min
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppFilterChip
 
 // Data class for individual ping result
 data class ContinuousPingResult(
@@ -245,7 +249,7 @@ fun ContinuousPingScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.continuous_ping_title)) },
                 navigationIcon = {
                     IconButton(onClick = {
@@ -287,14 +291,10 @@ fun ContinuousPingScreen(navController: NavController) {
                     IconButton(onClick = { clearResults() }, enabled = !isPinging) {
                         Icon(Icons.Filled.ClearAll, "Clear Results")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -309,7 +309,7 @@ fun ContinuousPingScreen(navController: NavController) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
+                AppTextField(
                     value = newHostInput,
                     onValueChange = { newHostInput = it },
                     label = { Text("Add Host/IP") },
@@ -340,7 +340,7 @@ fun ContinuousPingScreen(navController: NavController) {
                     items(popularTargets.filter { (host, _) ->
                         hosts.none { it.host.equals(host, ignoreCase = true) }
                     }) { (host, name) ->
-                        FilterChip(
+                        AppFilterChip(
                             selected = false,
                             onClick = { addHost(host, name) },
                             label = { Text(name) }
@@ -385,7 +385,7 @@ fun ContinuousPingScreen(navController: NavController) {
             }
 
             // Start/Stop button
-            Button(
+            AppButton(
                 onClick = { if (isPinging) stopPinging() else startPinging() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = hosts.isNotEmpty()
@@ -397,11 +397,10 @@ fun ContinuousPingScreen(navController: NavController) {
 
             // Real-time graph
             if (hosts.isNotEmpty()) {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .height(200.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxSize().padding(12.dp)) {
                         PingGraph(
@@ -424,7 +423,6 @@ fun ContinuousPingScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -551,9 +549,8 @@ fun HostStatisticsCard(host: MonitoredHost) {
         if (diffs.isNotEmpty()) diffs.average().toLong() else 0L
     } else 0L
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(

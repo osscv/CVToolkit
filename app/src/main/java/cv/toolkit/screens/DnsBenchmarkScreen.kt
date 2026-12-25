@@ -24,10 +24,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.*
 import java.net.InetAddress
 import java.net.URL
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 data class DnsProvider(
     val name: String,
@@ -157,7 +161,7 @@ fun DnsBenchmarkScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.dns_benchmark_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -189,14 +193,10 @@ fun DnsBenchmarkScreen(navController: NavController) {
                             Icon(Icons.Filled.ContentCopy, "Copy Results")
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -206,9 +206,8 @@ fun DnsBenchmarkScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Controls
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -230,7 +229,7 @@ fun DnsBenchmarkScreen(navController: NavController) {
 
                     Spacer(Modifier.height(8.dp))
 
-                    Button(
+                    AppButton(
                         onClick = { runBenchmark() },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isRunning
@@ -258,23 +257,20 @@ fun DnsBenchmarkScreen(navController: NavController) {
 
             // Sort controls
             if (results.isNotEmpty()) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
+                AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
+                    AppSegment(
                         selected = sortBy == "latency",
                         onClick = { sortBy = "latency" },
-                        shape = SegmentedButtonDefaults.itemShape(0, 3),
                         icon = { Icon(Icons.Filled.Speed, null, modifier = Modifier.size(16.dp)) }
                     ) { Text("Fastest") }
-                    SegmentedButton(
+                    AppSegment(
                         selected = sortBy == "name",
                         onClick = { sortBy = "name" },
-                        shape = SegmentedButtonDefaults.itemShape(1, 3),
                         icon = { Icon(Icons.Filled.SortByAlpha, null, modifier = Modifier.size(16.dp)) }
                     ) { Text("Name") }
-                    SegmentedButton(
+                    AppSegment(
                         selected = sortBy == "reliability",
                         onClick = { sortBy = "reliability" },
-                        shape = SegmentedButtonDefaults.itemShape(2, 3),
                         icon = { Icon(Icons.Filled.Verified, null, modifier = Modifier.size(16.dp)) }
                     ) { Text("Reliable") }
                 }
@@ -299,7 +295,6 @@ fun DnsBenchmarkScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -309,9 +304,8 @@ private fun BenchmarkChart(results: List<DnsBenchmarkResult>) {
     val maxLatency = results.maxOf { it.avgLatency }.coerceAtLeast(1.0)
     val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Latency Comparison", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -383,7 +377,7 @@ private fun BenchmarkResultCard(result: DnsBenchmarkResult, rank: Int, bestLaten
     val isBest = result.avgLatency >= 0 && result.avgLatency == bestLatency
     val failed = result.avgLatency < 0
 
-    Card(
+    AppCard(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(),

@@ -20,8 +20,9 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import cv.toolkit.ads.BannerAd
 import java.util.UUID
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
 
 data class DrmInfo(val name: String, val vendor: String, val version: String, val securityLevel: String, val properties: Map<String, String>)
 data class CodecInfo(val name: String, val type: String, val isHardware: Boolean, val maxResolution: String)
@@ -41,20 +42,16 @@ fun DrmInfoScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.drm_info_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             LazyColumn(
@@ -82,16 +79,14 @@ fun DrmInfoScreen(navController: NavController) {
                 item { Text("Subtitle Formats", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
                 item { SubtitleFormatsCard() }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun DrmCard(drm: DrmInfo) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(drm.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -191,9 +186,8 @@ private fun getWidevineSecurityLevel(drm: MediaDrm): String {
 
 @Composable
 private fun CodecCard(codec: CodecInfo) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -256,9 +250,8 @@ private fun SubtitleFormatsCard() {
         "TX3G" to "application/x-quicktime-tx3g"
     )
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             subtitleFormats.forEach { (name, mime) ->
@@ -312,9 +305,8 @@ private fun AudioCapabilitiesCard() {
         "MIDI" to "audio/midi"
     )
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             audioFormats.forEach { (name, mime) ->

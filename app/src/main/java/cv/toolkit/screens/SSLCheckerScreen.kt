@@ -16,7 +16,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,6 +27,11 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppFilterChip
 
 data class CertificateInfo(
     val subject: String,
@@ -92,20 +96,16 @@ fun SSLCheckerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SSL/TLS Checker") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -115,7 +115,7 @@ fun SSLCheckerScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Host input
-            OutlinedTextField(
+            AppTextField(
                 value = host,
                 onValueChange = { host = it.replace("https://", "").replace("http://", "").split("/").first() },
                 label = { Text("Domain / Host") },
@@ -132,7 +132,7 @@ fun SSLCheckerScreen(navController: NavController) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
+                AppTextField(
                     value = port,
                     onValueChange = { if (it.isEmpty() || it.all { c -> c.isDigit() }) port = it },
                     label = { Text("Port") },
@@ -140,13 +140,13 @@ fun SSLCheckerScreen(navController: NavController) {
                     enabled = !isChecking,
                     singleLine = true
                 )
-                FilterChip(
+                AppFilterChip(
                     selected = port == "443",
                     onClick = { port = "443" },
                     label = { Text("HTTPS (443)") },
                     enabled = !isChecking
                 )
-                FilterChip(
+                AppFilterChip(
                     selected = port == "8443",
                     onClick = { port = "8443" },
                     label = { Text("8443") },
@@ -158,7 +158,7 @@ fun SSLCheckerScreen(navController: NavController) {
             Text("Popular Sites", style = MaterialTheme.typography.labelMedium)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(popularSites) { site ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = host == site,
                         onClick = { host = site },
                         label = { Text(site) },
@@ -168,7 +168,7 @@ fun SSLCheckerScreen(navController: NavController) {
             }
 
             // Check button
-            Button(
+            AppButton(
                 onClick = { checkSSL() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = host.isNotBlank() && !isChecking
@@ -186,7 +186,7 @@ fun SSLCheckerScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -232,16 +232,14 @@ fun SSLCheckerScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun ConnectionInfoCard(result: SSLCheckResult) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -259,7 +257,7 @@ private fun ConnectionInfoCard(result: SSLCheckResult) {
 @Composable
 private fun ChainValidationCard(result: SSLCheckResult) {
     val isValid = result.isChainValid
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = if (isValid)
@@ -317,9 +315,8 @@ private fun CertificateCard(cert: CertificateInfo, index: Int, total: Int) {
         else -> "Intermediate CA"
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

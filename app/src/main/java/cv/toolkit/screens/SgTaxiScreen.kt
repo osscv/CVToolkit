@@ -20,7 +20,6 @@ import androidx.navigation.NavController
 import androidx.webkit.WebViewAssetLoader
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -28,6 +27,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
 
 // --- Data models ---
 
@@ -200,7 +201,7 @@ fun SgTaxiScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG Taxi Availability") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -217,7 +218,6 @@ fun SgTaxiScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -384,7 +384,7 @@ private fun RegionSummary(regionCounts: List<RegionInfo>) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             regionCounts.forEach { region ->
-                Card(
+                AppCard(
                     modifier = Modifier.weight(1f),
                     colors = CardDefaults.cardColors(
                         containerColor = region.color.copy(alpha = 0.15f)

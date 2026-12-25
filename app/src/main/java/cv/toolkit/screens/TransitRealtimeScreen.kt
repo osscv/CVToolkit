@@ -34,7 +34,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import com.google.transit.realtime.GtfsRealtime
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -43,6 +42,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 import kotlin.math.*
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
 
 // --- Data model ---
 
@@ -296,7 +298,7 @@ fun TransitRealtimeScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Transit Tracker") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -313,7 +315,6 @@ fun TransitRealtimeScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -481,7 +482,7 @@ private fun AgencySelector(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        OutlinedTextField(
+        AppTextField(
             value = selectedAgency.displayName,
             onValueChange = {},
             readOnly = true,
@@ -584,7 +585,7 @@ private fun VehicleCard(
     onLocateClick: () -> Unit,
     onTraceToggle: () -> Unit
 ) {
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = if (isTracing)

@@ -18,8 +18,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 enum class IPInputFormat(val label: String) {
     DECIMAL("Decimal (192.168.1.1)"),
@@ -84,20 +88,16 @@ fun IPCalculatorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("IP Calculator") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -108,9 +108,9 @@ fun IPCalculatorScreen(navController: NavController) {
         ) {
             // Input format selector
             Text("Input Format", style = MaterialTheme.typography.labelMedium)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                 IPInputFormat.entries.forEachIndexed { index, format ->
-                    SegmentedButton(
+                    AppSegment(
                         selected = selectedFormat == format,
                         onClick = {
                             selectedFormat = format
@@ -121,8 +121,7 @@ fun IPCalculatorScreen(navController: NavController) {
                                 IPInputFormat.HEX -> "C0.A8.01.01"
                                 IPInputFormat.INTEGER -> "3232235777"
                             }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index, IPInputFormat.entries.size)
+                        }
                     ) {
                         Text(
                             when (format) {
@@ -138,7 +137,7 @@ fun IPCalculatorScreen(navController: NavController) {
             }
 
             // Input field
-            OutlinedTextField(
+            AppTextField(
                 value = inputValue,
                 onValueChange = { inputValue = it },
                 label = { Text(selectedFormat.label) },
@@ -179,9 +178,8 @@ fun IPCalculatorScreen(navController: NavController) {
 
                     // All Formats Card
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -202,9 +200,8 @@ fun IPCalculatorScreen(navController: NavController) {
 
                     // Octet Breakdown Card
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -228,9 +225,8 @@ fun IPCalculatorScreen(navController: NavController) {
 
                     // IP Classification Card
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -245,9 +241,8 @@ fun IPCalculatorScreen(navController: NavController) {
 
                     // Bit Position Reference
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -275,7 +270,6 @@ fun IPCalculatorScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -335,7 +329,7 @@ private fun ConversionRow(
 
 @Composable
 private fun OctetCard(octetNumber: Int, value: Int) {
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
     ) {
         Column(

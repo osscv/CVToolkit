@@ -1,6 +1,12 @@
 package cv.toolkit.navigation
 
+import android.net.Uri
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -53,7 +59,6 @@ sealed class Screen(val route: String) {
     object RobotsTxt : Screen("robots_txt")
     object SitemapViewer : Screen("sitemap_viewer")
     object ImageBase64 : Screen("image_base64")
-    object Settings : Screen("settings")
     object WifiAnalyzer : Screen("wifi_analyzer")
     object SecurityAudit : Screen("security_audit")
     object LoremIpsum : Screen("lorem_ipsum")
@@ -141,32 +146,34 @@ sealed class Screen(val route: String) {
     object SgLightning : Screen("sg_lightning")
     object SgDesignPatent : Screen("sg_design_patent")
     object SgDatasetViewer : Screen("sg_dataset_viewer/{datasetId}/{datasetName}") {
-        fun createRoute(datasetId: String, datasetName: String): String {
-            val encoded = java.net.URLEncoder.encode(datasetName, "UTF-8")
-            return "sg_dataset_viewer/$datasetId/$encoded"
-        }
+        fun createRoute(datasetId: String, datasetName: String) =
+            "sg_dataset_viewer/${Uri.encode(datasetId)}/${Uri.encode(datasetName)}"
     }
     object IeDataCatalogue : Screen("ie_data_catalogue")
     object IeDatasetViewer : Screen("ie_dataset_viewer/{resourceId}/{datasetName}") {
-        fun createRoute(resourceId: String, datasetName: String): String {
-            val encoded = java.net.URLEncoder.encode(datasetName, "UTF-8")
-            return "ie_dataset_viewer/$resourceId/$encoded"
-        }
+        fun createRoute(resourceId: String, datasetName: String) =
+            "ie_dataset_viewer/${Uri.encode(resourceId)}/${Uri.encode(datasetName)}"
     }
     object SwkDataCatalogue : Screen("swk_data_catalogue")
     object SwkDatasetViewer : Screen("swk_dataset_viewer/{resourceId}/{datasetName}") {
-        fun createRoute(resourceId: String, datasetName: String): String {
-            val encoded = java.net.URLEncoder.encode(datasetName, "UTF-8")
-            return "swk_dataset_viewer/$resourceId/$encoded"
-        }
+        fun createRoute(resourceId: String, datasetName: String) =
+            "swk_dataset_viewer/${Uri.encode(resourceId)}/${Uri.encode(datasetName)}"
     }
 }
 
+private const val TRANSITION_MS = 260
+
 @Composable
-fun NavGraph(navController: NavHostController) {
+fun NavGraph(navController: NavHostController, modifier: Modifier = Modifier) {
+    // Forward pushes in from the end, back slides out to the end; both cross-fade.
     NavHost(
         navController = navController,
-        startDestination = Screen.Main.route
+        startDestination = Screen.Main.route,
+        modifier = modifier,
+        enterTransition = { slideIntoContainer(SlideDirection.Start, tween(TRANSITION_MS)) { it / 6 } + fadeIn(tween(TRANSITION_MS)) },
+        exitTransition = { fadeOut(tween(TRANSITION_MS / 2)) },
+        popEnterTransition = { fadeIn(tween(TRANSITION_MS)) },
+        popExitTransition = { slideOutOfContainer(SlideDirection.End, tween(TRANSITION_MS)) { it / 6 } + fadeOut(tween(TRANSITION_MS)) },
     ) {
         composable(Screen.Main.route) {
             MainScreen(navController = navController)
@@ -350,10 +357,6 @@ fun NavGraph(navController: NavHostController) {
 
         composable(Screen.ImageBase64.route) {
             ImageBase64Screen(navController = navController)
-        }
-
-        composable(Screen.Settings.route) {
-            SettingsScreen(navController = navController)
         }
 
         composable(Screen.WifiAnalyzer.route) {
@@ -716,9 +719,7 @@ fun NavGraph(navController: NavHostController) {
             )
         ) { backStackEntry ->
             val resourceId = backStackEntry.arguments?.getString("resourceId") ?: ""
-            val datasetName = java.net.URLDecoder.decode(
-                backStackEntry.arguments?.getString("datasetName") ?: "Dataset", "UTF-8"
-            )
+            val datasetName = backStackEntry.arguments?.getString("datasetName") ?: "Dataset"
             SwkDatasetViewerScreen(
                 navController = navController,
                 resourceId = resourceId,
@@ -734,9 +735,7 @@ fun NavGraph(navController: NavHostController) {
             )
         ) { backStackEntry ->
             val resourceId = backStackEntry.arguments?.getString("resourceId") ?: ""
-            val datasetName = java.net.URLDecoder.decode(
-                backStackEntry.arguments?.getString("datasetName") ?: "Dataset", "UTF-8"
-            )
+            val datasetName = backStackEntry.arguments?.getString("datasetName") ?: "Dataset"
             IeDatasetViewerScreen(
                 navController = navController,
                 resourceId = resourceId,
@@ -752,9 +751,7 @@ fun NavGraph(navController: NavHostController) {
             )
         ) { backStackEntry ->
             val datasetId = backStackEntry.arguments?.getString("datasetId") ?: ""
-            val datasetName = java.net.URLDecoder.decode(
-                backStackEntry.arguments?.getString("datasetName") ?: "Dataset", "UTF-8"
-            )
+            val datasetName = backStackEntry.arguments?.getString("datasetName") ?: "Dataset"
             SgDatasetViewerScreen(
                 navController = navController,
                 datasetId = datasetId,

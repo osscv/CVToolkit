@@ -13,8 +13,12 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 data class TextStats(
     val characters: Int,
@@ -42,20 +46,16 @@ fun TextCounterScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Text Counter") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -65,7 +65,7 @@ fun TextCounterScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Input field
-            OutlinedTextField(
+            AppTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
                 label = { Text("Enter your text") },
@@ -88,7 +88,7 @@ fun TextCounterScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         scope.launch {
                             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -102,7 +102,7 @@ fun TextCounterScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Paste")
                 }
-                Button(
+                AppButton(
                     onClick = { inputText = "" },
                     modifier = Modifier.weight(1f),
                     enabled = inputText.isNotEmpty()
@@ -114,7 +114,7 @@ fun TextCounterScreen(navController: NavController) {
             }
 
             // Main stats
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
@@ -132,9 +132,8 @@ fun TextCounterScreen(navController: NavController) {
             }
 
             // Detailed stats
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -152,9 +151,8 @@ fun TextCounterScreen(navController: NavController) {
             }
 
             // Reading/Speaking time
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -182,7 +180,6 @@ fun TextCounterScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

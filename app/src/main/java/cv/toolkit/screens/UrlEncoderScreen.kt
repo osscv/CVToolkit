@@ -12,10 +12,16 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
 import java.net.URLEncoder
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 enum class UrlEncodeMode {
     ENCODE, DECODE
@@ -82,20 +88,16 @@ fun UrlEncoderScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("URL Encoder/Decoder") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -105,27 +107,25 @@ fun UrlEncoderScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Mode selector
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
+                AppSegment(
                     selected = mode == UrlEncodeMode.ENCODE,
                     onClick = {
                         mode = UrlEncodeMode.ENCODE
                         inputText = ""
                         outputText = ""
                     },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
                     icon = { Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp)) }
                 ) {
                     Text("Encode")
                 }
-                SegmentedButton(
+                AppSegment(
                     selected = mode == UrlEncodeMode.DECODE,
                     onClick = {
                         mode = UrlEncodeMode.DECODE
                         inputText = ""
                         outputText = ""
                     },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
                     icon = { Icon(Icons.Filled.LockOpen, null, modifier = Modifier.size(18.dp)) }
                 ) {
                     Text("Decode")
@@ -135,12 +135,11 @@ fun UrlEncoderScreen(navController: NavController) {
             // Encode type selector (only for encode mode)
             if (mode == UrlEncodeMode.ENCODE) {
                 Text("Encoding Type", style = MaterialTheme.typography.labelMedium)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                     UrlEncodeType.entries.forEachIndexed { index, type ->
-                        SegmentedButton(
+                        AppSegment(
                             selected = encodeType == type,
-                            onClick = { encodeType = type },
-                            shape = SegmentedButtonDefaults.itemShape(index, UrlEncodeType.entries.size)
+                            onClick = { encodeType = type }
                         ) {
                             Text(type.label, style = MaterialTheme.typography.labelSmall)
                         }
@@ -155,7 +154,7 @@ fun UrlEncoderScreen(navController: NavController) {
             }
 
             // Input field
-            OutlinedTextField(
+            AppTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
                 label = { Text(if (mode == UrlEncodeMode.ENCODE) "Text to Encode" else "URL to Decode") },
@@ -183,7 +182,7 @@ fun UrlEncoderScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         scope.launch {
                             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -197,7 +196,7 @@ fun UrlEncoderScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Paste")
                 }
-                Button(
+                AppButton(
                     onClick = {
                         val temp = outputText
                         mode = if (mode == UrlEncodeMode.ENCODE) UrlEncodeMode.DECODE else UrlEncodeMode.ENCODE
@@ -214,7 +213,7 @@ fun UrlEncoderScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -228,11 +227,10 @@ fun UrlEncoderScreen(navController: NavController) {
             }
 
             // Output field
-            Card(
+            AppCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    .weight(1f)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
@@ -273,9 +271,8 @@ fun UrlEncoderScreen(navController: NavController) {
             }
 
             // Common URL encoding reference
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text("Common Encodings", style = MaterialTheme.typography.labelMedium)
@@ -303,7 +300,6 @@ fun UrlEncoderScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

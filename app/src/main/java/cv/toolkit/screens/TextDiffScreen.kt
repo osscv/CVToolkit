@@ -21,8 +21,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 data class DiffResult(
     val additions: Int,
@@ -114,20 +118,16 @@ fun TextDiffScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Text Diff") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -164,7 +164,7 @@ fun TextDiffScreen(navController: NavController) {
                             Icon(Icons.Filled.ContentPaste, "Paste", modifier = Modifier.size(18.dp))
                         }
                     }
-                    OutlinedTextField(
+                    AppTextField(
                         value = text1,
                         onValueChange = { text1 = it },
                         modifier = Modifier.fillMaxSize(),
@@ -194,7 +194,7 @@ fun TextDiffScreen(navController: NavController) {
                             Icon(Icons.Filled.ContentPaste, "Paste", modifier = Modifier.size(18.dp))
                         }
                     }
-                    OutlinedTextField(
+                    AppTextField(
                         value = text2,
                         onValueChange = { text2 = it },
                         modifier = Modifier.fillMaxSize(),
@@ -224,7 +224,7 @@ fun TextDiffScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         text1 = ""
                         text2 = ""
@@ -236,7 +236,7 @@ fun TextDiffScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Clear")
                 }
-                Button(
+                AppButton(
                     onClick = { compareTexts() },
                     modifier = Modifier.weight(1f)
                 ) {
@@ -249,9 +249,8 @@ fun TextDiffScreen(navController: NavController) {
             // Results
             diffResult?.let { result ->
                 // Stats
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
@@ -266,11 +265,10 @@ fun TextDiffScreen(navController: NavController) {
                 }
 
                 // Diff view
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .weight(1f)
                 ) {
                     Column(
                         modifier = Modifier
@@ -288,7 +286,7 @@ fun TextDiffScreen(navController: NavController) {
 
             // Empty state
             if (diffResult == null) {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -323,7 +321,6 @@ fun TextDiffScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

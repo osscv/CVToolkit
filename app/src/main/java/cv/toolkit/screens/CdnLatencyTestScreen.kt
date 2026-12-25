@@ -35,9 +35,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import cv.toolkit.ads.BannerAd
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -54,6 +55,12 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
 import kotlin.system.measureTimeMillis
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 // Provider Logo URLs
 object ProviderLogos {
@@ -1119,7 +1126,7 @@ fun CdnLatencyTestScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Cloud & CDN Latency") },
                 navigationIcon = {
                     IconButton(onClick = { navController.navigateUp() }) {
@@ -1157,10 +1164,7 @@ fun CdnLatencyTestScreen(navController: NavController) {
                             }
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                }
             )
         }
     ) { paddingValues ->
@@ -1397,7 +1401,7 @@ fun CdnLatencyTestScreen(navController: NavController) {
 
             // Search field
             item {
-                OutlinedTextField(
+                AppTextField(
                 value = filterQuery,
                 onValueChange = { filterQuery = it },
                 label = { Text("Search regions") },
@@ -1425,7 +1429,7 @@ fun CdnLatencyTestScreen(navController: NavController) {
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 8.dp)
             ) {
-                Button(
+                AppButton(
                     onClick = { testAllRegions() },
                     enabled = !isTesting,
                     modifier = Modifier.fillMaxWidth(),
@@ -1460,7 +1464,7 @@ fun CdnLatencyTestScreen(navController: NavController) {
             // Info banner
             if (!isTesting && regions.none { it.status == TestStatus.SUCCESS }) {
                 item {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -1495,7 +1499,7 @@ fun CdnLatencyTestScreen(navController: NavController) {
             // Statistics
             if (regions.any { it.status == TestStatus.SUCCESS }) {
                 item {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -1607,7 +1611,7 @@ fun CdnLatencyTestScreen(navController: NavController) {
                             .padding(bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = { addAllRegionsToMonitor() },
                             enabled = !isContinuousPinging && monitoredRegions.size < regions.size,
                             modifier = Modifier.weight(1f),
@@ -1617,7 +1621,7 @@ fun CdnLatencyTestScreen(navController: NavController) {
                             Spacer(Modifier.width(4.dp))
                             Text("Select All", fontSize = 12.sp)
                         }
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = { removeAllRegionsFromMonitor() },
                             enabled = !isContinuousPinging && monitoredRegions.isNotEmpty(),
                             modifier = Modifier.weight(1f),
@@ -1637,7 +1641,7 @@ fun CdnLatencyTestScreen(navController: NavController) {
                     )
 
                     // Start/Stop button
-                    Button(
+                    AppButton(
                         onClick = { if (isContinuousPinging) stopContinuousPing() else startContinuousPing() },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = monitoredRegions.isNotEmpty() && !isTesting,
@@ -1679,11 +1683,10 @@ fun CdnLatencyTestScreen(navController: NavController) {
 
                         // Graph Card - use pingUpdateTrigger to force recomposition
                         val graphKey = pingUpdateTrigger
-                        Card(
+                        AppCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(280.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                .height(280.dp)
                         ) {
                             Box(modifier = Modifier.fillMaxSize().padding(12.dp)) {
                                 key(graphKey) {
@@ -1803,7 +1806,7 @@ fun CdnLatencyTestScreen(navController: NavController) {
             // Empty state
             if (sortedRegions.isEmpty() && filterQuery.isNotEmpty()) {
                 item {
-                        Card(
+                        AppCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
@@ -1842,7 +1845,6 @@ fun CdnLatencyTestScreen(navController: NavController) {
 
             // Banner ad
             item {
-                BannerAd()
             }
         }
     }
@@ -1856,7 +1858,7 @@ fun ProviderChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    FilterChip(
+    AppFilterChip(
         selected = isSelected,
         onClick = onClick,
         label = {
@@ -1888,7 +1890,7 @@ fun ProviderChip(
 
 @Composable
 fun UserCdnCard(cdnInfo: UserCdnInfo, modifier: Modifier = Modifier) {
-    Card(
+    AppCard(
         modifier = modifier,
         colors = CardDefaults.cardColors(
             containerColor = if (cdnInfo.error == null) 
@@ -1992,7 +1994,7 @@ fun RegionCard(
     onMonitorClick: (() -> Unit)? = null,
     canAddToMonitor: Boolean = true
 ) {
-    Card(
+    AppCard(
         modifier = modifier
             .fillMaxWidth()
             .then(
@@ -2356,7 +2358,7 @@ fun CdnRegionStatsCard(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    AppCard(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f)),
         border = BorderStroke(1.dp, color.copy(alpha = 0.3f))

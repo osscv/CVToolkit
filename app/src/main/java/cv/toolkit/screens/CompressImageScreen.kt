@@ -36,12 +36,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 // ── Data models ──────────────────────────────────────────────────────────────
 
@@ -234,21 +239,17 @@ fun CompressImageScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.compress_image_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -278,7 +279,7 @@ fun CompressImageScreen(navController: NavController) {
             }
 
             // ── Pick image button ────────────────────────────────────────
-            Button(
+            AppButton(
                 onClick = {
                     if (batchMode) {
                         batchImagePicker.launch("image/*")
@@ -362,7 +363,7 @@ fun CompressImageScreen(navController: NavController) {
                         )
 
                         // Save button
-                        Button(
+                        AppButton(
                             onClick = {
                                 val baseName = originalImage!!.name.substringBeforeLast(".")
                                 saveLauncher.launch("${baseName}_compressed.${outputFormat.extension}")
@@ -385,9 +386,8 @@ fun CompressImageScreen(navController: NavController) {
             // ── Batch mode content ───────────────────────────────────────
             if (batchMode) {
                 if (isBatchProcessing) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier
@@ -418,7 +418,7 @@ fun CompressImageScreen(navController: NavController) {
                     // Thumbnail strip
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(batchImages) { img ->
-                            Card(
+                            AppCard(
                                 modifier = Modifier.size(80.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                             ) {
@@ -455,7 +455,7 @@ fun CompressImageScreen(navController: NavController) {
                     )
 
                     // Compress all button
-                    Button(
+                    AppButton(
                         onClick = {
                             scope.launch {
                                 isBatchProcessing = true
@@ -510,7 +510,7 @@ fun CompressImageScreen(navController: NavController) {
 
                     // Batch results summary
                     if (batchResults.isNotEmpty() && batchResults.size == batchImages.size) {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                         ) {
@@ -628,7 +628,7 @@ fun CompressImageScreen(navController: NavController) {
                             }
                         }
 
-                        Button(
+                        AppButton(
                             onClick = {
                                 if (batchResults.isNotEmpty()) {
                                     currentBatchSaveIndex = 0
@@ -651,7 +651,6 @@ fun CompressImageScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -660,7 +659,7 @@ fun CompressImageScreen(navController: NavController) {
 
 @Composable
 private fun OriginalImageInfoCard(img: CompressImageInfo) {
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
@@ -721,9 +720,8 @@ private fun OriginalImageInfoCard(img: CompressImageInfo) {
 
 @Composable
 private fun FormatSelector(selected: ImageOutputFormat, onSelect: (ImageOutputFormat) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -737,7 +735,7 @@ private fun FormatSelector(selected: ImageOutputFormat, onSelect: (ImageOutputFo
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ImageOutputFormat.entries.forEach { format ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = selected == format,
                         onClick = { onSelect(format) },
                         label = { Text(format.label) },
@@ -754,9 +752,8 @@ private fun FormatSelector(selected: ImageOutputFormat, onSelect: (ImageOutputFo
 
 @Composable
 private fun QualitySlider(quality: Int, onQualityChange: (Int) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -809,9 +806,8 @@ private fun ResizeOptions(
     maxDimension: String,
     onMaxDimensionChange: (String) -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -827,13 +823,13 @@ private fun ResizeOptions(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
+                    AppFilterChip(
                         selected = resizeMode == ResizeMode.ORIGINAL,
                         onClick = { onResizeModeChange(ResizeMode.ORIGINAL) },
                         label = { Text(ResizeMode.ORIGINAL.label, maxLines = 1) },
                         modifier = Modifier.weight(1f)
                     )
-                    FilterChip(
+                    AppFilterChip(
                         selected = resizeMode == ResizeMode.PERCENTAGE,
                         onClick = { onResizeModeChange(ResizeMode.PERCENTAGE) },
                         label = { Text(ResizeMode.PERCENTAGE.label, maxLines = 1) },
@@ -844,13 +840,13 @@ private fun ResizeOptions(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
+                    AppFilterChip(
                         selected = resizeMode == ResizeMode.CUSTOM,
                         onClick = { onResizeModeChange(ResizeMode.CUSTOM) },
                         label = { Text(ResizeMode.CUSTOM.label, maxLines = 1) },
                         modifier = Modifier.weight(1f)
                     )
-                    FilterChip(
+                    AppFilterChip(
                         selected = resizeMode == ResizeMode.MAX_DIMENSION,
                         onClick = { onResizeModeChange(ResizeMode.MAX_DIMENSION) },
                         label = { Text(ResizeMode.MAX_DIMENSION.label, maxLines = 1) },
@@ -876,7 +872,7 @@ private fun ResizeOptions(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(25, 50, 75).forEach { pct ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = percentage == pct,
                                 onClick = { onPercentageChange(pct) },
                                 label = { Text("$pct%") },
@@ -892,7 +888,7 @@ private fun ResizeOptions(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = customWidth,
                             onValueChange = onCustomWidthChange,
                             label = { Text("Width") },
@@ -900,7 +896,7 @@ private fun ResizeOptions(
                             singleLine = true
                         )
                         Text("x", style = MaterialTheme.typography.titleMedium)
-                        OutlinedTextField(
+                        AppTextField(
                             value = customHeight,
                             onValueChange = onCustomHeightChange,
                             label = { Text("Height") },
@@ -929,7 +925,7 @@ private fun ResizeOptions(
                 }
 
                 ResizeMode.MAX_DIMENSION -> {
-                    OutlinedTextField(
+                    AppTextField(
                         value = maxDimension,
                         onValueChange = onMaxDimensionChange,
                         label = { Text("Max pixels (longest side)") },
@@ -949,9 +945,8 @@ private fun CompressedResultCard(original: CompressImageInfo, result: Compressed
         ((1.0 - result.sizeBytes.toDouble() / original.sizeBytes) * 100) else 0.0
     val isSmaller = result.sizeBytes < original.sizeBytes
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -1003,7 +998,7 @@ private fun CompressedResultCard(original: CompressImageInfo, result: Compressed
             Spacer(Modifier.height(12.dp))
 
             // Percentage indicator
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
                     containerColor = if (isSmaller)
@@ -1059,9 +1054,8 @@ private fun CompareView(
     showOriginal: Boolean,
     onToggle: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -1075,12 +1069,12 @@ private fun CompareView(
                     fontWeight = FontWeight.SemiBold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilterChip(
+                    AppFilterChip(
                         selected = compareMode == CompareMode.SIDE_BY_SIDE,
                         onClick = { onCompareModeChange(CompareMode.SIDE_BY_SIDE) },
                         label = { Text("Side by Side", style = MaterialTheme.typography.labelSmall) }
                     )
-                    FilterChip(
+                    AppFilterChip(
                         selected = compareMode == CompareMode.TOGGLE,
                         onClick = { onCompareModeChange(CompareMode.TOGGLE) },
                         label = { Text("Toggle", style = MaterialTheme.typography.labelSmall) }
@@ -1178,7 +1172,7 @@ private fun CompareView(
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = onToggle) {
+                        AppSecondaryButton(onClick = onToggle) {
                             Icon(Icons.Filled.SwapHoriz, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Toggle View")
@@ -1192,7 +1186,7 @@ private fun CompareView(
 
 @Composable
 private fun EmptyState(isBatch: Boolean = false) {
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)

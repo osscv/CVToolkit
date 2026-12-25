@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +31,11 @@ import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 import java.io.FileOutputStream
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppFilterChip
 
 enum class BarcodeType(
     val displayName: String,
@@ -289,20 +293,16 @@ fun BarcodeGeneratorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Barcode Generator") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -313,9 +313,8 @@ fun BarcodeGeneratorScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Barcode Type selector
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -343,7 +342,7 @@ fun BarcodeGeneratorScreen(navController: NavController) {
                             BarcodeType.CODE_93, BarcodeType.CODABAR,
                             BarcodeType.ITF
                         ).forEach { type ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = selectedType == type,
                                 onClick = { 
                                     selectedType = type
@@ -373,7 +372,7 @@ fun BarcodeGeneratorScreen(navController: NavController) {
                             BarcodeType.DATA_MATRIX,
                             BarcodeType.AZTEC
                         ).forEach { type ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = selectedType == type,
                                 onClick = { 
                                     selectedType = type
@@ -387,7 +386,7 @@ fun BarcodeGeneratorScreen(navController: NavController) {
             }
 
             // Type info
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
             ) {
@@ -418,15 +417,14 @@ fun BarcodeGeneratorScreen(navController: NavController) {
             }
 
             // Input field
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = inputText,
                         onValueChange = { inputText = it },
                         label = { Text("Barcode Content") },
@@ -455,7 +453,7 @@ fun BarcodeGeneratorScreen(navController: NavController) {
             }
 
             // Action button
-            Button(
+            AppButton(
                 onClick = { saveBarcode() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = barcodeBitmap != null
@@ -467,9 +465,8 @@ fun BarcodeGeneratorScreen(navController: NavController) {
 
             // Size sliders (only for 1D barcodes)
             if (selectedType.format !in listOf(BarcodeFormat.PDF_417, BarcodeFormat.DATA_MATRIX, BarcodeFormat.AZTEC)) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -517,9 +514,8 @@ fun BarcodeGeneratorScreen(navController: NavController) {
                 }
             } else {
                 // Size for 2D barcodes
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -550,7 +546,7 @@ fun BarcodeGeneratorScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -576,7 +572,7 @@ fun BarcodeGeneratorScreen(navController: NavController) {
 
             // Save message
             saveMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = if (it.startsWith("Failed"))
@@ -601,9 +597,8 @@ fun BarcodeGeneratorScreen(navController: NavController) {
             }
 
             // Barcode display
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
@@ -657,7 +652,6 @@ fun BarcodeGeneratorScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

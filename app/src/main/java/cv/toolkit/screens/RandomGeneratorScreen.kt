@@ -22,10 +22,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 import java.util.*
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 private enum class GeneratorTab(val label: String) {
     Numbers("Numbers"),
@@ -43,20 +48,16 @@ fun RandomGeneratorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Random Generator") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -137,13 +138,12 @@ private fun NumbersGenerator() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        AppCard(
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = minValue,
                         onValueChange = { minValue = it },
                         label = { Text("Min") },
@@ -151,7 +151,7 @@ private fun NumbersGenerator() {
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = maxValue,
                         onValueChange = { maxValue = it },
                         label = { Text("Max") },
@@ -161,7 +161,7 @@ private fun NumbersGenerator() {
                     )
                 }
 
-                OutlinedTextField(
+                AppTextField(
                     value = count,
                     onValueChange = { count = it },
                     label = { Text("Count (1-100)") },
@@ -185,7 +185,7 @@ private fun NumbersGenerator() {
             Text(errorMessage!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
 
-        Button(
+        AppButton(
             onClick = { generate() },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -200,7 +200,6 @@ private fun NumbersGenerator() {
             modifier = Modifier.weight(1f)
         )
 
-        BannerAd(modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -255,13 +254,12 @@ private fun StringsGenerator() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        AppCard(
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = length,
                         onValueChange = { length = it },
                         label = { Text("Length") },
@@ -269,7 +267,7 @@ private fun StringsGenerator() {
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = count,
                         onValueChange = { count = it },
                         label = { Text("Count (1-100)") },
@@ -310,7 +308,7 @@ private fun StringsGenerator() {
             Text(errorMessage!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
 
-        Button(
+        AppButton(
             onClick = { generate() },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -325,7 +323,6 @@ private fun StringsGenerator() {
             modifier = Modifier.weight(1f)
         )
 
-        BannerAd(modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -354,12 +351,11 @@ private fun ColorsGenerator() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        AppCard(
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
+                AppTextField(
                     value = count,
                     onValueChange = { count = it },
                     label = { Text("Number of Colors (1-50)") },
@@ -370,7 +366,7 @@ private fun ColorsGenerator() {
             }
         }
 
-        Button(
+        AppButton(
             onClick = { generate() },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -379,11 +375,10 @@ private fun ColorsGenerator() {
             Text("Generate Colors")
         }
 
-        Card(
+        AppCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                .weight(1f)
         ) {
             if (results.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -402,7 +397,7 @@ private fun ColorsGenerator() {
                             Color.Gray
                         }
 
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                         ) {
@@ -447,7 +442,6 @@ private fun ColorsGenerator() {
             }
         }
 
-        BannerAd(modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -473,12 +467,11 @@ private fun UuidGenerator() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        AppCard(
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                OutlinedTextField(
+                AppTextField(
                     value = count,
                     onValueChange = { count = it },
                     label = { Text("Count (1-100)") },
@@ -489,7 +482,7 @@ private fun UuidGenerator() {
             }
         }
 
-        Button(
+        AppButton(
             onClick = { generate() },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -498,11 +491,10 @@ private fun UuidGenerator() {
             Text("Generate UUIDs")
         }
 
-        Card(
+        AppCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                .weight(1f)
         ) {
             if (results.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -549,7 +541,6 @@ private fun UuidGenerator() {
             }
         }
 
-        BannerAd(modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -589,26 +580,24 @@ private fun DiceGenerator() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        AppCard(
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Die Type", style = MaterialTheme.typography.labelLarge)
 
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                     diceTypes.forEachIndexed { index, die ->
-                        SegmentedButton(
+                        AppSegment(
                             selected = selectedDie == index,
-                            onClick = { selectedDie = index },
-                            shape = SegmentedButtonDefaults.itemShape(index, diceTypes.size)
+                            onClick = { selectedDie = index }
                         ) {
                             Text(die.label, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
 
-                OutlinedTextField(
+                AppTextField(
                     value = numberOfDice,
                     onValueChange = { numberOfDice = it },
                     label = { Text("Number of Dice (1-100)") },
@@ -619,7 +608,7 @@ private fun DiceGenerator() {
             }
         }
 
-        Button(
+        AppButton(
             onClick = { roll() },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -629,7 +618,7 @@ private fun DiceGenerator() {
         }
 
         if (results.isNotEmpty()) {
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
             ) {
@@ -667,11 +656,10 @@ private fun DiceGenerator() {
             }
         }
 
-        Card(
+        AppCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                .weight(1f)
         ) {
             if (results.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -711,7 +699,6 @@ private fun DiceGenerator() {
             }
         }
 
-        BannerAd(modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -726,9 +713,8 @@ private fun ResultsList(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = modifier.fillMaxWidth()
     ) {
         if (results.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

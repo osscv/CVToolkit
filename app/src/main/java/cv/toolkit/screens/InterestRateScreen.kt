@@ -1,5 +1,9 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.SimpleLineChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,13 +20,15 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class InterestRateRecord(
     val bank: String? = null,
@@ -103,7 +109,7 @@ fun InterestRateScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Interest Rates") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -112,7 +118,6 @@ fun InterestRateScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         if (isLoading) {
             Box(
@@ -135,7 +140,7 @@ fun InterestRateScreen(navController: NavController) {
                     Spacer(Modifier.height(8.dp))
                     Text(error!!, color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = { fetchData() }) {
+                    AppButton(onClick = { fetchData() }) {
                         Text("Retry")
                     }
                 }
@@ -150,7 +155,7 @@ fun InterestRateScreen(navController: NavController) {
             ) {
                 // Current rates card
                 item {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -220,7 +225,7 @@ fun InterestRateScreen(navController: NavController) {
                 }
                 if (oprPoints.size >= 2) {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        AppCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
                                     "OPR Trend",
@@ -253,7 +258,7 @@ fun InterestRateScreen(navController: NavController) {
                 }
                 if (oprPoints.size >= 2 && baseRatePoints.size >= 2) {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        AppCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
                                     "Rate Comparison",
@@ -290,7 +295,7 @@ fun InterestRateScreen(navController: NavController) {
 
                     // History list (newest first)
                     items(monthlyRates.reversed()) { monthly ->
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        AppCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()

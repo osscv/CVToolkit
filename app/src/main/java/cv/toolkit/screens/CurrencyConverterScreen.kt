@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,6 +28,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
 
 private data class ExchangeRateResponse(
     @SerializedName("result") val result: String?,
@@ -186,20 +188,16 @@ fun CurrencyConverterScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Currency Converter") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -214,14 +212,13 @@ fun CurrencyConverterScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Amount input
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Amount", style = MaterialTheme.typography.labelLarge)
                         Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
+                        AppTextField(
                             value = amount,
                             onValueChange = { newValue ->
                                 amount = newValue.filter { c -> c.isDigit() || c == '.' }
@@ -246,9 +243,8 @@ fun CurrencyConverterScreen(navController: NavController) {
                 }
 
                 // From currency
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("From", style = MaterialTheme.typography.labelLarge)
@@ -277,9 +273,8 @@ fun CurrencyConverterScreen(navController: NavController) {
                 }
 
                 // To currency
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("To", style = MaterialTheme.typography.labelLarge)
@@ -303,7 +298,7 @@ fun CurrencyConverterScreen(navController: NavController) {
 
                 // Error message
                 errorMessage?.let { error ->
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                     ) {
@@ -329,7 +324,7 @@ fun CurrencyConverterScreen(navController: NavController) {
 
                 // Result card
                 if (convertedResult != null && errorMessage == null) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -386,7 +381,6 @@ fun CurrencyConverterScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -415,7 +409,7 @@ private fun CurrencyDropdown(
         expanded = expanded,
         onExpandedChange = { expanded = it }
     ) {
-        OutlinedTextField(
+        AppTextField(
             value = "${selected.flag} ${selected.code} - ${selected.name}",
             onValueChange = {},
             readOnly = true,
@@ -432,7 +426,7 @@ private fun CurrencyDropdown(
             }
         ) {
             // Search field inside dropdown
-            OutlinedTextField(
+            AppTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 modifier = Modifier

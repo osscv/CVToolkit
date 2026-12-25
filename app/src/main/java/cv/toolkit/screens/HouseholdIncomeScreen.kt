@@ -1,5 +1,8 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.SimpleBarChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,7 +19,6 @@ import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,6 +27,10 @@ import okhttp3.Request
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class HouseholdIncomeRecord(
     val date: String?,
@@ -117,23 +123,18 @@ fun HouseholdIncomeScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Household Income") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         bottomBar = {
-            BannerAd(modifier = Modifier.fillMaxWidth())
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         when {
             isLoading -> {
@@ -164,7 +165,7 @@ fun HouseholdIncomeScreen(navController: NavController) {
                             color = MaterialTheme.colorScheme.error
                         )
                         Spacer(Modifier.height(16.dp))
-                        Button(onClick = { loadData() }) {
+                        AppButton(onClick = { loadData() }) {
                             Text("Retry")
                         }
                     }
@@ -190,7 +191,7 @@ fun HouseholdIncomeScreen(navController: NavController) {
                     // National summary card
                     if (nationalRecord != null) {
                         item {
-                            Card(
+                            AppCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -229,11 +230,8 @@ fun HouseholdIncomeScreen(navController: NavController) {
                     // Bar chart
                     if (stateRecords.isNotEmpty()) {
                         item {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surface
-                                )
+                            AppCard(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Text(
@@ -311,7 +309,7 @@ private fun YearSelector(
         expanded = expanded,
         onExpandedChange = { expanded = it }
     ) {
-        OutlinedTextField(
+        AppTextField(
             value = selectedYear,
             onValueChange = {},
             readOnly = true,
@@ -344,9 +342,8 @@ private fun StateIncomeCard(
     record: HouseholdIncomeRecord,
     formatRM: (Double?) -> String
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(

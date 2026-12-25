@@ -1,5 +1,10 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.SimpleLineChart
+import cv.toolkit.ui.components.SimpleBarChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,7 +24,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,6 +32,11 @@ import okhttp3.Request
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private data class DsField(val type: String?, val id: String)
 private data class DsResult(val fields: List<DsField>?, val records: List<Map<String, Any?>>?, val total: Int?)
@@ -208,7 +217,7 @@ fun SgDatasetViewerScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(datasetName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = { navController.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
@@ -220,7 +229,6 @@ fun SgDatasetViewerScreen(
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             // Info bar
@@ -238,7 +246,7 @@ fun SgDatasetViewerScreen(
             }
 
             // Search bar
-            OutlinedTextField(
+            AppTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(48.dp),
@@ -265,7 +273,7 @@ fun SgDatasetViewerScreen(
                     filterOptions.entries.take(3).forEach { (col, values) ->
                         var expanded by remember { mutableStateOf(false) }
                         Box {
-                            FilterChip(
+                            AppFilterChip(
                                 selected = filterColumn == col,
                                 onClick = { if (filterColumn == col) { filterColumn = null; filterValue = null } else expanded = true },
                                 label = {
@@ -293,7 +301,7 @@ fun SgDatasetViewerScreen(
 
                     // Sort chips
                     columns.take(5).forEach { col ->
-                        FilterChip(
+                        AppFilterChip(
                             selected = sortColumn == col,
                             onClick = { if (sortColumn == col) sortAscending = !sortAscending else { sortColumn = col; sortAscending = true } },
                             label = { Text(col.replace("_", " ").take(10), style = MaterialTheme.typography.labelSmall) },
@@ -319,13 +327,13 @@ fun SgDatasetViewerScreen(
                 }
                 errorMessage != null && records.isEmpty() -> {
                     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                        AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(Icons.Filled.Warning, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.error)
                                 Spacer(Modifier.height(8.dp))
                                 Text(errorMessage ?: "", color = MaterialTheme.colorScheme.onErrorContainer)
                                 Spacer(Modifier.height(12.dp))
-                                FilledTonalButton(onClick = { loadData(0) }) { Text("Retry") }
+                                AppSecondaryButton(onClick = { loadData(0) }) { Text("Retry") }
                             }
                         }
                     }
@@ -344,7 +352,7 @@ fun SgDatasetViewerScreen(
                         // Summary stats
                         if (colStats.isNotEmpty()) {
                             item(key = "stats") {
-                                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))) {
+                                AppCard(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))) {
                                     Column(Modifier.padding(12.dp)) {
                                         Text("Summary", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                         Spacer(Modifier.height(8.dp))
@@ -365,7 +373,7 @@ fun SgDatasetViewerScreen(
                         // Line chart
                         if (showChart && chartLines.isNotEmpty()) {
                             item(key = "line_chart") {
-                                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                                AppCard(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp)) {
                                         Text("Trend", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                         Spacer(Modifier.height(8.dp))
@@ -387,7 +395,7 @@ fun SgDatasetViewerScreen(
                         // Bar chart
                         if (showChart && chartLines.isEmpty() && barData.size >= 2) {
                             item(key = "bar_chart") {
-                                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                                AppCard(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp)) {
                                         Text(numericColumns.firstOrNull()?.replace("_", " ") ?: "Values", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                         Spacer(Modifier.height(8.dp))
@@ -411,7 +419,7 @@ fun SgDatasetViewerScreen(
 
                         // Record cards
                         items(sortedRecords, key = { it.hashCode() }) { record ->
-                            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            AppCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp)) {
                                     // Highlight the first/main column as title
                                     val mainCol = dateColumn ?: columns.firstOrNull()
@@ -464,7 +472,7 @@ fun SgDatasetViewerScreen(
                                     if (isLoading) {
                                         CircularProgressIndicator(modifier = Modifier.size(24.dp))
                                     } else {
-                                        FilledTonalButton(onClick = { loadData(offset, append = true) }) {
+                                        AppSecondaryButton(onClick = { loadData(offset, append = true) }) {
                                             Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text("Load More (${nf.format(total - offset)} remaining)")

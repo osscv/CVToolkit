@@ -1,5 +1,9 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.SimpleLineChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,6 +30,9 @@ import okhttp3.Request
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
 
 private data class RidershipRecord(
     val date: String?,
@@ -142,20 +148,16 @@ fun TransportRidershipScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Transport Ridership") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -163,11 +165,10 @@ fun TransportRidershipScreen(navController: NavController) {
                 .padding(paddingValues)
         ) {
             // Service selector
-            Card(
+            AppCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text("Service", style = MaterialTheme.typography.labelLarge)
@@ -176,7 +177,7 @@ fun TransportRidershipScreen(navController: NavController) {
                         expanded = serviceExpanded,
                         onExpandedChange = { serviceExpanded = it }
                     ) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = selectedService.label,
                             onValueChange = {},
                             readOnly = true,
@@ -213,7 +214,7 @@ fun TransportRidershipScreen(navController: NavController) {
 
             // Error
             errorMessage?.let { error ->
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -237,9 +238,8 @@ fun TransportRidershipScreen(navController: NavController) {
                     // Line chart
                     if (chartPoints.isNotEmpty()) {
                         item {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            AppCard(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
@@ -266,7 +266,7 @@ fun TransportRidershipScreen(navController: NavController) {
 
                     // Summary stats
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                         ) {
@@ -299,9 +299,8 @@ fun TransportRidershipScreen(navController: NavController) {
                     // Scrollable history (newest first)
                     items(serviceRecords.reversed()) { record ->
                         val ridership = getRidership(record, selectedService.key) ?: 0
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
@@ -330,7 +329,6 @@ fun TransportRidershipScreen(navController: NavController) {
                 Spacer(Modifier.weight(1f))
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

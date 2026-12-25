@@ -20,7 +20,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,6 +28,12 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.*
 import javax.xml.parsers.DocumentBuilderFactory
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 data class SitemapResult(
     val url: String,
@@ -101,20 +106,16 @@ fun SitemapViewerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Sitemap Viewer") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -124,7 +125,7 @@ fun SitemapViewerScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Input field
-            OutlinedTextField(
+            AppTextField(
                 value = urlInput,
                 onValueChange = { urlInput = it },
                 label = { Text("Sitemap URL or Domain") },
@@ -146,7 +147,7 @@ fun SitemapViewerScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         scope.launch {
                             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -160,7 +161,7 @@ fun SitemapViewerScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Paste")
                 }
-                Button(
+                AppButton(
                     onClick = { fetchSitemap() },
                     modifier = Modifier.weight(1f),
                     enabled = urlInput.isNotBlank() && !isLoading
@@ -181,7 +182,7 @@ fun SitemapViewerScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -208,7 +209,7 @@ fun SitemapViewerScreen(navController: NavController) {
             // Results
             result?.let { sitemapResult ->
                 // Status card
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = when {
@@ -260,7 +261,7 @@ fun SitemapViewerScreen(navController: NavController) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
+                    AppFilterChip(
                         selected = !showRawContent,
                         onClick = { showRawContent = false },
                         label = { Text("Parsed") },
@@ -268,7 +269,7 @@ fun SitemapViewerScreen(navController: NavController) {
                             { Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp)) }
                         } else null
                     )
-                    FilterChip(
+                    AppFilterChip(
                         selected = showRawContent,
                         onClick = { showRawContent = true },
                         label = { Text("Raw") },
@@ -299,7 +300,7 @@ fun SitemapViewerScreen(navController: NavController) {
 
                 // Search (only for parsed view)
                 if (!showRawContent && sitemapResult.urls.isNotEmpty()) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         label = { Text("Filter URLs") },
@@ -325,11 +326,10 @@ fun SitemapViewerScreen(navController: NavController) {
                 }
 
                 // Content
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .weight(1f)
                 ) {
                     if (showRawContent) {
                         // Raw content view
@@ -415,7 +415,7 @@ fun SitemapViewerScreen(navController: NavController) {
 
             // Empty state
             if (result == null && errorMessage == null && !isLoading) {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -452,11 +452,10 @@ fun SitemapViewerScreen(navController: NavController) {
 
             // Loading state
             if (isLoading) {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .weight(1f)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
@@ -470,7 +469,6 @@ fun SitemapViewerScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -481,7 +479,7 @@ private fun SitemapIndexItem(
     onCopy: () -> Unit,
     onOpen: () -> Unit
 ) {
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f))
     ) {
         Row(
@@ -520,7 +518,7 @@ private fun SitemapUrlItem(
     sitemapUrl: SitemapUrl,
     onCopy: () -> Unit
 ) {
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(12.dp)) {

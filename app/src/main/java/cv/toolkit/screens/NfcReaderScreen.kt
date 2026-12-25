@@ -29,11 +29,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import java.nio.charset.Charset
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 private data class NfcTagInfo(
     val id: String,
@@ -108,7 +111,7 @@ fun NfcReaderScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.nfc_reader_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -121,15 +124,11 @@ fun NfcReaderScreen(navController: NavController) {
                             Icon(Icons.Filled.DeleteOutline, contentDescription = "Clear")
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             if (!nfcSupported) {
@@ -138,7 +137,7 @@ fun NfcReaderScreen(navController: NavController) {
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.padding(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f))
                     ) {
@@ -164,7 +163,7 @@ fun NfcReaderScreen(navController: NavController) {
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.padding(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f))
                     ) {
@@ -182,7 +181,7 @@ fun NfcReaderScreen(navController: NavController) {
                                 style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(16.dp))
-                            OutlinedButton(onClick = {
+                            AppSecondaryButton(onClick = {
                                 context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NFC_SETTINGS))
                             }) {
                                 Icon(Icons.Filled.Settings, null, Modifier.size(18.dp))
@@ -201,7 +200,7 @@ fun NfcReaderScreen(navController: NavController) {
                 ) {
                     // Scan toggle
                     item {
-                        Button(
+                        AppButton(
                             onClick = { isListening = !isListening },
                             modifier = Modifier.fillMaxWidth(),
                             colors = if (isListening) ButtonDefaults.buttonColors(
@@ -220,7 +219,7 @@ fun NfcReaderScreen(navController: NavController) {
                     // Scanning indicator
                     if (isListening && scannedTags.isEmpty()) {
                         item {
-                            Card(
+                            AppCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                             ) {
@@ -248,7 +247,7 @@ fun NfcReaderScreen(navController: NavController) {
                     // Empty state (not scanning)
                     if (!isListening && scannedTags.isEmpty()) {
                         item {
-                            Card(
+                            AppCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                             ) {
@@ -278,14 +277,13 @@ fun NfcReaderScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun NfcTagCard(tag: NfcTagInfo, onCopy: (String) -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    AppCard() {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Nfc, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
@@ -331,7 +329,7 @@ private fun NfcTagCard(tag: NfcTagInfo, onCopy: (String) -> Unit) {
                     if (index > 0) {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     }
-                    Card(
+                    AppCard(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                         )

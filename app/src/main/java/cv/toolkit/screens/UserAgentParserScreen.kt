@@ -19,8 +19,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 data class ParsedUserAgent(
     val browser: String?,
@@ -180,20 +184,16 @@ fun UserAgentParserScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.user_agent_parser_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -203,7 +203,7 @@ fun UserAgentParserScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Input field
-            OutlinedTextField(
+            AppTextField(
                 value = userAgentInput,
                 onValueChange = { userAgentInput = it },
                 label = { Text("User Agent String") },
@@ -226,7 +226,7 @@ fun UserAgentParserScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         scope.launch {
                             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -240,7 +240,7 @@ fun UserAgentParserScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Paste")
                 }
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         userAgentInput = defaultUserAgent
                     },
@@ -250,7 +250,7 @@ fun UserAgentParserScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("This Device")
                 }
-                Button(
+                AppButton(
                     onClick = { parse() },
                     modifier = Modifier.weight(1f),
                     enabled = userAgentInput.isNotBlank()
@@ -282,7 +282,7 @@ fun UserAgentParserScreen(navController: NavController) {
                 // Sample user agents
                 if (showSamples) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                         ) {
@@ -317,7 +317,7 @@ fun UserAgentParserScreen(navController: NavController) {
                 // Parsed results
                 parsedResult?.let { result ->
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                         ) {
@@ -415,7 +415,7 @@ fun UserAgentParserScreen(navController: NavController) {
 
                     // Copy result button
                     item {
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = {
                                 val text = buildString {
                                     appendLine("User Agent Analysis")
@@ -448,7 +448,7 @@ fun UserAgentParserScreen(navController: NavController) {
                 // Empty state
                 if (parsedResult == null && !showSamples) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                         ) {
@@ -483,7 +483,6 @@ fun UserAgentParserScreen(navController: NavController) {
                 }
 
                 item {
-                    BannerAd(modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -498,9 +497,8 @@ private fun ResultCard(
 ) {
     if (items.isEmpty()) return
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

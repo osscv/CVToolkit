@@ -1,5 +1,8 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.SimpleBarChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +26,10 @@ import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class PopulationRecord(
     val age: String?,
@@ -147,7 +153,7 @@ fun PopulationScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Population") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -156,7 +162,6 @@ fun PopulationScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -182,7 +187,7 @@ fun PopulationScreen(navController: NavController) {
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Spacer(Modifier.height(16.dp))
-                        Button(onClick = {
+                        AppButton(onClick = {
                             scope.launch {
                                 isLoading = true
                                 errorMessage = null
@@ -220,7 +225,7 @@ fun PopulationScreen(navController: NavController) {
                             expanded = yearDropdownExpanded,
                             onExpandedChange = { yearDropdownExpanded = it }
                         ) {
-                            OutlinedTextField(
+                            AppTextField(
                                 value = selectedYear ?: "",
                                 onValueChange = {},
                                 readOnly = true,
@@ -230,8 +235,7 @@ fun PopulationScreen(navController: NavController) {
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                                colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
+                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                             )
                             ExposedDropdownMenu(
                                 expanded = yearDropdownExpanded,
@@ -253,7 +257,7 @@ fun PopulationScreen(navController: NavController) {
                     // Total population card
                     if (totalPopulation != null) {
                         item {
-                            Card(
+                            AppCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -274,7 +278,7 @@ fun PopulationScreen(navController: NavController) {
                     // Bar chart
                     if (chartData.isNotEmpty()) {
                         item {
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            AppCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
                                         "Population by State",
@@ -337,7 +341,7 @@ fun PopulationScreen(navController: NavController) {
                                 pop / totalPopulation * 100
                             } else 0.0
 
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            AppCard(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

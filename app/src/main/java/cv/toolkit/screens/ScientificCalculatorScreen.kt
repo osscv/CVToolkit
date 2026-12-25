@@ -26,9 +26,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
 import kotlin.math.*
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 // ── Data types ──────────────────────────────────────────────────────────────
 
@@ -87,7 +89,7 @@ fun ScientificCalculatorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Scientific Calculator") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -98,14 +100,10 @@ fun ScientificCalculatorScreen(navController: NavController) {
                     IconButton(onClick = { showHistory = !showHistory }) {
                         Icon(Icons.Filled.History, "History")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -114,12 +112,11 @@ fun ScientificCalculatorScreen(navController: NavController) {
         ) {
             if (showHistory) {
                 // ── History panel ────────────────────────────────────────
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(
@@ -177,11 +174,10 @@ fun ScientificCalculatorScreen(navController: NavController) {
                 }
             } else {
                 // ── Display area ─────────────────────────────────────────
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Column(
                         modifier = Modifier
@@ -399,7 +395,6 @@ fun ScientificCalculatorScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -423,7 +418,7 @@ private fun CalcButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Button(
+    AppButton(
         onClick = onClick,
         modifier = modifier.height(48.dp),
         shape = RoundedCornerShape(12.dp),

@@ -16,13 +16,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSecondaryButton
 
 // --- Data models for SG Data Catalogue API ---
 
@@ -117,20 +120,16 @@ fun SgDataCatalogueScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG Data Catalogue") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -151,7 +150,6 @@ fun SgDataCatalogueScreen(navController: NavController) {
                 onRetry = { loadDatasets(browsePage) },
                 modifier = Modifier.weight(1f)
             )
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -186,7 +184,7 @@ private fun SgBrowseView(
 
     Column(modifier = modifier) {
         // Search bar
-        OutlinedTextField(
+        AppTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
             modifier = Modifier
@@ -239,13 +237,13 @@ private fun SgBrowseView(
             }
             errorMessage != null && datasets.isEmpty() -> {
                 Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                         Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.Filled.Warning, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.error)
                             Spacer(Modifier.height(8.dp))
                             Text(errorMessage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                             Spacer(Modifier.height(12.dp))
-                            FilledTonalButton(onClick = onRetry) { Text("Retry") }
+                            AppSecondaryButton(onClick = onRetry) { Text("Retry") }
                         }
                     }
                 }
@@ -289,7 +287,7 @@ private fun SgBrowseView(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FilledTonalButton(
+                            AppSecondaryButton(
                                 onClick = { onPageChange(currentPage - 1) },
                                 enabled = currentPage > 0 && !isLoading
                             ) {
@@ -300,7 +298,7 @@ private fun SgBrowseView(
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Medium
                             )
-                            FilledTonalButton(
+                            AppSecondaryButton(
                                 onClick = { onPageChange(currentPage + 1) },
                                 enabled = currentPage < totalPages - 1 && !isLoading
                             ) {
@@ -319,11 +317,10 @@ private fun SgDatasetCard(
     dataset: SgDataset,
     onClick: () -> Unit
 ) {
-    Card(
+    AppCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            .clickable { onClick() }
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(

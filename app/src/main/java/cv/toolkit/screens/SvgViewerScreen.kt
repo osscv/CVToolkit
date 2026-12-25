@@ -34,14 +34,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import coil.compose.rememberAsyncImagePainter
-import coil.decode.SvgDecoder
-import coil.request.ImageRequest
-import coil.size.Size
+import coil3.compose.rememberAsyncImagePainter
+import coil3.svg.SvgDecoder
+import coil3.request.ImageRequest
+import coil3.size.Size
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 enum class SvgViewMode { SPLIT, CODE, PREVIEW }
 
@@ -218,7 +222,7 @@ fun SvgViewerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.svg_viewer_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -293,15 +297,11 @@ fun SvgViewerScreen(navController: NavController) {
                             leadingIcon = { Icon(Icons.Filled.Info, null) }
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -317,12 +317,10 @@ fun SvgViewerScreen(navController: NavController) {
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SingleChoiceSegmentedButtonRow {
-                    SegmentedButton(
+                AppSegmentedRow {
+                    AppSegment(
                         selected = viewMode == SvgViewMode.CODE,
                         onClick = { viewMode = SvgViewMode.CODE },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                        icon = {}
                     ) {
                         Icon(
                             Icons.Filled.Code,
@@ -332,11 +330,9 @@ fun SvgViewerScreen(navController: NavController) {
                         Spacer(Modifier.width(4.dp))
                         Text("Code")
                     }
-                    SegmentedButton(
+                    AppSegment(
                         selected = viewMode == SvgViewMode.SPLIT,
                         onClick = { viewMode = SvgViewMode.SPLIT },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        icon = {}
                     ) {
                         Icon(
                             Icons.Filled.Splitscreen,
@@ -346,11 +342,9 @@ fun SvgViewerScreen(navController: NavController) {
                         Spacer(Modifier.width(4.dp))
                         Text("Split")
                     }
-                    SegmentedButton(
+                    AppSegment(
                         selected = viewMode == SvgViewMode.PREVIEW,
                         onClick = { viewMode = SvgViewMode.PREVIEW },
-                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        icon = {}
                     ) {
                         Icon(
                             Icons.Filled.Visibility,
@@ -414,7 +408,6 @@ fun SvgViewerScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -444,7 +437,7 @@ private fun SvgCodeEditor(
     onCodeChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    OutlinedTextField(
+    AppTextField(
         value = code,
         onValueChange = onCodeChange,
         modifier = modifier,
@@ -467,9 +460,8 @@ private fun SvgPreviewPane(
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = modifier
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -598,14 +590,14 @@ private fun SvgAttributeEditorDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = vbX,
                         onValueChange = { vbX = it },
                         label = { Text("X") },
                         modifier = Modifier.weight(1f),
                         singleLine = true
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = vbY,
                         onValueChange = { vbY = it },
                         label = { Text("Y") },
@@ -614,14 +606,14 @@ private fun SvgAttributeEditorDialog(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = vbW,
                         onValueChange = { vbW = it },
                         label = { Text("Width") },
                         modifier = Modifier.weight(1f),
                         singleLine = true
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = vbH,
                         onValueChange = { vbH = it },
                         label = { Text("Height") },
@@ -638,14 +630,14 @@ private fun SvgAttributeEditorDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = svgWidth,
                         onValueChange = { svgWidth = it },
                         label = { Text("Width") },
                         modifier = Modifier.weight(1f),
                         singleLine = true
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = svgHeight,
                         onValueChange = { svgHeight = it },
                         label = { Text("Height") },

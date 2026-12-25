@@ -21,9 +21,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlin.math.log2
 import kotlin.math.pow
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -33,20 +35,16 @@ fun PasswordStrengthCheckerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.password_strength_checker_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -57,7 +55,7 @@ fun PasswordStrengthCheckerScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Password input
-            OutlinedTextField(
+            AppTextField(
                 value = password,
                 onValueChange = { password = it },
                 label = { Text("Enter password to check") },
@@ -98,9 +96,8 @@ fun PasswordStrengthCheckerScreen(navController: NavController) {
                 FeedbackCard(analysis)
             } else {
                 // Empty state
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
@@ -125,7 +122,6 @@ fun PasswordStrengthCheckerScreen(navController: NavController) {
             }
 
             Spacer(Modifier.weight(1f))
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -321,9 +317,8 @@ private fun StrengthMeterCard(analysis: PasswordAnalysis) {
     val progress = (strength.score + 1) / 6f
     val color = strengthColor(strength)
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
@@ -378,9 +373,8 @@ private fun StrengthMeterCard(analysis: PasswordAnalysis) {
 
 @Composable
 private fun EntropyCard(analysis: PasswordAnalysis) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Security Metrics", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -447,9 +441,8 @@ private fun MetricChip(icon: ImageVector, label: String, value: String, modifier
 
 @Composable
 private fun CompositionCard(analysis: PasswordAnalysis) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Character Composition", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -496,9 +489,8 @@ private fun CompositionRow(label: String, count: Int, total: Float, color: Color
 
 @Composable
 private fun FeedbackCard(analysis: PasswordAnalysis) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("Security Checks", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

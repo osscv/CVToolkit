@@ -26,9 +26,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlin.math.*
 import kotlin.random.Random
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private data class HSL(val h: Float, val s: Float, val l: Float)
 
@@ -227,20 +232,16 @@ fun ColorPaletteScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.color_palette_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
@@ -252,9 +253,8 @@ fun ColorPaletteScreen(navController: NavController) {
         ) {
             // Base color input
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
@@ -297,7 +297,7 @@ fun ColorPaletteScreen(navController: NavController) {
                                 style = MaterialTheme.typography.titleLarge,
                                 fontFamily = FontFamily.Monospace
                             )
-                            OutlinedTextField(
+                            AppTextField(
                                 value = hexInput,
                                 onValueChange = {
                                     hexInput = it.filter { c -> c in "0123456789ABCDEFabcdef" }.take(6).uppercase()
@@ -307,7 +307,7 @@ fun ColorPaletteScreen(navController: NavController) {
                                 placeholder = { Text("FF5722") },
                                 textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace)
                             )
-                            Button(onClick = { applyHex() }) {
+                            AppButton(onClick = { applyHex() }) {
                                 Text("Apply")
                             }
                         }
@@ -315,7 +315,7 @@ fun ColorPaletteScreen(navController: NavController) {
                         Spacer(Modifier.height(8.dp))
 
                         // Random button
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = { randomize() },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -334,7 +334,7 @@ fun ColorPaletteScreen(navController: NavController) {
             // Error message
             errorMessage?.let { msg ->
                 item {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                     ) {
@@ -361,9 +361,8 @@ fun ColorPaletteScreen(navController: NavController) {
 
             // Palette type selector
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
@@ -379,7 +378,7 @@ fun ColorPaletteScreen(navController: NavController) {
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             PaletteType.entries.forEach { type ->
-                                FilterChip(
+                                AppFilterChip(
                                     selected = selectedType == type,
                                     onClick = { selectedType = type },
                                     label = {
@@ -425,7 +424,6 @@ fun ColorPaletteScreen(navController: NavController) {
             // Banner ad
             item {
                 Spacer(Modifier.height(4.dp))
-                BannerAd(modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -448,9 +446,8 @@ private fun PaletteColorCard(
         Color.Gray
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

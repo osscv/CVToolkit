@@ -22,9 +22,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.delay
 import java.io.File
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
 
 private data class BatteryDetail(
     val label: String,
@@ -48,7 +49,7 @@ fun BatteryInfoScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.battery_info_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -59,14 +60,10 @@ fun BatteryInfoScreen(navController: NavController) {
                     IconButton(onClick = { details = getBatteryDetails(context) }) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -83,7 +80,7 @@ fun BatteryInfoScreen(navController: NavController) {
                     val levelDetail = details.find { it.label == "Level" }
                     val statusDetail = details.find { it.label == "Status" }
                     val healthDetail = details.find { it.label == "Health" }
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                     ) {
@@ -122,16 +119,14 @@ fun BatteryInfoScreen(navController: NavController) {
                     BatteryDetailCard(detail)
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun BatteryDetailCard(detail: BatteryDetail) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

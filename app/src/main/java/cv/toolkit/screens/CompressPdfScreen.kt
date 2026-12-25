@@ -30,12 +30,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private data class CompressPdfInfo(
     val uri: Uri,
@@ -174,20 +177,16 @@ fun CompressPdfScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.compress_pdf_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -202,7 +201,7 @@ fun CompressPdfScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Pick PDF button
-                Button(
+                AppButton(
                     onClick = { pdfPicker.launch("application/pdf") },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !isCompressing
@@ -214,7 +213,7 @@ fun CompressPdfScreen(navController: NavController) {
 
                 // Empty state
                 if (pdfInfo == null && !isCompressing) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -251,11 +250,8 @@ fun CompressPdfScreen(navController: NavController) {
 
                 // PDF info card
                 pdfInfo?.let { info ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
@@ -289,11 +285,8 @@ fun CompressPdfScreen(navController: NavController) {
                     }
 
                     // Quality preset selector
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -307,7 +300,7 @@ fun CompressPdfScreen(navController: NavController) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 QualityPreset.entries.forEach { preset ->
-                                    FilterChip(
+                                    AppFilterChip(
                                         selected = selectedPreset == preset,
                                         onClick = {
                                             selectedPreset = preset
@@ -343,11 +336,8 @@ fun CompressPdfScreen(navController: NavController) {
                     }
 
                     // Resolution (DPI) selector
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -361,7 +351,7 @@ fun CompressPdfScreen(navController: NavController) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 DpiOption.entries.forEach { dpiOption ->
-                                    FilterChip(
+                                    AppFilterChip(
                                         selected = selectedDpi == dpiOption,
                                         onClick = { selectedDpi = dpiOption },
                                         label = { Text(dpiOption.label, style = MaterialTheme.typography.labelSmall) },
@@ -374,11 +364,8 @@ fun CompressPdfScreen(navController: NavController) {
                     }
 
                     // Grayscale toggle
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
@@ -408,7 +395,7 @@ fun CompressPdfScreen(navController: NavController) {
 
                     // Estimated output size
                     estimatedSize?.let { estSize ->
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -467,11 +454,8 @@ fun CompressPdfScreen(navController: NavController) {
 
                     // Preview first page
                     previewBitmap?.let { bitmap ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -493,7 +477,7 @@ fun CompressPdfScreen(navController: NavController) {
                     }
 
                     // Info note
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -519,11 +503,8 @@ fun CompressPdfScreen(navController: NavController) {
 
                     // Progress indicator
                     if (isCompressing) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier
@@ -552,7 +533,7 @@ fun CompressPdfScreen(navController: NavController) {
 
                     // Error message
                     if (errorMessage != null) {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer
@@ -580,7 +561,7 @@ fun CompressPdfScreen(navController: NavController) {
 
                     // Success message with compression ratio
                     if (successMessage != null) {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer
@@ -607,7 +588,7 @@ fun CompressPdfScreen(navController: NavController) {
                     }
 
                     // Compress button
-                    Button(
+                    AppButton(
                         onClick = {
                             successMessage = null
                             errorMessage = null
@@ -627,7 +608,6 @@ fun CompressPdfScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

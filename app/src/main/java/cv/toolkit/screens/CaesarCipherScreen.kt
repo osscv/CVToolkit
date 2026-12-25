@@ -15,8 +15,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 enum class CipherMode {
     ENCODE, DECODE
@@ -105,20 +111,16 @@ fun CaesarCipherScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Caesar/ROT Cipher") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -129,27 +131,25 @@ fun CaesarCipherScreen(navController: NavController) {
         ) {
             // Mode selector (only for Caesar)
             if (cipherType == CipherType.CAESAR) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
+                AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
+                    AppSegment(
                         selected = mode == CipherMode.ENCODE,
                         onClick = {
                             mode = CipherMode.ENCODE
                             inputText = ""
                             outputText = ""
                         },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2),
                         icon = { Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp)) }
                     ) {
                         Text("Encode")
                     }
-                    SegmentedButton(
+                    AppSegment(
                         selected = mode == CipherMode.DECODE,
                         onClick = {
                             mode = CipherMode.DECODE
                             inputText = ""
                             outputText = ""
                         },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2),
                         icon = { Icon(Icons.Filled.LockOpen, null, modifier = Modifier.size(18.dp)) }
                     ) {
                         Text("Decode")
@@ -159,16 +159,15 @@ fun CaesarCipherScreen(navController: NavController) {
 
             // Cipher type selector
             Text("Cipher Type", style = MaterialTheme.typography.labelMedium)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                 CipherType.entries.forEachIndexed { index, type ->
-                    SegmentedButton(
+                    AppSegment(
                         selected = cipherType == type,
                         onClick = {
                             cipherType = type
                             inputText = ""
                             outputText = ""
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index, CipherType.entries.size)
+                        }
                     ) {
                         Text(type.label, style = MaterialTheme.typography.labelSmall)
                     }
@@ -177,7 +176,7 @@ fun CaesarCipherScreen(navController: NavController) {
 
             // Shift amount for Caesar
             if (cipherType == CipherType.CAESAR) {
-                OutlinedTextField(
+                AppTextField(
                     value = shiftAmount,
                     onValueChange = {
                         if (it.isEmpty() || it.toIntOrNull() != null) {
@@ -192,7 +191,7 @@ fun CaesarCipherScreen(navController: NavController) {
             }
 
             // Info card
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
             ) {
@@ -216,7 +215,7 @@ fun CaesarCipherScreen(navController: NavController) {
             }
 
             // Input field
-            OutlinedTextField(
+            AppTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
                 label = { Text("Text to ${if (mode == CipherMode.ENCODE || cipherType != CipherType.CAESAR) "Encode" else "Decode"}") },
@@ -239,7 +238,7 @@ fun CaesarCipherScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         scope.launch {
                             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -253,7 +252,7 @@ fun CaesarCipherScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Paste")
                 }
-                Button(
+                AppButton(
                     onClick = {
                         val temp = outputText
                         if (cipherType == CipherType.CAESAR) {
@@ -272,7 +271,7 @@ fun CaesarCipherScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -286,11 +285,10 @@ fun CaesarCipherScreen(navController: NavController) {
             }
 
             // Output field
-            Card(
+            AppCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    .weight(1f)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
@@ -331,9 +329,8 @@ fun CaesarCipherScreen(navController: NavController) {
             }
 
             // Reference card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text("Examples:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -344,7 +341,6 @@ fun CaesarCipherScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

@@ -24,7 +24,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +37,11 @@ import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 import java.io.FileOutputStream
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppFilterChip
 
 enum class QrCodeType(val displayName: String, val icon: @Composable () -> Unit) {
     TEXT("Text", { Icon(Icons.Filled.TextFields, null, modifier = Modifier.size(18.dp)) }),
@@ -214,20 +218,16 @@ fun QrGeneratorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("QR Generator") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -238,9 +238,8 @@ fun QrGeneratorScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // QR Type selector
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -254,7 +253,7 @@ fun QrGeneratorScreen(navController: NavController) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         QrCodeType.entries.forEach { type ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = selectedType == type,
                                 onClick = { selectedType = type },
                                 label = { Text(type.displayName) },
@@ -266,9 +265,8 @@ fun QrGeneratorScreen(navController: NavController) {
             }
 
             // Type-specific input fields
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -276,7 +274,7 @@ fun QrGeneratorScreen(navController: NavController) {
                 ) {
                     when (selectedType) {
                         QrCodeType.TEXT -> {
-                            OutlinedTextField(
+                            AppTextField(
                                 value = inputText,
                                 onValueChange = { inputText = it },
                                 label = { Text("Text") },
@@ -294,7 +292,7 @@ fun QrGeneratorScreen(navController: NavController) {
                             )
                         }
                         QrCodeType.URL -> {
-                            OutlinedTextField(
+                            AppTextField(
                                 value = inputText,
                                 onValueChange = { inputText = it },
                                 label = { Text("URL") },
@@ -312,7 +310,7 @@ fun QrGeneratorScreen(navController: NavController) {
                             )
                         }
                         QrCodeType.WIFI -> {
-                            OutlinedTextField(
+                            AppTextField(
                                 value = wifiSsid,
                                 onValueChange = { wifiSsid = it },
                                 label = { Text("Network Name (SSID)") },
@@ -321,7 +319,7 @@ fun QrGeneratorScreen(navController: NavController) {
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.Filled.Wifi, null) }
                             )
-                            OutlinedTextField(
+                            AppTextField(
                                 value = wifiPassword,
                                 onValueChange = { wifiPassword = it },
                                 label = { Text("Password") },
@@ -344,7 +342,7 @@ fun QrGeneratorScreen(navController: NavController) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 listOf("WPA", "WEP", "nopass").forEach { enc ->
-                                    FilterChip(
+                                    AppFilterChip(
                                         selected = wifiEncryption == enc,
                                         onClick = { wifiEncryption = enc },
                                         label = { Text(if (enc == "nopass") "Open" else enc) }
@@ -362,7 +360,7 @@ fun QrGeneratorScreen(navController: NavController) {
                             }
                         }
                         QrCodeType.CONTACT -> {
-                            OutlinedTextField(
+                            AppTextField(
                                 value = contactName,
                                 onValueChange = { contactName = it },
                                 label = { Text("Name *") },
@@ -371,7 +369,7 @@ fun QrGeneratorScreen(navController: NavController) {
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.Filled.Person, null) }
                             )
-                            OutlinedTextField(
+                            AppTextField(
                                 value = contactPhone,
                                 onValueChange = { contactPhone = it },
                                 label = { Text("Phone") },
@@ -380,7 +378,7 @@ fun QrGeneratorScreen(navController: NavController) {
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.Filled.Phone, null) }
                             )
-                            OutlinedTextField(
+                            AppTextField(
                                 value = contactEmail,
                                 onValueChange = { contactEmail = it },
                                 label = { Text("Email") },
@@ -389,7 +387,7 @@ fun QrGeneratorScreen(navController: NavController) {
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.Filled.Email, null) }
                             )
-                            OutlinedTextField(
+                            AppTextField(
                                 value = contactOrg,
                                 onValueChange = { contactOrg = it },
                                 label = { Text("Organization") },
@@ -400,7 +398,7 @@ fun QrGeneratorScreen(navController: NavController) {
                             )
                         }
                         QrCodeType.EMAIL -> {
-                            OutlinedTextField(
+                            AppTextField(
                                 value = emailAddress,
                                 onValueChange = { emailAddress = it },
                                 label = { Text("Email Address *") },
@@ -409,7 +407,7 @@ fun QrGeneratorScreen(navController: NavController) {
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.Filled.Email, null) }
                             )
-                            OutlinedTextField(
+                            AppTextField(
                                 value = emailSubject,
                                 onValueChange = { emailSubject = it },
                                 label = { Text("Subject") },
@@ -418,7 +416,7 @@ fun QrGeneratorScreen(navController: NavController) {
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.Subject, null) }
                             )
-                            OutlinedTextField(
+                            AppTextField(
                                 value = emailBody,
                                 onValueChange = { emailBody = it },
                                 label = { Text("Message") },
@@ -429,7 +427,7 @@ fun QrGeneratorScreen(navController: NavController) {
                             )
                         }
                         QrCodeType.PHONE -> {
-                            OutlinedTextField(
+                            AppTextField(
                                 value = phoneNumber,
                                 onValueChange = { phoneNumber = it },
                                 label = { Text("Phone Number") },
@@ -440,7 +438,7 @@ fun QrGeneratorScreen(navController: NavController) {
                             )
                         }
                         QrCodeType.SMS -> {
-                            OutlinedTextField(
+                            AppTextField(
                                 value = smsNumber,
                                 onValueChange = { smsNumber = it },
                                 label = { Text("Phone Number *") },
@@ -449,7 +447,7 @@ fun QrGeneratorScreen(navController: NavController) {
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.Filled.Phone, null) }
                             )
-                            OutlinedTextField(
+                            AppTextField(
                                 value = smsMessage,
                                 onValueChange = { smsMessage = it },
                                 label = { Text("Message") },
@@ -461,7 +459,7 @@ fun QrGeneratorScreen(navController: NavController) {
                             )
                         }
                         QrCodeType.LOCATION -> {
-                            OutlinedTextField(
+                            AppTextField(
                                 value = latitude,
                                 onValueChange = { latitude = it },
                                 label = { Text("Latitude *") },
@@ -470,7 +468,7 @@ fun QrGeneratorScreen(navController: NavController) {
                                 singleLine = true,
                                 leadingIcon = { Icon(Icons.Filled.MyLocation, null) }
                             )
-                            OutlinedTextField(
+                            AppTextField(
                                 value = longitude,
                                 onValueChange = { longitude = it },
                                 label = { Text("Longitude *") },
@@ -489,7 +487,7 @@ fun QrGeneratorScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
+                AppButton(
                     onClick = { saveQrCode() },
                     modifier = Modifier.weight(1f),
                     enabled = qrBitmap != null
@@ -501,9 +499,8 @@ fun QrGeneratorScreen(navController: NavController) {
             }
 
             // Size slider
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -530,7 +527,7 @@ fun QrGeneratorScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -556,7 +553,7 @@ fun QrGeneratorScreen(navController: NavController) {
 
             // Save message
             saveMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = if (it.startsWith("Failed"))
@@ -581,9 +578,8 @@ fun QrGeneratorScreen(navController: NavController) {
             }
 
             // QR Code display
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
@@ -637,7 +633,7 @@ fun QrGeneratorScreen(navController: NavController) {
             }
 
             // Info card
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
             ) {
@@ -668,7 +664,6 @@ fun QrGeneratorScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

@@ -21,11 +21,17 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.net.InetAddress
 import java.net.URL
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 data class DnsRecord(val type: String, val value: String)
 
@@ -137,20 +143,16 @@ fun DnsLookupScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.dns_lookup_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -160,34 +162,32 @@ fun DnsLookupScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Mode selector
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
+                AppSegment(
                     selected = lookupMode == DnsLookupMode.FORWARD,
                     onClick = {
                         lookupMode = DnsLookupMode.FORWARD
                         records.clear()
                         error = null
                     },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
                     icon = { Icon(Icons.Filled.Language, null, modifier = Modifier.size(18.dp)) }
                 ) {
                     Text("Domain → IP")
                 }
-                SegmentedButton(
+                AppSegment(
                     selected = lookupMode == DnsLookupMode.REVERSE,
                     onClick = {
                         lookupMode = DnsLookupMode.REVERSE
                         records.clear()
                         error = null
                     },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
                     icon = { Icon(Icons.Filled.SwapHoriz, null, modifier = Modifier.size(18.dp)) }
                 ) {
                     Text("IP → Domain")
                 }
             }
 
-            OutlinedTextField(
+            AppTextField(
                 value = input,
                 onValueChange = { input = it },
                 label = { Text(if (lookupMode == DnsLookupMode.FORWARD) "Domain" else "IP Address") },
@@ -214,7 +214,7 @@ fun DnsLookupScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         scope.launch {
                             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -228,7 +228,7 @@ fun DnsLookupScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Paste")
                 }
-                Button(
+                AppButton(
                     onClick = { lookup() },
                     modifier = Modifier.weight(1f),
                     enabled = !isLoading && input.isNotBlank()
@@ -248,7 +248,7 @@ fun DnsLookupScreen(navController: NavController) {
             }
 
             error?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -305,7 +305,6 @@ fun DnsLookupScreen(navController: NavController) {
                     DnsRecordCard(record, clipboard, scope)
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -316,9 +315,8 @@ private fun DnsRecordCard(
     clipboard: androidx.compose.ui.platform.Clipboard,
     scope: CoroutineScope
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(16.dp),

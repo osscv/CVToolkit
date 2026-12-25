@@ -1,5 +1,10 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.SimpleLineChart
+import cv.toolkit.ui.components.SimpleBarChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +36,11 @@ import okhttp3.Request
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 // --- Dataset catalogue definition ---
 
@@ -591,7 +600,7 @@ fun DataCatalogueScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = {
                     Text(
                         title,
@@ -603,14 +612,10 @@ fun DataCatalogueScreen(navController: NavController) {
                     IconButton(onClick = { goBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -644,7 +649,6 @@ fun DataCatalogueScreen(navController: NavController) {
                     modifier = Modifier.weight(1f)
                 )
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -669,7 +673,7 @@ private fun CatalogueBrowser(
     }
 
     Column(modifier = modifier) {
-        OutlinedTextField(
+        AppTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
             modifier = Modifier
@@ -700,11 +704,10 @@ private fun CatalogueBrowser(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     items(searchResults, key = { it.second.id }) { (path, dataset) ->
-                        Card(
+                        AppCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onDatasetClick(dataset) },
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                .clickable { onDatasetClick(dataset) }
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(dataset.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -736,11 +739,10 @@ private fun CatalogueBrowser(
             ) {
                 items(CATALOGUE, key = { it.name }) { category ->
                     val datasetCount = category.subcategories.sumOf { it.datasets.size }
-                    Card(
+                    AppCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onCategoryClick(category) },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            .clickable { onCategoryClick(category) }
                     ) {
                         Row(
                             modifier = Modifier
@@ -796,11 +798,10 @@ private fun DatasetList(
                 )
             }
             items(sub.datasets, key = { it.id }) { dataset ->
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onDatasetClick(dataset) },
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .clickable { onDatasetClick(dataset) }
                 ) {
                     Row(
                         modifier = Modifier
@@ -954,7 +955,7 @@ private fun DataViewer(
         }
 
         // Search bar
-        OutlinedTextField(
+        AppTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(48.dp),
@@ -979,7 +980,7 @@ private fun DataViewer(
                 filterOptions.entries.take(3).forEach { (col, values) ->
                     var expanded by remember { mutableStateOf(false) }
                     Box {
-                        FilterChip(
+                        AppFilterChip(
                             selected = filterColumn == col,
                             onClick = { if (filterColumn == col) { filterColumn = null; filterValue = null } else expanded = true },
                             label = {
@@ -1005,7 +1006,7 @@ private fun DataViewer(
                 Spacer(Modifier.width(4.dp))
                 // Sort chips
                 columns.take(5).forEach { col ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = sortColumn == col,
                         onClick = { if (sortColumn == col) sortAscending = !sortAscending else { sortColumn = col; sortAscending = true } },
                         label = { Text(col.take(10), style = MaterialTheme.typography.labelSmall) },
@@ -1028,13 +1029,13 @@ private fun DataViewer(
             }
             errorMessage != null && records.isEmpty() -> {
                 Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                         Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.Filled.Warning, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.error)
                             Spacer(Modifier.height(8.dp))
                             Text(errorMessage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                             Spacer(Modifier.height(12.dp))
-                            FilledTonalButton(onClick = onRetry) { Text("Retry") }
+                            AppSecondaryButton(onClick = onRetry) { Text("Retry") }
                         }
                     }
                 }
@@ -1053,7 +1054,7 @@ private fun DataViewer(
                     // Line chart
                     if (showChart && chartLines.isNotEmpty()) {
                         item(key = "chart") {
-                            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            AppCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp)) {
                                     Text("Trend", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.height(8.dp))
@@ -1075,7 +1076,7 @@ private fun DataViewer(
                     // Bar chart fallback
                     if (showChart && chartLines.isEmpty() && barData.size >= 2) {
                         item(key = "bar_chart") {
-                            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            AppCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp)) {
                                     Text(numericColumns.firstOrNull() ?: "Values", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.height(8.dp))
@@ -1088,7 +1089,7 @@ private fun DataViewer(
                     // Summary stats
                     if (numericColumns.isNotEmpty() && filteredRecords.size > 1) {
                         item(key = "stats") {
-                            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))) {
+                            AppCard(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))) {
                                 Column(Modifier.padding(12.dp)) {
                                     Text("Summary", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.height(8.dp))
@@ -1152,9 +1153,8 @@ private fun SmartRecordCard(
     numericColumns: List<String>,
     nf: NumberFormat
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             // Header row with date and index

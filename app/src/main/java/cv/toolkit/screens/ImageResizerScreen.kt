@@ -27,11 +27,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private data class SizePreset(val name: String, val width: Int, val height: Int)
 
@@ -189,21 +194,17 @@ fun ImageResizerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Image Resizer") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -217,7 +218,7 @@ fun ImageResizerScreen(navController: NavController) {
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Button(
+                AppButton(
                     onClick = { imagePicker.launch("image/*") },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !isProcessing
@@ -228,7 +229,7 @@ fun ImageResizerScreen(navController: NavController) {
                 }
 
                 if (originalBitmap == null && !isProcessing) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -253,7 +254,7 @@ fun ImageResizerScreen(navController: NavController) {
 
                 originalBitmap?.let { bitmap ->
                     // Original info
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -270,13 +271,13 @@ fun ImageResizerScreen(navController: NavController) {
                     }
 
                     // Preset tabs
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("Size", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ResizePresetTab.entries.forEach { tab ->
-                                    FilterChip(
+                                    AppFilterChip(
                                         selected = selectedTab == tab,
                                         onClick = { selectedTab = tab },
                                         label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
@@ -292,7 +293,7 @@ fun ImageResizerScreen(navController: NavController) {
                                     Row(modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically) {
-                                        OutlinedTextField(
+                                        AppTextField(
                                             value = targetWidth,
                                             onValueChange = { onWidthChanged(it.filter { c -> c.isDigit() }) },
                                             label = { Text("Width") },
@@ -308,7 +309,7 @@ fun ImageResizerScreen(navController: NavController) {
                                                 else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        OutlinedTextField(
+                                        AppTextField(
                                             value = targetHeight,
                                             onValueChange = { onHeightChanged(it.filter { c -> c.isDigit() }) },
                                             label = { Text("Height") },
@@ -323,7 +324,7 @@ fun ImageResizerScreen(navController: NavController) {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(socialMediaPresets) { preset ->
                                             val isSelected = targetWidth == preset.width.toString() && targetHeight == preset.height.toString()
-                                            FilterChip(
+                                            AppFilterChip(
                                                 selected = isSelected,
                                                 onClick = { applyPreset(preset) },
                                                 label = {
@@ -343,7 +344,7 @@ fun ImageResizerScreen(navController: NavController) {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(commonPresets) { preset ->
                                             val isSelected = targetWidth == preset.width.toString() && targetHeight == preset.height.toString()
-                                            FilterChip(
+                                            AppFilterChip(
                                                 selected = isSelected,
                                                 onClick = { applyPreset(preset) },
                                                 label = {
@@ -364,7 +365,7 @@ fun ImageResizerScreen(navController: NavController) {
 
                     // Preview
                     resizedBitmap?.let { resized ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        AppCard() {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text("Result", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -384,14 +385,14 @@ fun ImageResizerScreen(navController: NavController) {
                     }
 
                     // Action buttons
-                    Button(onClick = { resizeImage() }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                    AppButton(onClick = { resizeImage() }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                         Icon(Icons.Filled.Transform, null, Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Resize Image")
                     }
 
                     if (resizedBytes != null) {
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = {
                                 val baseName = originalName.substringBeforeLast(".")
                                 saveLauncher.launch("${baseName}_resized.png")
@@ -405,7 +406,6 @@ fun ImageResizerScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

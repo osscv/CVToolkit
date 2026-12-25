@@ -1,5 +1,7 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.SimpleBarChart
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -15,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -23,6 +24,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private const val API_KEY = "v2:3628e11212324251b93eccb69f46844aa70b7877ab736bf17f2f75deb7c19c0b:bmc3TaMdW9V-4pdcz5quf7qP-4VCHR2B"
 private const val BASE_URL = "https://api-open.data.gov.sg/v2/real-time/api"
@@ -191,7 +195,7 @@ fun SgAirQualityScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG Air Quality") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -205,7 +209,6 @@ fun SgAirQualityScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Box(
             modifier = Modifier
@@ -223,7 +226,7 @@ fun SgAirQualityScreen(navController: NavController) {
                     ) {
                         Text(error ?: "Error", color = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = { loadData() }) { Text("Retry") }
+                        AppButton(onClick = { loadData() }) { Text("Retry") }
                     }
                 }
                 else -> {
@@ -248,7 +251,7 @@ fun SgAirQualityScreen(navController: NavController) {
                         // PSI Card
                         item {
                             val psi24 = psiReadings["psi_twenty_four_hourly"] ?: emptyMap()
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            AppCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Assessment, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -299,7 +302,7 @@ fun SgAirQualityScreen(navController: NavController) {
 
 @Composable
 private fun UvIndexCard(uvHourly: List<Pair<String, Int>>) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AppCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.WbSunny, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -354,7 +357,7 @@ private fun RegionCard(
     colorFn: (Int) -> Color,
     icon: androidx.compose.ui.graphics.vector.ImageVector
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AppCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -422,7 +425,7 @@ private fun DetailedPollutantCards(psiReadings: Map<String, Map<String, Int>>) {
     pollutants.forEach { (title, key, icon) ->
         val data = psiReadings[key]
         if (data != null && data.isNotEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            AppCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))

@@ -39,12 +39,16 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.sqrt
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 // ── Data models ─────────────────────────────────────────────────────────────
 
@@ -159,21 +163,17 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.image_bg_remover_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             Column(
@@ -181,7 +181,7 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Pick image button
-                Button(
+                AppButton(
                     onClick = { imagePicker.launch("image/*") },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !isProcessing
@@ -193,7 +193,7 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
 
                 // Empty state
                 if (originalBitmap == null && !isProcessing) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -227,9 +227,8 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
 
                 // Processing indicator
                 if (isProcessing) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -263,7 +262,7 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
 
                     // Color pick mode banner
                     if (isColorPickMode) {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
@@ -290,19 +289,18 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
 
                     // Preview mode toggle (only when result exists)
                     if (resultBitmap != null) {
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                             PreviewMode.entries.forEachIndexed { index, mode ->
-                                SegmentedButton(
+                                AppSegment(
                                     selected = previewMode == mode,
-                                    onClick = { previewMode = mode },
-                                    shape = SegmentedButtonDefaults.itemShape(index, PreviewMode.entries.size)
+                                    onClick = { previewMode = mode }
                                 ) { Text(mode.label) }
                             }
                         }
                     }
 
                     // Image preview with tap-to-select
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         when {
                             previewMode == PreviewMode.SIDE_BY_SIDE && resultBitmap != null -> {
                                 Row(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
@@ -408,8 +406,8 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
 
                     // Selected color indicator
                     selectedColor?.let { color ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -447,8 +445,8 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
                     }
 
                     // Settings card
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -501,7 +499,7 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
+                        AppButton(
                             onClick = { removeBackground() },
                             modifier = Modifier.weight(1f),
                             enabled = !isProcessing && selectedColor != null
@@ -514,7 +512,7 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
 
                     // Save button
                     if (resultBitmap != null && resultBytes != null) {
-                        Button(
+                        AppButton(
                             onClick = {
                                 val baseName = originalName.substringBeforeLast(".")
                                 saveLauncher.launch("${baseName}_no_bg.png")
@@ -529,7 +527,6 @@ fun ImageBackgroundRemoverScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

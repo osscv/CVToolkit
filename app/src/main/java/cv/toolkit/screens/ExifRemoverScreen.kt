@@ -23,11 +23,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 private data class ImageFileInfo(
     val uri: Uri,
@@ -135,21 +138,17 @@ fun ExifRemoverScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("EXIF Remover") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -163,7 +162,7 @@ fun ExifRemoverScreen(navController: NavController) {
             ) {
                 // Pick images button
                 item {
-                    Button(
+                    AppButton(
                         onClick = { imagePicker.launch("image/*") },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isProcessing
@@ -177,7 +176,7 @@ fun ExifRemoverScreen(navController: NavController) {
                 // Empty state
                 if (!isProcessing && selectedImages.isEmpty()) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -258,10 +257,8 @@ fun ExifRemoverScreen(navController: NavController) {
                     }
 
                     itemsIndexed(selectedImages) { _, info ->
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Row(
                                 modifier = Modifier
@@ -296,7 +293,7 @@ fun ExifRemoverScreen(navController: NavController) {
 
                     // Remove EXIF button
                     item {
-                        Button(
+                        AppButton(
                             onClick = { removeExif() },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !isProcessing,
@@ -323,10 +320,8 @@ fun ExifRemoverScreen(navController: NavController) {
                     }
 
                     itemsIndexed(cleanedImages) { index, cleaned ->
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Column(
                                 modifier = Modifier
@@ -360,7 +355,7 @@ fun ExifRemoverScreen(navController: NavController) {
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedButton(
+                                AppSecondaryButton(
                                     onClick = {
                                         pendingSaveIndex = index
                                         val baseName = cleaned.originalName.substringBeforeLast(".")
@@ -378,7 +373,7 @@ fun ExifRemoverScreen(navController: NavController) {
 
                     // Process more button
                     item {
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = {
                                 selectedImages = emptyList()
                                 cleanedImages = emptyList()
@@ -392,7 +387,6 @@ fun ExifRemoverScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

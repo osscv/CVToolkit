@@ -23,7 +23,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppFilterChip
 
 data class AspectRatioPreset(val label: String, val w: Int, val h: Int)
 
@@ -108,20 +111,16 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Aspect Ratio Calculator") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -132,9 +131,8 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // --- Calculate Ratio Section ---
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -154,14 +152,14 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = calcWidth,
                             onValueChange = { calcWidth = it.filter { c -> c.isDigit() } },
                             label = { Text("Width") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
-                        OutlinedTextField(
+                        AppTextField(
                             value = calcHeight,
                             onValueChange = { calcHeight = it.filter { c -> c.isDigit() } },
                             label = { Text("Height") },
@@ -172,7 +170,7 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
 
                     if (simplifiedRatio != null) {
                         Spacer(Modifier.height(12.dp))
-                        Card(
+                        AppCard(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer
                             )
@@ -213,9 +211,8 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
             }
 
             // --- Ratio Presets ---
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -232,7 +229,7 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ratioPresets.forEachIndexed { index, preset ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = selectedPresetIndex == index,
                                 onClick = {
                                     selectedPresetIndex = index
@@ -249,9 +246,8 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
             }
 
             // --- Visual Preview ---
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -328,9 +324,8 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
             }
 
             // --- Scale Dimensions Section ---
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -352,7 +347,7 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = ratioW,
                             onValueChange = {
                                 ratioW = it.filter { c -> c.isDigit() || c == '.' }
@@ -373,7 +368,7 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold
                         )
-                        OutlinedTextField(
+                        AppTextField(
                             value = ratioH,
                             onValueChange = {
                                 ratioH = it.filter { c -> c.isDigit() || c == '.' }
@@ -422,7 +417,7 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = scaleKnownWidth,
                             onValueChange = {
                                 scaleKnownWidth = it.filter { c -> c.isDigit() || c == '.' }
@@ -434,7 +429,7 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
-                        OutlinedTextField(
+                        AppTextField(
                             value = scaleKnownHeight,
                             onValueChange = {
                                 scaleKnownHeight = it.filter { c -> c.isDigit() || c == '.' }
@@ -450,7 +445,7 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
 
                     if (scaledResult != null) {
                         Spacer(Modifier.height(12.dp))
-                        Card(
+                        AppCard(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer
                             )
@@ -499,9 +494,8 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
             }
 
             // --- Common Resolutions Reference ---
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -551,7 +545,6 @@ fun AspectRatioCalculatorScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

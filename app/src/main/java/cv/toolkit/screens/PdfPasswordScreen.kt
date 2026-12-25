@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
@@ -37,6 +36,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private enum class PasswordMode(val label: String) {
     PROTECT("Add Password"),
@@ -195,21 +199,17 @@ fun PdfPasswordScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("PDF Password") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -224,7 +224,7 @@ fun PdfPasswordScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Select PDF button
-                Button(
+                AppButton(
                     onClick = { pdfPicker.launch("application/pdf") },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !isProcessing
@@ -236,7 +236,7 @@ fun PdfPasswordScreen(navController: NavController) {
 
                 // Empty state
                 if (pdfInfo == null && !isProcessing) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -273,10 +273,8 @@ fun PdfPasswordScreen(navController: NavController) {
 
                 pdfInfo?.let { info ->
                     // File info card
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
+                    AppCard(
+                        
                     ) {
                         Row(
                             modifier = Modifier
@@ -333,10 +331,8 @@ fun PdfPasswordScreen(navController: NavController) {
                     }
 
                     // Mode selector
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
+                    AppCard(
+                        
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -350,7 +346,7 @@ fun PdfPasswordScreen(navController: NavController) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 PasswordMode.entries.forEach { m ->
-                                    FilterChip(
+                                    AppFilterChip(
                                         selected = mode == m,
                                         onClick = {
                                             mode = m
@@ -375,10 +371,8 @@ fun PdfPasswordScreen(navController: NavController) {
 
                     // Password input
                     if (mode == PasswordMode.PROTECT) {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -387,7 +381,7 @@ fun PdfPasswordScreen(navController: NavController) {
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
-                                OutlinedTextField(
+                                AppTextField(
                                     value = password,
                                     onValueChange = { password = it },
                                     label = { Text("Password") },
@@ -405,7 +399,7 @@ fun PdfPasswordScreen(navController: NavController) {
                                     enabled = !isProcessing
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedTextField(
+                                AppTextField(
                                     value = confirmPassword,
                                     onValueChange = { confirmPassword = it },
                                     label = { Text("Confirm Password") },
@@ -424,10 +418,8 @@ fun PdfPasswordScreen(navController: NavController) {
                         }
 
                         // Permissions
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -480,10 +472,8 @@ fun PdfPasswordScreen(navController: NavController) {
                     }
 
                     if (mode == PasswordMode.REMOVE) {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -492,7 +482,7 @@ fun PdfPasswordScreen(navController: NavController) {
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
-                                OutlinedTextField(
+                                AppTextField(
                                     value = existingPassword,
                                     onValueChange = { existingPassword = it },
                                     label = { Text("Current Password") },
@@ -515,7 +505,7 @@ fun PdfPasswordScreen(navController: NavController) {
 
                     // Error message
                     if (errorMessage != null) {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer
@@ -543,7 +533,7 @@ fun PdfPasswordScreen(navController: NavController) {
 
                     // Success message
                     if (successMessage != null) {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer
@@ -580,7 +570,7 @@ fun PdfPasswordScreen(navController: NavController) {
                     }
 
                     // Action button
-                    Button(
+                    AppButton(
                         onClick = {
                             if (mode == PasswordMode.PROTECT) processProtect() else processRemove()
                         },
@@ -597,7 +587,6 @@ fun PdfPasswordScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

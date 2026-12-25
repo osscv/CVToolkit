@@ -16,8 +16,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 enum class AsciiMode {
     TEXT_TO_ASCII, ASCII_TO_TEXT
@@ -111,20 +117,16 @@ fun AsciiConverterScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("ASCII Converter") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -134,27 +136,25 @@ fun AsciiConverterScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Mode selector
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
+                AppSegment(
                     selected = mode == AsciiMode.TEXT_TO_ASCII,
                     onClick = {
                         mode = AsciiMode.TEXT_TO_ASCII
                         inputText = ""
                         outputText = ""
                     },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
                     icon = { Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp)) }
                 ) {
                     Text("Text → ASCII")
                 }
-                SegmentedButton(
+                AppSegment(
                     selected = mode == AsciiMode.ASCII_TO_TEXT,
                     onClick = {
                         mode = AsciiMode.ASCII_TO_TEXT
                         inputText = ""
                         outputText = ""
                     },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
                     icon = { Icon(Icons.Filled.LockOpen, null, modifier = Modifier.size(18.dp)) }
                 ) {
                     Text("ASCII → Text")
@@ -163,15 +163,14 @@ fun AsciiConverterScreen(navController: NavController) {
 
             // Format selector
             Text("Number Format", style = MaterialTheme.typography.labelMedium)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                 AsciiFormat.entries.forEachIndexed { index, format ->
-                    SegmentedButton(
+                    AppSegment(
                         selected = asciiFormat == format,
                         onClick = {
                             asciiFormat = format
                             if (inputText.isNotEmpty()) processText()
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index, AsciiFormat.entries.size)
+                        }
                     ) {
                         Text(format.label, style = MaterialTheme.typography.labelSmall)
                     }
@@ -179,7 +178,7 @@ fun AsciiConverterScreen(navController: NavController) {
             }
 
             // Input field
-            OutlinedTextField(
+            AppTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
                 label = {
@@ -217,7 +216,7 @@ fun AsciiConverterScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = {
                         scope.launch {
                             clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -231,7 +230,7 @@ fun AsciiConverterScreen(navController: NavController) {
                     Spacer(Modifier.width(4.dp))
                     Text("Paste")
                 }
-                Button(
+                AppButton(
                     onClick = {
                         val temp = outputText
                         mode = if (mode == AsciiMode.TEXT_TO_ASCII) AsciiMode.ASCII_TO_TEXT else AsciiMode.TEXT_TO_ASCII
@@ -248,7 +247,7 @@ fun AsciiConverterScreen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -262,11 +261,10 @@ fun AsciiConverterScreen(navController: NavController) {
             }
 
             // Output field
-            Card(
+            AppCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    .weight(1f)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
@@ -360,9 +358,8 @@ fun AsciiConverterScreen(navController: NavController) {
             }
 
             // Reference card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text("Common ASCII Values:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -387,7 +384,6 @@ fun AsciiConverterScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

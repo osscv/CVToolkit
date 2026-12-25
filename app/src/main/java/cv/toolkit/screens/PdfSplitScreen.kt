@@ -30,10 +30,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private enum class SplitMode(val label: String) {
     INDIVIDUAL("Each Page"),
@@ -161,21 +165,17 @@ fun PdfSplitScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("PDF Split") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -189,7 +189,7 @@ fun PdfSplitScreen(navController: NavController) {
             ) {
                 // Select PDF button
                 item {
-                    Button(
+                    AppButton(
                         onClick = { pdfPicker.launch("application/pdf") },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isProcessing
@@ -203,7 +203,7 @@ fun PdfSplitScreen(navController: NavController) {
                 // Empty state
                 if (pdfInfo == null && !isProcessing) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -242,10 +242,8 @@ fun PdfSplitScreen(navController: NavController) {
                 pdfInfo?.let { info ->
                     // File info
                     item {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Row(
                                 modifier = Modifier
@@ -293,7 +291,7 @@ fun PdfSplitScreen(navController: NavController) {
                                         SplitMode.SELECT -> index in selectedPages
                                     }
 
-                                    Card(
+                                    AppCard(
                                         modifier = Modifier
                                             .width(80.dp)
                                             .then(
@@ -365,10 +363,8 @@ fun PdfSplitScreen(navController: NavController) {
 
                     // Split mode selector
                     item {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -382,7 +378,7 @@ fun PdfSplitScreen(navController: NavController) {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     SplitMode.entries.forEach { mode ->
-                                        FilterChip(
+                                        AppFilterChip(
                                             selected = splitMode == mode,
                                             onClick = { splitMode = mode },
                                             label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
@@ -400,7 +396,7 @@ fun PdfSplitScreen(navController: NavController) {
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        OutlinedTextField(
+                                        AppTextField(
                                             value = rangeStart,
                                             onValueChange = { rangeStart = it.filter { c -> c.isDigit() } },
                                             label = { Text("From") },
@@ -409,7 +405,7 @@ fun PdfSplitScreen(navController: NavController) {
                                             enabled = !isProcessing
                                         )
                                         Text("to", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        OutlinedTextField(
+                                        AppTextField(
                                             value = rangeEnd,
                                             onValueChange = { rangeEnd = it.filter { c -> c.isDigit() } },
                                             label = { Text("To") },
@@ -464,7 +460,7 @@ fun PdfSplitScreen(navController: NavController) {
 
                     // Info note
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -515,7 +511,7 @@ fun PdfSplitScreen(navController: NavController) {
                     // Split button
                     item {
                         val pageCount = getPageIndices().size
-                        Button(
+                        AppButton(
                             onClick = { splitPdf() },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !isProcessing && pageCount > 0
@@ -527,7 +523,6 @@ fun PdfSplitScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

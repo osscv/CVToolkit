@@ -1,5 +1,10 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.SimpleLineChart
+import cv.toolkit.ui.components.SimpleBarChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,7 +22,6 @@ import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -27,6 +31,9 @@ import okhttp3.Request
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 // --- Data models ---
 
@@ -130,7 +137,7 @@ fun BirthsDeathsScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Births & Deaths") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -140,7 +147,6 @@ fun BirthsDeathsScreen(navController: NavController) {
             )
         },
         bottomBar = {
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     ) { padding ->
         when {
@@ -170,7 +176,7 @@ fun BirthsDeathsScreen(navController: NavController) {
                             modifier = Modifier.padding(16.dp)
                         )
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = { fetchData() }) {
+                        AppButton(onClick = { fetchData() }) {
                             Text("Retry")
                         }
                     }
@@ -230,11 +236,8 @@ fun BirthsDeathsScreen(navController: NavController) {
 
                     // Stat cards row
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
@@ -266,11 +269,8 @@ fun BirthsDeathsScreen(navController: NavController) {
 
                     // Line chart
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -290,11 +290,8 @@ fun BirthsDeathsScreen(navController: NavController) {
 
                     // Bar chart
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -357,7 +354,7 @@ private fun LatestYearCard(
     birthsColor: Color,
     deathsColor: Color
 ) {
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -446,11 +443,8 @@ private fun BirthsDeathsHistoryCard(
     birthsColor: Color,
     deathsColor: Color
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        )
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(

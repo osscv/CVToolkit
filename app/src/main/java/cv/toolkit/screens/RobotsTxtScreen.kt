@@ -18,13 +18,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 data class RobotsTxtResult(
     val url: String,
@@ -508,20 +513,16 @@ fun RobotsTxtScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Robots.txt Analyzer") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
@@ -532,7 +533,7 @@ fun RobotsTxtScreen(navController: NavController) {
         ) {
             // Input field
             item {
-                OutlinedTextField(
+                AppTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
                     label = { Text("Domain") },
@@ -556,7 +557,7 @@ fun RobotsTxtScreen(navController: NavController) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    AppSecondaryButton(
                         onClick = {
                             scope.launch {
                                 clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text?.let {
@@ -570,7 +571,7 @@ fun RobotsTxtScreen(navController: NavController) {
                         Spacer(Modifier.width(4.dp))
                         Text("Paste")
                     }
-                    Button(
+                    AppButton(
                         onClick = { fetchRobotsTxt() },
                         modifier = Modifier.weight(1f),
                         enabled = urlInput.isNotBlank() && !isLoading
@@ -593,7 +594,7 @@ fun RobotsTxtScreen(navController: NavController) {
             // Error message
             errorMessage?.let {
                 item {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                     ) {
@@ -622,7 +623,7 @@ fun RobotsTxtScreen(navController: NavController) {
             result?.let { robotsResult ->
                 // Status card
                 item {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = when {
@@ -671,7 +672,7 @@ fun RobotsTxtScreen(navController: NavController) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FilterChip(
+                        AppFilterChip(
                             selected = !showRawContent,
                             onClick = { showRawContent = false },
                             label = { Text("Parsed") },
@@ -679,7 +680,7 @@ fun RobotsTxtScreen(navController: NavController) {
                                 { Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp)) }
                             } else null
                         )
-                        FilterChip(
+                        AppFilterChip(
                             selected = showRawContent,
                             onClick = { showRawContent = true },
                             label = { Text("Raw") },
@@ -712,9 +713,8 @@ fun RobotsTxtScreen(navController: NavController) {
                 // Raw content view
                 if (showRawContent) {
                     item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 robotsResult.rawContent.ifEmpty { "No content" },
@@ -768,7 +768,7 @@ fun RobotsTxtScreen(navController: NavController) {
             // Bot Testing Section
             if (result != null) {
                 item {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
                 ) {
@@ -799,9 +799,8 @@ fun RobotsTxtScreen(navController: NavController) {
                             Spacer(Modifier.height(12.dp))
 
                             // Bot selection
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            AppCard(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Text(
@@ -842,9 +841,8 @@ fun RobotsTxtScreen(navController: NavController) {
                             Spacer(Modifier.height(12.dp))
 
                             // Path input
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            AppCard(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Text(
@@ -886,7 +884,7 @@ fun RobotsTxtScreen(navController: NavController) {
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        OutlinedTextField(
+                                        AppTextField(
                                             value = newPathInput,
                                             onValueChange = { newPathInput = it },
                                             label = { Text("Custom Path") },
@@ -927,7 +925,7 @@ fun RobotsTxtScreen(navController: NavController) {
                                     ) {
                                         listOf("/", "/api", "/admin", "/wp-admin", "/sitemap.xml", "/login", "/search").forEach { commonPath ->
                                             if (!testPaths.contains(commonPath)) {
-                                                FilterChip(
+                                                AppFilterChip(
                                                     selected = false,
                                                     onClick = { testPaths = testPaths + commonPath },
                                                     label = { Text(commonPath, style = MaterialTheme.typography.labelSmall) }
@@ -952,7 +950,7 @@ fun RobotsTxtScreen(navController: NavController) {
                                         ) {
                                             robotsPaths.take(10).forEach { robotsPath ->
                                                 if (!testPaths.contains(robotsPath)) {
-                                                    FilterChip(
+                                                    AppFilterChip(
                                                         selected = false,
                                                         onClick = { testPaths = testPaths + robotsPath },
                                                         label = {
@@ -965,7 +963,7 @@ fun RobotsTxtScreen(navController: NavController) {
                                                 }
                                             }
                                             if (robotsPaths.size > 10) {
-                                                FilterChip(
+                                                AppFilterChip(
                                                     selected = false,
                                                     onClick = {
                                                         testPaths = (testPaths + robotsPaths).distinct()
@@ -996,7 +994,7 @@ fun RobotsTxtScreen(navController: NavController) {
                                         ) {
                                             sitemapPaths.forEach { sitemapPath ->
                                                 if (!testPaths.contains(sitemapPath)) {
-                                                    FilterChip(
+                                                    AppFilterChip(
                                                         selected = false,
                                                         onClick = { testPaths = testPaths + sitemapPath },
                                                         label = {
@@ -1029,9 +1027,8 @@ fun RobotsTxtScreen(navController: NavController) {
                             Spacer(Modifier.height(12.dp))
 
                             // Options
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            AppCard(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Text(
@@ -1094,7 +1091,7 @@ fun RobotsTxtScreen(navController: NavController) {
                             Spacer(Modifier.height(12.dp))
 
                             // Start test button
-                            Button(
+                            AppButton(
                                 onClick = { startBotTesting() },
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !isTesting && selectedBots.isNotEmpty() && testPaths.isNotEmpty()
@@ -1137,7 +1134,7 @@ fun RobotsTxtScreen(navController: NavController) {
             // Empty state
             if (result == null && errorMessage == null && !isLoading) {
                 item {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                     ) {
@@ -1173,9 +1170,8 @@ fun RobotsTxtScreen(navController: NavController) {
             // Loading state
             if (isLoading) {
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier
@@ -1192,7 +1188,6 @@ fun RobotsTxtScreen(navController: NavController) {
             }
 
             item {
-                BannerAd(modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -1200,7 +1195,7 @@ fun RobotsTxtScreen(navController: NavController) {
 
 @Composable
 private fun SummaryCard(result: RobotsTxtResult) {
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -1242,7 +1237,7 @@ private fun SummaryItem(label: String, value: String) {
 
 @Composable
 private fun SitemapItem(sitemap: String, onCopy: () -> Unit) {
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f))
     ) {
         Row(
@@ -1275,7 +1270,7 @@ private fun SitemapItem(sitemap: String, onCopy: () -> Unit) {
 
 @Composable
 private fun UserAgentCard(block: UserAgentBlock) {
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -1341,9 +1336,8 @@ private fun BotTestResultsCard(
     var selectedTab by remember { mutableIntStateOf(0) }
     val hasSitemapResults = result.sitemapTestResults.isNotEmpty()
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -1414,7 +1408,7 @@ private fun RulesValidationView(results: List<PathTestResult>) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(results) { result ->
-            Card(
+            AppCard(
                 colors = CardDefaults.cardColors(
                     containerColor = when {
                         result.isAllowedByRules -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
@@ -1471,7 +1465,7 @@ private fun ReachabilityView(results: List<PathTestResult>) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(results.filter { it.httpStatusCode != null }) { result ->
-            Card(
+            AppCard(
                 colors = CardDefaults.cardColors(
                     containerColor = when {
                         result.isReachable -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
@@ -1544,7 +1538,7 @@ private fun CloakingDetectionView(results: List<CloakingDetectionResult>) {
         items(results.filter {
             it.hasDifferentStatusCode || it.hasDifferentContent
         }) { result ->
-            Card(
+            AppCard(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
                 )
@@ -1612,7 +1606,7 @@ private fun SitemapTestResultsView(results: List<SitemapTestResult>) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(results) { result ->
-            Card(
+            AppCard(
                 colors = CardDefaults.cardColors(
                     containerColor = when {
                         result.isReachable && result.isValidXml -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)

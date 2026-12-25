@@ -17,8 +17,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlin.math.pow
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppFilterChip
 
 data class SubnetResult(
     val ipAddress: String,
@@ -211,20 +215,16 @@ fun SubnetCalculatorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Subnet Calculator") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -234,7 +234,7 @@ fun SubnetCalculatorScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // IP Address input
-            OutlinedTextField(
+            AppTextField(
                 value = ipAddress,
                 onValueChange = { ipAddress = it },
                 label = { Text("IP Address") },
@@ -251,7 +251,7 @@ fun SubnetCalculatorScreen(navController: NavController) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
+                AppTextField(
                     value = cidr,
                     onValueChange = { if (it.isEmpty() || it.all { c -> c.isDigit() }) cidr = it },
                     label = { Text("CIDR") },
@@ -266,7 +266,7 @@ fun SubnetCalculatorScreen(navController: NavController) {
             // CIDR presets
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(cidrPresets) { (value, label) ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = cidr == value.toString(),
                         onClick = { cidr = value.toString() },
                         label = { Text("/$value") }
@@ -275,7 +275,7 @@ fun SubnetCalculatorScreen(navController: NavController) {
             }
 
             // Calculate button
-            Button(
+            AppButton(
                 onClick = { calculateSubnet() },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -366,16 +366,14 @@ fun SubnetCalculatorScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun ResultCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

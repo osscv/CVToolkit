@@ -33,11 +33,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 enum class ConversionMode {
     IMAGE_TO_BASE64,
@@ -120,20 +125,16 @@ fun ImageBase64Screen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Image Base64") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -148,7 +149,7 @@ fun ImageBase64Screen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                AppFilterChip(
                     selected = conversionMode == ConversionMode.IMAGE_TO_BASE64,
                     onClick = {
                         conversionMode = ConversionMode.IMAGE_TO_BASE64
@@ -160,7 +161,7 @@ fun ImageBase64Screen(navController: NavController) {
                     } else null,
                     modifier = Modifier.weight(1f)
                 )
-                FilterChip(
+                AppFilterChip(
                     selected = conversionMode == ConversionMode.BASE64_TO_IMAGE,
                     onClick = {
                         conversionMode = ConversionMode.BASE64_TO_IMAGE
@@ -176,7 +177,7 @@ fun ImageBase64Screen(navController: NavController) {
 
             // Error message
             errorMessage?.let {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -264,7 +265,6 @@ fun ImageBase64Screen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -287,12 +287,12 @@ private fun ImageToBase64Content(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("Output:", style = MaterialTheme.typography.labelMedium)
-        FilterChip(
+        AppFilterChip(
             selected = outputFormat == Base64OutputFormat.DATA_URI,
             onClick = { onBase64OutputFormatChange(Base64OutputFormat.DATA_URI) },
             label = { Text("Data URI") }
         )
-        FilterChip(
+        AppFilterChip(
             selected = outputFormat == Base64OutputFormat.PLAIN,
             onClick = { onBase64OutputFormatChange(Base64OutputFormat.PLAIN) },
             label = { Text("Plain") }
@@ -300,7 +300,7 @@ private fun ImageToBase64Content(
     }
 
     // Select image button
-    Button(
+    AppButton(
         onClick = onSelectImage,
         modifier = Modifier.fillMaxWidth(),
         enabled = !isProcessing
@@ -312,9 +312,8 @@ private fun ImageToBase64Content(
 
     // Processing indicator
     if (isProcessing) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        AppCard(
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
@@ -331,7 +330,7 @@ private fun ImageToBase64Content(
 
     // Image preview and info
     selectedImage?.let { image ->
-        Card(
+        AppCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
         ) {
@@ -397,9 +396,8 @@ private fun ImageToBase64Content(
 
     // Base64 output
     if (base64Output.isNotEmpty()) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        AppCard(
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
@@ -430,7 +428,7 @@ private fun ImageToBase64Content(
 
                 Spacer(Modifier.height(8.dp))
 
-                Card(
+                AppCard(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                 ) {
                     Text(
@@ -449,7 +447,7 @@ private fun ImageToBase64Content(
 
     // Empty state
     if (selectedImage == null && !isProcessing) {
-        Card(
+        AppCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
         ) {
@@ -495,7 +493,7 @@ private fun Base64ToImageContent(
 ) {
     // Show summary card for large inputs (pasted via button)
     if (base64Input.length > 5000) {
-        Card(
+        AppCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
@@ -534,7 +532,7 @@ private fun Base64ToImageContent(
         }
     } else {
         // Normal editable input field
-        OutlinedTextField(
+        AppTextField(
             value = base64Input,
             onValueChange = onBase64InputChange,
             label = { Text("Base64 String") },
@@ -554,7 +552,7 @@ private fun Base64ToImageContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        OutlinedButton(
+        AppSecondaryButton(
             onClick = onPaste,
             modifier = Modifier.weight(1f)
         ) {
@@ -562,7 +560,7 @@ private fun Base64ToImageContent(
             Spacer(Modifier.width(4.dp))
             Text("Paste")
         }
-        OutlinedButton(
+        AppSecondaryButton(
             onClick = onClear,
             modifier = Modifier.weight(1f),
             enabled = base64Input.isNotEmpty()
@@ -571,7 +569,7 @@ private fun Base64ToImageContent(
             Spacer(Modifier.width(4.dp))
             Text("Clear")
         }
-        Button(
+        AppButton(
             onClick = onDecode,
             modifier = Modifier.weight(1f),
             enabled = base64Input.isNotBlank() && !isProcessing
@@ -592,7 +590,7 @@ private fun Base64ToImageContent(
 
     // Decoded image preview
     decodedBitmap?.let { bitmap ->
-        Card(
+        AppCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
         ) {
@@ -673,7 +671,7 @@ private fun Base64ToImageContent(
 
     // Empty state
     if (decodedBitmap == null && base64Input.isEmpty() && !isProcessing) {
-        Card(
+        AppCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
         ) {
@@ -707,7 +705,7 @@ private fun Base64ToImageContent(
     }
 
     // Info card
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {

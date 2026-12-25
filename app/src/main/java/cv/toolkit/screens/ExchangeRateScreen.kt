@@ -1,5 +1,8 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.SimpleLineChart
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,13 +18,15 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
 
 private data class CurrencyOption(val code: String, val name: String)
 
@@ -103,7 +108,7 @@ fun ExchangeRateScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("BNM Exchange Rates") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -112,7 +117,6 @@ fun ExchangeRateScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         if (isLoading) {
             Box(
@@ -156,7 +160,7 @@ fun ExchangeRateScreen(navController: NavController) {
                         expanded = dropdownExpanded,
                         onExpandedChange = { dropdownExpanded = !dropdownExpanded }
                     ) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = selectedCurrency.name,
                             onValueChange = {},
                             readOnly = true,
@@ -184,7 +188,7 @@ fun ExchangeRateScreen(navController: NavController) {
 
                 // Current rate card
                 item {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -250,7 +254,7 @@ fun ExchangeRateScreen(navController: NavController) {
                 // Line chart
                 if (ratesForCurrency.size >= 2) {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        AppCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
                                     "MYR / ${selectedCurrency.code.uppercase()} Trend",
@@ -290,7 +294,7 @@ fun ExchangeRateScreen(navController: NavController) {
 
                     // History list (newest first for the list)
                     items(ratesForCurrency.reversed()) { (date, rate, _) ->
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        AppCard(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

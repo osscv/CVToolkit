@@ -1,5 +1,10 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.ChartLine
+import cv.toolkit.ui.components.SimpleLineChart
+import cv.toolkit.ui.components.SimpleBarChart
+import cv.toolkit.ui.components.StatCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,7 +21,6 @@ import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,6 +29,9 @@ import okhttp3.Request
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 data class VehicleRegistrationRecord(
     @SerializedName("date") val date: String?,
@@ -77,7 +84,7 @@ fun VehicleRegistrationScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Vehicle Registrations") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -86,7 +93,6 @@ fun VehicleRegistrationScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Box(
             modifier = Modifier
@@ -109,7 +115,7 @@ fun VehicleRegistrationScreen(navController: NavController) {
                             modifier = Modifier.padding(16.dp)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Button(onClick = { fetchData() }) {
+                        AppButton(onClick = { fetchData() }) {
                             Text("Retry")
                         }
                     }
@@ -263,7 +269,7 @@ private fun VehicleRegistrationHistoryCard(
     record: VehicleRegistrationRecord,
     numberFormat: NumberFormat
 ) {
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant

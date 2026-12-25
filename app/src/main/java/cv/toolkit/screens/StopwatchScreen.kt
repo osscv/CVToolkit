@@ -16,9 +16,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 data class LapTime(
     val lapNumber: Int,
@@ -72,7 +75,7 @@ fun StopwatchScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Stopwatch") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -98,14 +101,10 @@ fun StopwatchScreen(navController: NavController) {
                             Icon(Icons.Filled.ContentCopy, "Copy Laps")
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -116,7 +115,7 @@ fun StopwatchScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Timer display
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
@@ -154,7 +153,7 @@ fun StopwatchScreen(navController: NavController) {
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 // Reset button
-                FilledTonalButton(
+                AppSecondaryButton(
                     onClick = { reset() },
                     enabled = elapsedTime > 0 && !isRunning,
                     modifier = Modifier.size(80.dp),
@@ -164,7 +163,7 @@ fun StopwatchScreen(navController: NavController) {
                 }
 
                 // Start/Stop button
-                Button(
+                AppButton(
                     onClick = { startStop() },
                     modifier = Modifier.size(100.dp),
                     shape = MaterialTheme.shapes.extraLarge,
@@ -183,7 +182,7 @@ fun StopwatchScreen(navController: NavController) {
                 }
 
                 // Lap button
-                FilledTonalButton(
+                AppSecondaryButton(
                     onClick = { lap() },
                     enabled = isRunning,
                     modifier = Modifier.size(80.dp),
@@ -195,11 +194,10 @@ fun StopwatchScreen(navController: NavController) {
 
             // Laps list
             if (laps.isNotEmpty()) {
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        .weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(
@@ -241,7 +239,7 @@ fun StopwatchScreen(navController: NavController) {
                 }
             } else {
                 // Empty state
-                Card(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
@@ -276,7 +274,6 @@ fun StopwatchScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -293,7 +290,7 @@ private fun LapItem(
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
     }
 
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = backgroundColor)
     ) {
         Row(

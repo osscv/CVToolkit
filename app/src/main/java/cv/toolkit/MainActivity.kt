@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,16 +15,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
-import androidx.compose.foundation.isSystemInDarkTheme
+import cv.toolkit.ads.AdMobManager
 import cv.toolkit.data.LocaleHelper
 import cv.toolkit.data.ThemeHelper
 import cv.toolkit.data.UpdateChecker
 import cv.toolkit.data.UpdateInfo
-import cv.toolkit.navigation.NavGraph
+import cv.toolkit.ui.AppRoot
 import cv.toolkit.ui.UpdateDialog
 import cv.toolkit.ui.theme.CVToolkitTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -32,39 +35,32 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        LocaleHelper.applyLocale(this)
+        ThemeHelper.load(this)
         enableEdgeToEdge()
+        lifecycleScope.launch(Dispatchers.Default) { AdMobManager.initialize(applicationContext) }
+
         setContent {
-            val context = LocalContext.current
-            var themeMode by remember { mutableStateOf(ThemeHelper.getSavedTheme(context)) }
-            val darkTheme = when (themeMode) {
+            val darkTheme = when (ThemeHelper.theme) {
                 ThemeHelper.THEME_DARK -> true
                 ThemeHelper.THEME_LIGHT -> false
                 else -> isSystemInDarkTheme()
             }
 
-            CVToolkitTheme(darkTheme = darkTheme) {
+            CVToolkitTheme(darkTheme = darkTheme, dynamicColor = ThemeHelper.dynamicColor) {
                 var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
-
                 LaunchedEffect(Unit) {
                     updateInfo = UpdateChecker.checkForUpdate(BuildConfig.VERSION_CODE)
                 }
 
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    val navController = rememberNavController()
-                    NavGraph(navController = navController)
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    AppRoot(rememberNavController())
                 }
 
                 updateInfo?.let { info ->
                     UpdateDialog(
                         updateInfo = info,
                         onDismiss = { updateInfo = null },
-                        onUpdate = {
-                            UpdateChecker.openDownloadUrl(context, info.downloadUrl)
-                        }
+                        onUpdate = { UpdateChecker.openDownloadUrl(this, info.downloadUrl) },
                     )
                 }
             }

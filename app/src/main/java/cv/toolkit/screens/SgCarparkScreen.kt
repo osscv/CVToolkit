@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -27,6 +26,11 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private const val TAG = "SgCarpark"
 private const val API_URL = "https://api.data.gov.sg/v1/transport/carpark-availability"
@@ -159,7 +163,7 @@ fun SgCarparkScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG Carpark Availability") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -176,7 +180,6 @@ fun SgCarparkScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -198,7 +201,7 @@ fun SgCarparkScreen(navController: NavController) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(errorMessage ?: "Error", color = MaterialTheme.colorScheme.error)
                         Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(onClick = { scope.launch { fetchData() } }) {
+                        AppSecondaryButton(onClick = { scope.launch { fetchData() } }) {
                             Text("Retry")
                         }
                     }
@@ -216,7 +219,7 @@ fun SgCarparkScreen(navController: NavController) {
 
                     // Search bar
                     item {
-                        OutlinedTextField(
+                        AppTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
                             modifier = Modifier.fillMaxWidth(),
@@ -239,7 +242,7 @@ fun SgCarparkScreen(navController: NavController) {
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FilterChip(
+                            AppFilterChip(
                                 selected = sortMode == CarparkSortMode.AVAILABILITY,
                                 onClick = { sortMode = CarparkSortMode.AVAILABILITY },
                                 label = { Text("Most Available") },
@@ -247,7 +250,7 @@ fun SgCarparkScreen(navController: NavController) {
                                     { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                 } else null
                             )
-                            FilterChip(
+                            AppFilterChip(
                                 selected = sortMode == CarparkSortMode.OCCUPANCY,
                                 onClick = { sortMode = CarparkSortMode.OCCUPANCY },
                                 label = { Text("Fullest First") },
@@ -283,7 +286,7 @@ private fun SummaryCard(
     occupancyPercent: Float
 ) {
     val color = occupancyColor(occupancyPercent)
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
@@ -330,7 +333,7 @@ private fun CarparkCard(cp: CarparkItem) {
     val occ = cp.occupancyPercent
     val color = occupancyColor(occ)
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AppCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

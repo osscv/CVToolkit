@@ -23,10 +23,15 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.*
 import java.net.InetSocketAddress
 import java.net.Socket
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 data class PortResult(val port: Int, val isOpen: Boolean, val service: String)
 
@@ -148,20 +153,16 @@ fun PortScanScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.port_scan_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -171,15 +172,15 @@ fun PortScanScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Scan Type Tabs
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(selected = scanType == 0, onClick = { scanType = 0 }, shape = SegmentedButtonDefaults.itemShape(0, 3)) { Text("Local") }
-                SegmentedButton(selected = scanType == 1, onClick = { scanType = 1 }, shape = SegmentedButtonDefaults.itemShape(1, 3)) { Text("Single IP") }
-                SegmentedButton(selected = scanType == 2, onClick = { scanType = 2 }, shape = SegmentedButtonDefaults.itemShape(2, 3)) { Text("IP Range") }
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
+                AppSegment(selected = scanType == 0, onClick = { scanType = 0 }) { Text("Local") }
+                AppSegment(selected = scanType == 1, onClick = { scanType = 1 }) { Text("Single IP") }
+                AppSegment(selected = scanType == 2, onClick = { scanType = 2 }) { Text("IP Range") }
             }
 
             // IP Input
             when (scanType) {
-                1 -> OutlinedTextField(
+                1 -> AppTextField(
                     value = targetIp,
                     onValueChange = { targetIp = it },
                     label = { Text("Target IP") },
@@ -189,7 +190,7 @@ fun PortScanScreen(navController: NavController) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
                 2 -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = startIp,
                         onValueChange = { startIp = it },
                         label = { Text("Start IP") },
@@ -197,7 +198,7 @@ fun PortScanScreen(navController: NavController) {
                         enabled = !isScanning,
                         singleLine = true
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = endIp,
                         onValueChange = { endIp = it },
                         label = { Text("End IP") },
@@ -211,7 +212,7 @@ fun PortScanScreen(navController: NavController) {
             // Port Preset
             var presetExpanded by remember { mutableStateOf(false) }
             ExposedDropdownMenuBox(expanded = presetExpanded, onExpandedChange = { if (!isScanning) presetExpanded = it }) {
-                OutlinedTextField(
+                AppTextField(
                     value = portPresets[portPreset].first,
                     onValueChange = {},
                     readOnly = true,
@@ -240,7 +241,7 @@ fun PortScanScreen(navController: NavController) {
             // Port Range (only for custom/range presets)
             if (portPreset < 3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = startPort,
                         onValueChange = { startPort = it; portPreset = 0 },
                         label = { Text("Start Port") },
@@ -249,7 +250,7 @@ fun PortScanScreen(navController: NavController) {
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = endPort,
                         onValueChange = { endPort = it; portPreset = 0 },
                         label = { Text("End Port") },
@@ -268,7 +269,7 @@ fun PortScanScreen(navController: NavController) {
             }
 
             // Scan Button
-            Button(
+            AppButton(
                 onClick = { if (isScanning) { isScanning = false } else startScan() },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -285,16 +286,14 @@ fun PortScanScreen(navController: NavController) {
                     PortResultCard(result)
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun PortResultCard(result: PortResult) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(16.dp),

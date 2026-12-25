@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -25,6 +24,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private const val API_KEY = "v2:3628e11212324251b93eccb69f46844aa70b7877ab736bf17f2f75deb7c19c0b:bmc3TaMdW9V-4pdcz5quf7qP-4VCHR2B"
 private const val BASE_URL = "https://api-open.data.gov.sg/v2/real-time/api"
@@ -97,7 +99,7 @@ fun SgWeatherScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG Weather") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -106,7 +108,6 @@ fun SgWeatherScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { BannerAd() }
     ) { padding ->
         Box(
             modifier = Modifier
@@ -126,7 +127,7 @@ fun SgWeatherScreen(navController: NavController) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(errorMessage ?: "", textAlign = TextAlign.Center)
                         Spacer(modifier = Modifier.height(16.dp))
-                        Button(onClick = { loadData() }) { Text("Retry") }
+                        AppButton(onClick = { loadData() }) { Text("Retry") }
                     }
                 }
                 else -> {
@@ -202,7 +203,7 @@ private fun WeatherContent(
 @Suppress("UNCHECKED_CAST")
 @Composable
 private fun CurrentOverviewCard(general: Map<String, Any?>?) {
-    Card(
+    AppCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -287,7 +288,7 @@ private fun TwoHourForecastSection(areaForecasts: List<Map<String, Any?>>?) {
                     for (item in row) {
                         val area = item["area"].asString()
                         val forecast = item["forecast"].asString()
-                        Card(
+                        AppCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(vertical = 4.dp),
@@ -334,7 +335,7 @@ private fun PeriodCard(period: Map<String, Any?>) {
     val timePeriod = (period["timePeriod"] as? Map<String, Any?>)?.get("text").asString()
     val regions = period["regions"] as? Map<String, Any?> ?: emptyMap()
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AppCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
                 timePeriod,
@@ -369,7 +370,7 @@ private fun FourDayCard(forecast: Map<String, Any?>) {
     val windHigh = forecast.nested("wind", "speed", "high").asInt()
     val windDir = forecast.nested("wind", "direction").asString()
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AppCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(day, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(4.dp))

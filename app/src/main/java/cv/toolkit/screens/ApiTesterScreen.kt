@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
@@ -48,6 +47,14 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 // ─── Data models ──────────────────────────────────────────────────────────────
 
@@ -395,7 +402,7 @@ fun ApiTesterScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.api_tester_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -425,15 +432,11 @@ fun ApiTesterScreen(navController: NavController) {
                     }) {
                         Icon(Icons.Filled.Save, "Save")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -455,7 +458,7 @@ fun ApiTesterScreen(navController: NavController) {
                     onExpandedChange = { showMethodDropdown = it },
                     modifier = Modifier.width(128.dp)
                 ) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = selectedMethod,
                         onValueChange = {},
                         readOnly = true,
@@ -482,7 +485,7 @@ fun ApiTesterScreen(navController: NavController) {
                     }
                 }
 
-                OutlinedTextField(
+                AppTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
                     placeholder = { Text("https://api.example.com/v1/users") },
@@ -500,7 +503,7 @@ fun ApiTesterScreen(navController: NavController) {
             }
 
             // ── Send button
-            Button(
+            AppButton(
                 onClick = { sendRequest() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = urlInput.isNotBlank() && !isLoading,
@@ -517,7 +520,7 @@ fun ApiTesterScreen(navController: NavController) {
 
             // ── Error
             errorMessage?.let {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Error, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
@@ -667,9 +670,8 @@ fun ApiTesterScreen(navController: NavController) {
                 }
 
                 // ── AUTH TAB
-                2 -> Card(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                2 -> AppCard(
+                    modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
@@ -677,19 +679,18 @@ fun ApiTesterScreen(navController: NavController) {
                     ) {
                         Text("Authorization", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
 
-                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        AppSegmentedRow(Modifier.fillMaxWidth()) {
                             listOf("none" to "None", "bearer" to "Bearer", "basic" to "Basic", "apikey" to "API Key").forEachIndexed { index, (tag, label) ->
-                                SegmentedButton(
+                                AppSegment(
                                     selected = authType == tag,
-                                    onClick = { authType = tag },
-                                    shape = SegmentedButtonDefaults.itemShape(index, 4)
+                                    onClick = { authType = tag }
                                 ) { Text(label, style = MaterialTheme.typography.labelSmall) }
                             }
                         }
 
                         when (authType) {
                             "bearer" -> {
-                                OutlinedTextField(
+                                AppTextField(
                                     value = authToken,
                                     onValueChange = { authToken = it },
                                     label = { Text("Token") },
@@ -705,14 +706,14 @@ fun ApiTesterScreen(navController: NavController) {
                                 )
                             }
                             "basic" -> {
-                                OutlinedTextField(
+                                AppTextField(
                                     value = authUser,
                                     onValueChange = { authUser = it },
                                     label = { Text("Username") },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true
                                 )
-                                OutlinedTextField(
+                                AppTextField(
                                     value = authPass,
                                     onValueChange = { authPass = it },
                                     label = { Text("Password") },
@@ -726,7 +727,7 @@ fun ApiTesterScreen(navController: NavController) {
                                 )
                             }
                             "apikey" -> {
-                                OutlinedTextField(
+                                AppTextField(
                                     value = authKeyName,
                                     onValueChange = { authKeyName = it },
                                     label = { Text("Key Name") },
@@ -734,7 +735,7 @@ fun ApiTesterScreen(navController: NavController) {
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true
                                 )
-                                OutlinedTextField(
+                                AppTextField(
                                     value = authKeyValue,
                                     onValueChange = { authKeyValue = it },
                                     label = { Text("Key Value") },
@@ -745,9 +746,9 @@ fun ApiTesterScreen(navController: NavController) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Send in:", style = MaterialTheme.typography.labelMedium)
                                     Spacer(Modifier.width(12.dp))
-                                    FilterChip(selected = authKeyIn == "header", onClick = { authKeyIn = "header" }, label = { Text("Header") })
+                                    AppFilterChip(selected = authKeyIn == "header", onClick = { authKeyIn = "header" }, label = { Text("Header") })
                                     Spacer(Modifier.width(8.dp))
-                                    FilterChip(selected = authKeyIn == "query", onClick = { authKeyIn = "query" }, label = { Text("Query Param") })
+                                    AppFilterChip(selected = authKeyIn == "query", onClick = { authKeyIn = "query" }, label = { Text("Query Param") })
                                 }
                             }
                             else -> {
@@ -758,9 +759,8 @@ fun ApiTesterScreen(navController: NavController) {
                 }
 
                 // ── BODY / PAYLOAD TAB
-                3 -> Card(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                3 -> AppCard(
+                    modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text("Request Payload", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -774,7 +774,7 @@ fun ApiTesterScreen(navController: NavController) {
                                 "none" to "None", "json" to "JSON", "form" to "Form Data",
                                 "graphql" to "GraphQL", "raw" to "Raw", "xml" to "XML"
                             ).forEach { (tag, label) ->
-                                FilterChip(
+                                AppFilterChip(
                                     selected = bodyType == tag,
                                     onClick = { bodyType = tag },
                                     label = { Text(label, style = MaterialTheme.typography.labelSmall) }
@@ -797,7 +797,7 @@ fun ApiTesterScreen(navController: NavController) {
                                 // Form data as key-value pairs editor
                                 Text("Form fields (key=value per line, or use editor below):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.height(4.dp))
-                                OutlinedTextField(
+                                AppTextField(
                                     value = requestBody,
                                     onValueChange = { requestBody = it },
                                     placeholder = { Text("username=admin\npassword=secret\nemail=user@example.com\nremember=true", style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)) },
@@ -807,7 +807,7 @@ fun ApiTesterScreen(navController: NavController) {
                                 )
                             }
                             "graphql" -> {
-                                OutlinedTextField(
+                                AppTextField(
                                     value = requestBody,
                                     onValueChange = { requestBody = it },
                                     placeholder = {
@@ -827,7 +827,7 @@ fun ApiTesterScreen(navController: NavController) {
                                     "xml" -> "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root>\n  <item id=\"1\">value</item>\n</root>" to "XML Payload"
                                     else -> "Enter request body / payload..." to "Raw Payload"
                                 }
-                                OutlinedTextField(
+                                AppTextField(
                                     value = requestBody,
                                     onValueChange = { requestBody = it },
                                     placeholder = { Text(placeholder, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)) },
@@ -845,7 +845,7 @@ fun ApiTesterScreen(navController: NavController) {
                     if (apiResponse != null) {
                         val response = apiResponse!!
                         // Status bar
-                        Card(
+                        AppCard(
                             colors = CardDefaults.cardColors(
                                 containerColor = when {
                                     response.statusCode in 200..299 -> Color(0xFF4CAF50).copy(alpha = 0.15f)
@@ -891,13 +891,12 @@ fun ApiTesterScreen(navController: NavController) {
                         // Response sub-tabs
                         var responseSubTab by remember { mutableIntStateOf(0) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = responseSubTab == 0, onClick = { responseSubTab = 0 }, label = { Text("Body") })
-                            FilterChip(selected = responseSubTab == 1, onClick = { responseSubTab = 1 }, label = { Text("Headers (${response.headers.size})") })
+                            AppFilterChip(selected = responseSubTab == 0, onClick = { responseSubTab = 0 }, label = { Text("Body") })
+                            AppFilterChip(selected = responseSubTab == 1, onClick = { responseSubTab = 1 }, label = { Text("Headers (${response.headers.size})") })
                         }
 
-                        Card(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth().weight(1f)
                         ) {
                             when (responseSubTab) {
                                 0 -> {
@@ -957,7 +956,7 @@ fun ApiTesterScreen(navController: NavController) {
                             }
                         }
                     } else if (isLoading) {
-                        Card(modifier = Modifier.fillMaxWidth().weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        AppCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
                             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                 CircularProgressIndicator()
                                 Spacer(Modifier.height(16.dp))
@@ -965,7 +964,7 @@ fun ApiTesterScreen(navController: NavController) {
                             }
                         }
                     } else {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
                         ) {
@@ -981,7 +980,6 @@ fun ApiTesterScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 
@@ -993,7 +991,7 @@ fun ApiTesterScreen(navController: NavController) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Save the current request configuration to your collection.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(
+                    AppTextField(
                         value = saveRequestName,
                         onValueChange = { saveRequestName = it },
                         label = { Text("Request Name") },
@@ -1062,7 +1060,7 @@ fun ApiTesterScreen(navController: NavController) {
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.heightIn(max = 400.dp)) {
                         items(savedRequests) { request ->
-                            Card(
+                            AppCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                             ) {
@@ -1159,7 +1157,7 @@ fun ApiTesterScreen(navController: NavController) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = newPresetKey,
                         onValueChange = { newPresetKey = it },
                         label = { Text("Header Name") },
@@ -1168,7 +1166,7 @@ fun ApiTesterScreen(navController: NavController) {
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = newPresetValue,
                         onValueChange = { newPresetValue = it },
                         label = { Text("Default Value (optional)") },
@@ -1204,7 +1202,7 @@ fun ApiTesterScreen(navController: NavController) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Timeout
-                    OutlinedTextField(
+                    AppTextField(
                         value = timeout.toString(),
                         onValueChange = { timeout = it.filter { c -> c.isDigit() }.toIntOrNull() ?: 30 },
                         label = { Text("Timeout (seconds)") },
@@ -1245,9 +1243,8 @@ private fun KeyValueEditor(
     addLabel: String,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             LazyColumn(
@@ -1260,7 +1257,7 @@ private fun KeyValueEditor(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = items[index].first,
                             onValueChange = { newKey ->
                                 onItemsChange(items.toMutableList().also { it[index] = Pair(newKey, it[index].second) })
@@ -1270,7 +1267,7 @@ private fun KeyValueEditor(
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                         )
-                        OutlinedTextField(
+                        AppTextField(
                             value = items[index].second,
                             onValueChange = { newValue ->
                                 onItemsChange(items.toMutableList().also { it[index] = Pair(it[index].first, newValue) })
@@ -1293,7 +1290,7 @@ private fun KeyValueEditor(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            OutlinedButton(
+            AppSecondaryButton(
                 onClick = { onItemsChange(items + Pair("", "")) },
                 modifier = Modifier.fillMaxWidth()
             ) {

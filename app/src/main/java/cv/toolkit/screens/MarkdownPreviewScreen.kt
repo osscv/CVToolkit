@@ -21,8 +21,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 private enum class MdViewMode { Split, EditorOnly, PreviewOnly }
 
@@ -71,7 +75,7 @@ fun MarkdownPreviewScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.markdown_preview_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -97,14 +101,10 @@ fun MarkdownPreviewScreen(navController: NavController) {
                     ) {
                         Icon(Icons.Filled.ContentCopy, "Copy Markdown")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -120,12 +120,10 @@ fun MarkdownPreviewScreen(navController: NavController) {
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SingleChoiceSegmentedButtonRow {
-                    SegmentedButton(
+                AppSegmentedRow {
+                    AppSegment(
                         selected = viewMode == MdViewMode.EditorOnly,
                         onClick = { viewMode = MdViewMode.EditorOnly },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                        icon = {}
                     ) {
                         Icon(
                             Icons.Filled.Edit,
@@ -135,11 +133,9 @@ fun MarkdownPreviewScreen(navController: NavController) {
                         Spacer(Modifier.width(4.dp))
                         Text("Editor")
                     }
-                    SegmentedButton(
+                    AppSegment(
                         selected = viewMode == MdViewMode.Split,
                         onClick = { viewMode = MdViewMode.Split },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        icon = {}
                     ) {
                         Icon(
                             Icons.Filled.Splitscreen,
@@ -149,11 +145,9 @@ fun MarkdownPreviewScreen(navController: NavController) {
                         Spacer(Modifier.width(4.dp))
                         Text("Split")
                     }
-                    SegmentedButton(
+                    AppSegment(
                         selected = viewMode == MdViewMode.PreviewOnly,
                         onClick = { viewMode = MdViewMode.PreviewOnly },
-                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        icon = {}
                     ) {
                         Icon(
                             Icons.Filled.Visibility,
@@ -206,7 +200,6 @@ fun MarkdownPreviewScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -217,7 +210,7 @@ private fun MarkdownEditor(
     onTextChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    OutlinedTextField(
+    AppTextField(
         value = text,
         onValueChange = onTextChange,
         modifier = modifier,
@@ -247,9 +240,8 @@ private fun MarkdownPreviewPane(
         )
     }
 
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = modifier
     ) {
         SelectionContainer {
             Text(

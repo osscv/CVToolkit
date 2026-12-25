@@ -26,11 +26,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 private data class FaviconSize(val size: Int, val label: String, val description: String)
 
@@ -147,21 +150,17 @@ fun FaviconGeneratorScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Favicon Generator") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             LazyColumn(
@@ -170,7 +169,7 @@ fun FaviconGeneratorScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Button(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                    AppButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                         Icon(Icons.Filled.Image, null, Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Select Source Image")
@@ -179,7 +178,7 @@ fun FaviconGeneratorScreen(navController: NavController) {
 
                 if (sourceBitmap == null && !isProcessing) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                         ) {
@@ -201,7 +200,7 @@ fun FaviconGeneratorScreen(navController: NavController) {
                 sourceBitmap?.let { bitmap ->
                     // Source preview
                     item {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        AppCard() {
                             Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Image(bitmap = bitmap.asImageBitmap(), contentDescription = null,
                                     modifier = Modifier.size(60.dp), contentScale = ContentScale.Fit)
@@ -218,7 +217,7 @@ fun FaviconGeneratorScreen(navController: NavController) {
                     // Size selection
                     if (generatedFavicons.isEmpty()) {
                         item {
-                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            AppCard() {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -269,7 +268,7 @@ fun FaviconGeneratorScreen(navController: NavController) {
                         }
 
                         item {
-                            Button(
+                            AppButton(
                                 onClick = { generate() },
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !isProcessing && selectedSizes.isNotEmpty()
@@ -297,7 +296,7 @@ fun FaviconGeneratorScreen(navController: NavController) {
                     }
 
                     itemsIndexed(generatedFavicons) { index, favicon ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        AppCard() {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -323,7 +322,7 @@ fun FaviconGeneratorScreen(navController: NavController) {
                                     Text(formatFavSize(favicon.sizeBytes.toLong()), style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                OutlinedButton(onClick = {
+                                AppSecondaryButton(onClick = {
                                     pendingSaveIndex = index
                                     val baseName = sourceName.substringBeforeLast(".")
                                     saveLauncher.launch("${baseName}_${favicon.size}x${favicon.size}.png")
@@ -337,7 +336,6 @@ fun FaviconGeneratorScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

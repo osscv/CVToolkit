@@ -29,11 +29,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private enum class ImageFormat(val label: String, val extension: String, val mimeType: String) {
     PNG("PNG (Lossless)", "png", "image/png"),
@@ -145,21 +149,17 @@ fun PdfToImageScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("PDF to Image") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -173,7 +173,7 @@ fun PdfToImageScreen(navController: NavController) {
             ) {
                 // Select PDF button
                 item {
-                    Button(
+                    AppButton(
                         onClick = { pdfPicker.launch("application/pdf") },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isProcessing
@@ -187,7 +187,7 @@ fun PdfToImageScreen(navController: NavController) {
                 // Empty state
                 if (pdfInfo == null && !isProcessing) {
                     item {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -227,10 +227,8 @@ fun PdfToImageScreen(navController: NavController) {
                 pdfInfo?.let { info ->
                     // File info card
                     item {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Row(
                                 modifier = Modifier
@@ -263,10 +261,8 @@ fun PdfToImageScreen(navController: NavController) {
 
                     // Format selector
                     item {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -280,7 +276,7 @@ fun PdfToImageScreen(navController: NavController) {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     ImageFormat.entries.forEach { format ->
-                                        FilterChip(
+                                        AppFilterChip(
                                             selected = selectedFormat == format,
                                             onClick = { selectedFormat = format },
                                             label = { Text(format.label, style = MaterialTheme.typography.labelSmall) },
@@ -311,10 +307,8 @@ fun PdfToImageScreen(navController: NavController) {
 
                     // DPI selector
                     item {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
@@ -328,7 +322,7 @@ fun PdfToImageScreen(navController: NavController) {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     ExportDpi.entries.forEach { dpi ->
-                                        FilterChip(
+                                        AppFilterChip(
                                             selected = selectedDpi == dpi,
                                             onClick = { selectedDpi = dpi },
                                             label = { Text(dpi.label, style = MaterialTheme.typography.labelSmall) },
@@ -367,7 +361,7 @@ fun PdfToImageScreen(navController: NavController) {
                     // Convert button
                     if (renderedPages.isEmpty()) {
                         item {
-                            Button(
+                            AppButton(
                                 onClick = { convertPages() },
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !isProcessing
@@ -403,10 +397,8 @@ fun PdfToImageScreen(navController: NavController) {
                     }
 
                     itemsIndexed(renderedPages) { index, page ->
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
+                        AppCard(
+                            
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 // Page preview
@@ -445,7 +437,7 @@ fun PdfToImageScreen(navController: NavController) {
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    OutlinedButton(onClick = {
+                                    AppSecondaryButton(onClick = {
                                         pendingSaveIndex = index
                                         val pdfName = pdfInfo?.name?.removeSuffix(".pdf") ?: "page"
                                         saveLauncher.launch("${pdfName}_page${index + 1}.${selectedFormat.extension}")
@@ -460,7 +452,6 @@ fun PdfToImageScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

@@ -31,6 +31,10 @@ import kotlinx.coroutines.*
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicLong
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 data class TestTarget(val name: String, val url: String, val userAgent: String = "")
 
@@ -189,7 +193,7 @@ fun SpeedTestScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = {
                     Column {
                         Text(
@@ -203,14 +207,10 @@ fun SpeedTestScreen(navController: NavController) {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -225,7 +225,7 @@ fun SpeedTestScreen(navController: NavController) {
                     onExpandedChange = { if (!isRunning) expanded = it },
                     modifier = Modifier.weight(1f)
                 ) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = selectedTarget.name,
                         onValueChange = {},
                         readOnly = true,
@@ -323,7 +323,7 @@ fun SpeedTestScreen(navController: NavController) {
 
             Spacer(Modifier.weight(1f))
 
-            Button(
+            AppButton(
                 onClick = {
                     if (!isRunning) {
                         // Reset stats when starting new test
@@ -394,9 +394,9 @@ private fun AddTargetDialog(onDismiss: () -> Unit, onAdd: (TestTarget) -> Unit) 
         title = { Text("Add Custom Target") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = userAgent, onValueChange = { userAgent = it }, label = { Text("User-Agent (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                AppTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                AppTextField(value = url, onValueChange = { url = it }, label = { Text("URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                AppTextField(value = userAgent, onValueChange = { userAgent = it }, label = { Text("User-Agent (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -408,10 +408,9 @@ private fun AddTargetDialog(onDismiss: () -> Unit, onAdd: (TestTarget) -> Unit) 
 
 @Composable
 private fun SpeedStatCard(icon: ImageVector, label: String, value: String) {
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(modifier = Modifier.size(48.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {

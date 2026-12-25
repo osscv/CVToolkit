@@ -18,8 +18,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 private val CLASSIC_OPENING =
     "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua."
@@ -85,21 +90,17 @@ fun LoremIpsumScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.lorem_ipsum_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -109,12 +110,11 @@ fun LoremIpsumScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Mode selector
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
                 GenerationMode.entries.forEachIndexed { index, mode ->
-                    SegmentedButton(
+                    AppSegment(
                         selected = selectedMode == mode,
-                        onClick = { selectedMode = mode },
-                        shape = SegmentedButtonDefaults.itemShape(index, GenerationMode.entries.size)
+                        onClick = { selectedMode = mode }
                     ) {
                         Text(mode.label, style = MaterialTheme.typography.labelSmall)
                     }
@@ -122,12 +122,11 @@ fun LoremIpsumScreen(navController: NavController) {
             }
 
             // Count input and options
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = countText,
                         onValueChange = { newValue ->
                             if (newValue.isEmpty() || newValue.all { it.isDigit() }) {
@@ -159,7 +158,7 @@ fun LoremIpsumScreen(navController: NavController) {
             }
 
             // Generate button
-            Button(
+            AppButton(
                 onClick = { generate() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = countText.isNotEmpty() && (countText.toIntOrNull() ?: 0) > 0
@@ -170,11 +169,10 @@ fun LoremIpsumScreen(navController: NavController) {
             }
 
             // Output area
-            Card(
+            AppCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    .weight(1f)
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
@@ -220,7 +218,6 @@ fun LoremIpsumScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

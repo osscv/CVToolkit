@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import cv.toolkit.ads.BannerAd
 import cv.toolkit.data.IpHistoryEntry
 import cv.toolkit.data.IpHistoryManager
 import cv.toolkit.data.IpInfo
@@ -34,6 +33,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 fun formatTimeAgo(timestamp: Long, now: Long): String {
     val diff = now - timestamp
@@ -123,7 +127,7 @@ fun IpLookupScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = {
                     Text(
                         text = stringResource(R.string.ip_lookup_title),
@@ -140,14 +144,10 @@ fun IpLookupScreen(navController: NavController) {
                     IconButton(onClick = { showInfoDialog = true }) {
                         Icon(Icons.Default.Info, contentDescription = "Info")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -160,13 +160,12 @@ fun IpLookupScreen(navController: NavController) {
                     .verticalScroll(rememberScrollState())
             ) {
             // Search Card
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = ipAddress,
                         onValueChange = { ipAddress = it },
                         label = { Text(stringResource(R.string.enter_ip_address)) },
@@ -176,7 +175,7 @@ fun IpLookupScreen(navController: NavController) {
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                        AppButton(
                             onClick = {
                                 if (ipAddress.isNotBlank()) {
                                     scope.launch {
@@ -213,7 +212,7 @@ fun IpLookupScreen(navController: NavController) {
                         ) { Text(stringResource(R.string.lookup)) }
 
                         if (!showMyIp) {
-                            OutlinedButton(
+                            AppSecondaryButton(
                                 onClick = {
                                     showMyIp = true
                                     customIpInfo = null
@@ -236,7 +235,7 @@ fun IpLookupScreen(navController: NavController) {
 
             // Error
             errorMessage?.let { error ->
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                 ) {
@@ -247,10 +246,9 @@ fun IpLookupScreen(navController: NavController) {
 
             // Recent Lookups Card
             if (lookupHistory.isNotEmpty()) {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -280,10 +278,9 @@ fun IpLookupScreen(navController: NavController) {
 
             // Your IP Addresses Card
             if (showMyIp) {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -339,7 +336,6 @@ fun IpLookupScreen(navController: NavController) {
                 )
             }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
 
         // Info Dialog
@@ -425,10 +421,9 @@ fun CompactInfoRow(label: String, value: String) {
 
 @Composable
 fun IpInfoCard(title: String, ipInfo: IpInfo) {
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

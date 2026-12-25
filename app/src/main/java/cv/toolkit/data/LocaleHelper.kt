@@ -1,53 +1,35 @@
 package cv.toolkit.data
 
-import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
+import androidx.core.content.edit
+import cv.toolkit.ui.theme.findActivity
 import java.util.Locale
 
 object LocaleHelper {
     private const val PREF_NAME = "locale_prefs"
     private const val KEY_LANGUAGE = "selected_language"
 
-    fun getSavedLanguage(context: Context): String {
-        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_LANGUAGE, "system") ?: "system"
-    }
-
-    fun saveLanguage(context: Context, languageTag: String) {
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_LANGUAGE, languageTag).apply()
-    }
-
-    fun applyLocale(context: Context) {
-        val language = getSavedLanguage(context)
-        if (language == "system") return
-        val locale = createLocale(language)
-        Locale.setDefault(locale)
-        val config = Configuration(context.resources.configuration)
-        config.setLocale(locale)
-        @Suppress("DEPRECATION")
-        context.resources.updateConfiguration(config, context.resources.displayMetrics)
-    }
+    fun getSavedLanguage(context: Context): String =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getString(KEY_LANGUAGE, "system") ?: "system"
 
     fun wrapContext(context: Context): Context {
         val language = getSavedLanguage(context)
         if (language == "system") return context
-        val locale = createLocale(language)
+        val locale = Locale.forLanguageTag(language)
         Locale.setDefault(locale)
-        val config = Configuration(context.resources.configuration)
-        config.setLocale(locale)
-        return context.createConfigurationContext(config)
+        // Override the locale only. Copying the whole configuration would also freeze the
+        // screen size, orientation and font scale at their launch values.
+        val override = Configuration()
+        override.setLocale(locale)
+        override.setLayoutDirection(locale)
+        return context.createConfigurationContext(override)
     }
 
     fun changeLanguage(context: Context, languageTag: String) {
-        saveLanguage(context, languageTag)
-        if (context is Activity) {
-            context.recreate()
-        }
-    }
-
-    private fun createLocale(tag: String): Locale {
-        return Locale.forLanguageTag(tag.replace("-", "-"))
+        // Written synchronously: the activity restarts right away and reads it back.
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit(commit = true) { putString(KEY_LANGUAGE, languageTag) }
+        context.findActivity()?.recreate()
     }
 }

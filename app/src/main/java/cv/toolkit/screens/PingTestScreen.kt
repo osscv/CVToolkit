@@ -22,9 +22,13 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.*
 import java.net.InetAddress
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppFilterChip
 
 data class PingResult(val seq: Int, val time: Long, val success: Boolean)
 
@@ -148,20 +152,16 @@ fun PingTestScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.ping_test_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -170,7 +170,7 @@ fun PingTestScreen(navController: NavController) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(
+            AppTextField(
                 value = target,
                 onValueChange = { target = it },
                 label = { Text("IP or Domain") },
@@ -183,7 +183,7 @@ fun PingTestScreen(navController: NavController) {
             Text("Popular Targets", style = MaterialTheme.typography.labelMedium)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(popularTargets) { t ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = target == t,
                         onClick = { target = t },
                         label = { Text(t) },
@@ -196,7 +196,7 @@ fun PingTestScreen(navController: NavController) {
             Text("Ping Count", style = MaterialTheme.typography.labelMedium)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(PingCountMode.entries.toList()) { mode ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = selectedMode == mode,
                         onClick = {
                             if (mode == PingCountMode.CUSTOM) {
@@ -221,7 +221,7 @@ fun PingTestScreen(navController: NavController) {
             Text("Packet Size", style = MaterialTheme.typography.labelMedium)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(PacketSizeMode.entries.toList()) { sizeMode ->
-                    FilterChip(
+                    AppFilterChip(
                         selected = selectedPacketSize == sizeMode,
                         onClick = {
                             if (sizeMode == PacketSizeMode.CUSTOM) {
@@ -242,7 +242,7 @@ fun PingTestScreen(navController: NavController) {
                 }
             }
 
-            Button(
+            AppButton(
                 onClick = { if (isPinging) stopPing() else startPing() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = target.isNotBlank() || isPinging
@@ -262,9 +262,8 @@ fun PingTestScreen(navController: NavController) {
                 val minTime = results.filter { it.success }.minOfOrNull { it.time } ?: 0
                 val maxTime = results.filter { it.success }.maxOfOrNull { it.time } ?: 0
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                AppCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -284,9 +283,8 @@ fun PingTestScreen(navController: NavController) {
 
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                 items(results) { result ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
@@ -308,7 +306,6 @@ fun PingTestScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 
@@ -326,7 +323,7 @@ fun PingTestScreen(navController: NavController) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Enter the number of ping requests (1-1000):")
-                    OutlinedTextField(
+                    AppTextField(
                         value = tempCount,
                         onValueChange = { value ->
                             if (value.isEmpty() || value.all { it.isDigit() }) {
@@ -386,7 +383,7 @@ fun PingTestScreen(navController: NavController) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = tempSize,
                         onValueChange = { value ->
                             if (value.isEmpty() || value.all { it.isDigit() }) {

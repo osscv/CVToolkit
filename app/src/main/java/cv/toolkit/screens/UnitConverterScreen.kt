@@ -15,8 +15,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.launch
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppFilterChip
 
 enum class UnitCategory(val label: String) {
     LENGTH("Length"),
@@ -64,20 +67,16 @@ fun UnitConverterScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Unit Converter") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -88,9 +87,8 @@ fun UnitConverterScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Category selector
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Category", style = MaterialTheme.typography.labelLarge)
@@ -100,7 +98,7 @@ fun UnitConverterScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         UnitCategory.entries.take(4).forEach { category ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = selectedCategory == category,
                                 onClick = { selectedCategory = category },
                                 label = { Text(category.label, style = MaterialTheme.typography.labelSmall) }
@@ -113,7 +111,7 @@ fun UnitConverterScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         UnitCategory.entries.drop(4).forEach { category ->
-                            FilterChip(
+                            AppFilterChip(
                                 selected = selectedCategory == category,
                                 onClick = { selectedCategory = category },
                                 label = { Text(category.label, style = MaterialTheme.typography.labelSmall) }
@@ -124,15 +122,14 @@ fun UnitConverterScreen(navController: NavController) {
             }
 
             // Input
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AppCard(
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("From", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(8.dp))
 
-                    OutlinedTextField(
+                    AppTextField(
                         value = inputValue,
                         onValueChange = { inputValue = it.filter { c -> c.isDigit() || c == '.' || c == '-' } },
                         modifier = Modifier.fillMaxWidth(),
@@ -155,7 +152,7 @@ fun UnitConverterScreen(navController: NavController) {
                         expanded = fromExpanded,
                         onExpandedChange = { fromExpanded = it }
                     ) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = if (fromUnit < units.size) "${units[fromUnit].name} (${units[fromUnit].symbol})" else "",
                             onValueChange = {},
                             readOnly = true,
@@ -199,7 +196,7 @@ fun UnitConverterScreen(navController: NavController) {
             }
 
             // Output
-            Card(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
@@ -240,7 +237,7 @@ fun UnitConverterScreen(navController: NavController) {
                         expanded = toExpanded,
                         onExpandedChange = { toExpanded = it }
                     ) {
-                        OutlinedTextField(
+                        AppTextField(
                             value = if (toUnit < units.size) "${units[toUnit].name} (${units[toUnit].symbol})" else "",
                             onValueChange = {},
                             readOnly = true,
@@ -269,7 +266,7 @@ fun UnitConverterScreen(navController: NavController) {
 
             // Formula display
             if (inputValue.isNotEmpty() && result.isNotEmpty() && result != "Error") {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                 ) {
@@ -282,7 +279,6 @@ fun UnitConverterScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

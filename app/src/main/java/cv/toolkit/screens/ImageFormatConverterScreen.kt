@@ -27,11 +27,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
 
 private enum class OutputImageFormat(
     val label: String,
@@ -128,21 +131,17 @@ fun ImageFormatConverterScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("Image Converter") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier.fillMaxSize().padding(paddingValues)
@@ -151,14 +150,14 @@ fun ImageFormatConverterScreen(navController: NavController) {
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Button(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                AppButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                     Icon(Icons.Filled.Image, null, Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Select Image")
                 }
 
                 if (originalBitmap == null && !isProcessing) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                     ) {
@@ -181,7 +180,7 @@ fun ImageFormatConverterScreen(navController: NavController) {
 
                 originalBitmap?.let { bitmap ->
                     // Source info
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Image(bitmap = bitmap.asImageBitmap(), contentDescription = null,
                                 modifier = Modifier.size(60.dp), contentScale = ContentScale.Fit)
@@ -197,7 +196,7 @@ fun ImageFormatConverterScreen(navController: NavController) {
                     }
 
                     // Output format selector
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("Output Format", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(12.dp))
@@ -228,7 +227,7 @@ fun ImageFormatConverterScreen(navController: NavController) {
 
                     // Quality slider (for lossy formats)
                     if (selectedFormat == OutputImageFormat.JPEG || selectedFormat == OutputImageFormat.WEBP_LOSSY) {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        AppCard() {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text("Quality: $quality%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Slider(
@@ -245,7 +244,7 @@ fun ImageFormatConverterScreen(navController: NavController) {
 
                     // Result
                     if (convertedBytes != null) {
-                        Card(
+                        AppCard(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
@@ -280,14 +279,14 @@ fun ImageFormatConverterScreen(navController: NavController) {
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     }
 
-                    Button(onClick = { convert() }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                    AppButton(onClick = { convert() }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                         Icon(Icons.Filled.SwapHoriz, null, Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Convert to ${selectedFormat.label}")
                     }
 
                     if (convertedBytes != null) {
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = {
                                 val baseName = originalName.substringBeforeLast(".")
                                 saveLauncher.launch("$baseName.${selectedFormat.extension}")
@@ -301,7 +300,6 @@ fun ImageFormatConverterScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

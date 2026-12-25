@@ -20,13 +20,16 @@ import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppSecondaryButton
 
 // --- Data models ---
 
@@ -202,20 +205,16 @@ fun WeatherScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("MY Weather") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -257,7 +256,6 @@ fun WeatherScreen(navController: NavController) {
                 }
             }
 
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -285,7 +283,7 @@ private fun ForecastTab(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        OutlinedTextField(
+        AppTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
             modifier = Modifier
@@ -343,9 +341,8 @@ private fun ForecastTab(
 
 @Composable
 private fun ForecastCard(item: ForecastItem) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
@@ -459,7 +456,7 @@ private fun WarningTab(
 private fun WarningCard(item: WarningItem) {
     val isNoAdvisory = item.headingEn?.contains("No Advisory", ignoreCase = true) == true
 
-    Card(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = if (isNoAdvisory)
@@ -568,9 +565,8 @@ private fun EarthquakeCard(item: EarthquakeItem) {
         else -> MaterialTheme.colorScheme.primary
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    AppCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(modifier = Modifier.padding(12.dp)) {
             // Magnitude badge
@@ -650,7 +646,7 @@ private fun ErrorCard(error: String, onRetry: () -> Unit) {
             .padding(16.dp),
         contentAlignment = Alignment.Center
     ) {
-        Card(
+        AppCard(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
         ) {
             Column(
@@ -661,7 +657,7 @@ private fun ErrorCard(error: String, onRetry: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                 Spacer(Modifier.height(12.dp))
-                FilledTonalButton(onClick = onRetry) {
+                AppSecondaryButton(onClick = onRetry) {
                     Text("Retry")
                 }
             }

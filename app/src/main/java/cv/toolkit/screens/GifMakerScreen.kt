@@ -29,11 +29,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import cv.toolkit.data.GifEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppSegmentedRow
+import cv.toolkit.ui.components.AppSegment
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -151,21 +156,17 @@ fun GifMakerScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text(stringResource(R.string.gif_maker_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         Column(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
             Column(
@@ -173,28 +174,26 @@ fun GifMakerScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Mode selector
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
+                AppSegmentedRow(modifier = Modifier.fillMaxWidth()) {
+                    AppSegment(
                         selected = selectedMode == 0,
-                        onClick = { selectedMode = 0; gifBytes = null },
-                        shape = SegmentedButtonDefaults.itemShape(0, 2)
+                        onClick = { selectedMode = 0; gifBytes = null }
                     ) { Text("Images to GIF") }
-                    SegmentedButton(
+                    AppSegment(
                         selected = selectedMode == 1,
-                        onClick = { selectedMode = 1; gifBytes = null },
-                        shape = SegmentedButtonDefaults.itemShape(1, 2)
+                        onClick = { selectedMode = 1; gifBytes = null }
                     ) { Text("Video to GIF") }
                 }
 
                 // Source selection
                 if (selectedMode == 0) {
-                    Button(onClick = { imagesPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                    AppButton(onClick = { imagesPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                         Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Select Images")
                     }
                 } else {
-                    Button(onClick = { videoPicker.launch("video/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
+                    AppButton(onClick = { videoPicker.launch("video/*") }, modifier = Modifier.fillMaxWidth(), enabled = !isProcessing) {
                         Icon(Icons.Filled.VideoLibrary, null, Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Select Video")
@@ -204,7 +203,7 @@ fun GifMakerScreen(navController: NavController) {
                 // Empty state
                 val hasFrames = if (selectedMode == 0) selectedImages.isNotEmpty() else videoFrames.isNotEmpty()
                 if (!hasFrames && !isProcessing) {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
                     ) {
@@ -231,13 +230,13 @@ fun GifMakerScreen(navController: NavController) {
                 // Frame preview
                 if (hasFrames) {
                     val frames = if (selectedMode == 0) selectedImages else videoFrames
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text("Frames (${frames.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(8.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 itemsIndexed(frames) { index, bitmap ->
-                                    Card(modifier = Modifier.size(80.dp)) {
+                                    AppCard(modifier = Modifier.size(80.dp)) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Image(
                                                 bitmap = bitmap.asImageBitmap(),
@@ -264,7 +263,7 @@ fun GifMakerScreen(navController: NavController) {
                     }
 
                     // Settings
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    AppCard() {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text("Settings", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Spacer(modifier = Modifier.height(12.dp))
@@ -291,7 +290,7 @@ fun GifMakerScreen(navController: NavController) {
                         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                     }
 
-                    Button(
+                    AppButton(
                         onClick = { createGif() },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isProcessing && frames.size >= 2
@@ -302,7 +301,7 @@ fun GifMakerScreen(navController: NavController) {
                     }
 
                     gifBytes?.let { bytes ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))) {
+                        AppCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text("GIF Created", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Text(
@@ -312,7 +311,7 @@ fun GifMakerScreen(navController: NavController) {
                                 )
                             }
                         }
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = { saveLauncher.launch("animation.gif") },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !isProcessing
@@ -324,7 +323,6 @@ fun GifMakerScreen(navController: NavController) {
                     }
                 }
             }
-            BannerAd(modifier = Modifier.fillMaxWidth())
         }
     }
 }

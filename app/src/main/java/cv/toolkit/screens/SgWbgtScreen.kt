@@ -1,5 +1,7 @@
 package cv.toolkit.screens
 
+import cv.toolkit.ui.components.ChartPoint
+import cv.toolkit.ui.components.SimpleBarChart
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import cv.toolkit.ads.BannerAd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -24,6 +25,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
 
 private data class WbgtReading(
     val stationName: String,
@@ -126,7 +130,7 @@ fun SgWbgtScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = { Text("SG Heat Stress (WBGT)") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -137,15 +141,10 @@ fun SgWbgtScreen(navController: NavController) {
                     IconButton(onClick = { fetchData() }, enabled = !isLoading) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
-        bottomBar = { BannerAd() },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         when {
             isLoading && readings.isEmpty() -> {
@@ -158,7 +157,7 @@ fun SgWbgtScreen(navController: NavController) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(errorMessage ?: "", color = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = { fetchData() }) { Text("Retry") }
+                        AppButton(onClick = { fetchData() }) { Text("Retry") }
                     }
                 }
             }
@@ -172,7 +171,7 @@ fun SgWbgtScreen(navController: NavController) {
                     item {
                         val avgWbgt = if (readings.isNotEmpty()) readings.map { it.wbgt }.average() else 0.0
                         val overall = overallHeatStress(avgWbgt)
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                         ) {
@@ -223,9 +222,8 @@ fun SgWbgtScreen(navController: NavController) {
                     }
                     items(readings) { reading ->
                         val color = heatStressColor(reading.heatStress)
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        AppCard(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),

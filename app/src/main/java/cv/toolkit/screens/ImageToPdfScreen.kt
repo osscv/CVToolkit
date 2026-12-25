@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavController
 import cv.toolkit.R
-import cv.toolkit.ads.BannerAd
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -51,6 +50,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import cv.toolkit.ui.components.AppTextField
+import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.ui.components.AppCard
+import cv.toolkit.ui.components.AppButton
+import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.AppFilterChip
 
 private data class ImageItem(
     val id: Long,
@@ -207,7 +212,7 @@ fun ImageToPdfScreen(navController: NavController) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
                 title = {
                     Text(if (showPreview) "Preview" else stringResource(R.string.image_to_pdf_title))
                 },
@@ -221,15 +226,11 @@ fun ImageToPdfScreen(navController: NavController) {
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         if (showPreview) {
             // Full-screen preview
@@ -296,7 +297,7 @@ fun ImageToPdfScreen(navController: NavController) {
                         )
                     }
 
-                    Button(
+                    AppButton(
                         onClick = {
                             isConverting = true
                             conversionProgress = 0f
@@ -345,7 +346,6 @@ fun ImageToPdfScreen(navController: NavController) {
                         Text(if (isConverting) "Converting..." else "Export to PDF")
                     }
                     Spacer(Modifier.height(8.dp))
-                    BannerAd(modifier = Modifier.fillMaxWidth())
                 }
             }
         } else {
@@ -359,7 +359,7 @@ fun ImageToPdfScreen(navController: NavController) {
         ) {
             // Add images button
             item {
-                Button(
+                AppButton(
                     onClick = { imagePickerLauncher.launch("image/*") },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !isConverting
@@ -429,9 +429,8 @@ fun ImageToPdfScreen(navController: NavController) {
                                 )
                             }
                     ) {
-                        Card(
+                        AppCard(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             elevation = CardDefaults.cardElevation(
                                 defaultElevation = if (isDragged) 8.dp else 0.dp
                             )
@@ -564,7 +563,7 @@ fun ImageToPdfScreen(navController: NavController) {
             // Empty state
             if (images.isEmpty() && !isConverting) {
                 item {
-                    Card(
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -613,9 +612,8 @@ fun ImageToPdfScreen(navController: NavController) {
 
                 // Page size
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -628,7 +626,7 @@ fun ImageToPdfScreen(navController: NavController) {
                                 expanded = pageSizeMenuExpanded,
                                 onExpandedChange = { pageSizeMenuExpanded = it }
                             ) {
-                                OutlinedTextField(
+                                AppTextField(
                                     value = pageSize.label,
                                     onValueChange = {},
                                     readOnly = true,
@@ -637,8 +635,7 @@ fun ImageToPdfScreen(navController: NavController) {
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
+                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                                 )
                                 ExposedDropdownMenu(
                                     expanded = pageSizeMenuExpanded,
@@ -667,14 +664,14 @@ fun ImageToPdfScreen(navController: NavController) {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    OutlinedTextField(
+                                    AppTextField(
                                         value = customWidthPt,
                                         onValueChange = { customWidthPt = it.filter { c -> c.isDigit() } },
                                         label = { Text("Width (pt)") },
                                         modifier = Modifier.weight(1f),
                                         singleLine = true
                                     )
-                                    OutlinedTextField(
+                                    AppTextField(
                                         value = customHeightPt,
                                         onValueChange = { customHeightPt = it.filter { c -> c.isDigit() } },
                                         label = { Text("Height (pt)") },
@@ -689,9 +686,8 @@ fun ImageToPdfScreen(navController: NavController) {
 
                 // Orientation
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -705,7 +701,7 @@ fun ImageToPdfScreen(navController: NavController) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Orientation.entries.forEach { orient ->
-                                    FilterChip(
+                                    AppFilterChip(
                                         selected = orientation == orient,
                                         onClick = { orientation = orient },
                                         label = { Text(orient.label) },
@@ -729,9 +725,8 @@ fun ImageToPdfScreen(navController: NavController) {
 
                 // Margins
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -745,7 +740,7 @@ fun ImageToPdfScreen(navController: NavController) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 MarginPreset.entries.forEach { margin ->
-                                    FilterChip(
+                                    AppFilterChip(
                                         selected = marginPreset == margin,
                                         onClick = { marginPreset = margin },
                                         label = { Text(margin.label) },
@@ -759,9 +754,8 @@ fun ImageToPdfScreen(navController: NavController) {
 
                 // Fit mode
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -775,7 +769,7 @@ fun ImageToPdfScreen(navController: NavController) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 FitMode.entries.forEach { mode ->
-                                    FilterChip(
+                                    AppFilterChip(
                                         selected = fitMode == mode,
                                         onClick = { fitMode = mode },
                                         label = { Text(mode.label) },
@@ -799,9 +793,8 @@ fun ImageToPdfScreen(navController: NavController) {
 
                 // Quality slider
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
@@ -839,9 +832,8 @@ fun ImageToPdfScreen(navController: NavController) {
 
                 // Page previews
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    AppCard(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             if (previewBitmaps.isNotEmpty()) {
@@ -930,7 +922,7 @@ fun ImageToPdfScreen(navController: NavController) {
 
                 // Preview & Convert button
                 item {
-                    Button(
+                    AppButton(
                         onClick = { showPreview = true },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = images.isNotEmpty() && !isConverting
@@ -944,7 +936,7 @@ fun ImageToPdfScreen(navController: NavController) {
 
             // Info card
             item {
-                Card(
+                AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -971,7 +963,6 @@ fun ImageToPdfScreen(navController: NavController) {
 
             // Banner ad
             item {
-                BannerAd(modifier = Modifier.fillMaxWidth())
             }
         }
         } // end else
@@ -1008,7 +999,7 @@ private fun CropDialog(
     var activeHandle by remember { mutableIntStateOf(-1) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Card(
+        AppCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.85f),
@@ -1187,15 +1178,15 @@ private fun CropDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    AppSecondaryButton(
                         onClick = onReset,
                         modifier = Modifier.weight(1f)
                     ) { Text("Reset") }
-                    OutlinedButton(
+                    AppSecondaryButton(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f)
                     ) { Text("Cancel") }
-                    Button(
+                    AppButton(
                         onClick = {
                             if (cropLeft == 0f && cropTop == 0f && cropRight == 1f && cropBottom == 1f) {
                                 onReset()
