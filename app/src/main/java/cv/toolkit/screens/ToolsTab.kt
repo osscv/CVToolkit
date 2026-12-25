@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,7 +30,9 @@ import cv.toolkit.ui.components.ChipSelector
 import cv.toolkit.ui.components.EmptyState
 import cv.toolkit.ui.components.SearchField
 
-/** Every tool, by category. Searching looks through open data as well. */
+private data class ToolListGroup(val key: String, val title: String?, val tools: List<Tool>)
+
+/** Every tool, by category, and inside a category by purpose. Searching looks through open data as well. */
 @Composable
 fun ToolsTab(
     query: String,
@@ -63,6 +66,7 @@ fun ToolsTab(
             onValueChange = onQueryChange,
             placeholder = stringResource(R.string.search_all),
             modifier = Modifier.padding(horizontal = 16.dp).focusRequester(focusRequester),
+            container = MaterialTheme.colorScheme.surface,
         )
         if (!searching) {
             Spacer(Modifier.height(12.dp))
@@ -76,11 +80,15 @@ fun ToolsTab(
             )
         }
 
-        val categories = if (searching || category == null) ToolCategory.entries else listOf(category)
-        val groups = categories.map { it.name to (resources.getString(it.label) to it.tools.filter { tool -> !searching || matches(tool) }) } +
-            if (!searching) emptyList() else ToolRegistry.countries.map {
-                it.name to (resources.getString(it.label) to it.tools.filter(matches))
+        val groups = when {
+            searching -> (ToolCategory.entries.map { it.name to resources.getString(it.label) to it.tools } +
+                ToolRegistry.countries.map { it.name to resources.getString(it.label) to it.tools })
+                .map { (heading, tools) -> ToolListGroup(heading.first, heading.second, tools.filter(matches)) }
+            category == null -> ToolCategory.entries.map { ToolListGroup(it.name, resources.getString(it.label), it.tools) }
+            else -> category.sections.mapIndexed { index, section ->
+                ToolListGroup("${category.name}-$index", section.label?.let(resources::getString), section.tools)
             }
+        }
 
         val listState = rememberLazyListState()
         LaunchedEffect(category, query) { listState.scrollToItem(0) }
@@ -89,10 +97,11 @@ fun ToolsTab(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
-            if (searching && groups.all { it.second.second.isEmpty() }) {
+            if (searching && groups.all { it.tools.isEmpty() }) {
                 item { EmptyState(Icons.Filled.SearchOff, stringResource(R.string.no_results, query.trim())) }
             }
-            groups.forEach { (key, group) -> toolGroup(key, group.first, group.second, onOpen) }
+            if (groups.first().title == null) item { Spacer(Modifier.height(14.dp)) }
+            groups.forEach { toolGroup(it.key, it.title, it.tools, onOpen) }
         }
     }
 }

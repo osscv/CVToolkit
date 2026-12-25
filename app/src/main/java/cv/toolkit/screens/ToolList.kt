@@ -132,7 +132,7 @@ fun LazyListScope.toolGroup(key: String, title: String?, tools: List<Tool>, onOp
         ) {
             Box {
                 ToolRow(tool, onOpen)
-                if (!last) RowDivider(Modifier.align(Alignment.BottomCenter).padding(start = 70.dp))
+                if (!last) RowDivider(Modifier.align(Alignment.BottomCenter).padding(start = 70.dp, end = 14.dp))
             }
         }
     }

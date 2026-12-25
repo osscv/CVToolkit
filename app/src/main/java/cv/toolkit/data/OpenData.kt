@@ -63,8 +63,11 @@ object OpenData {
         return body
     }
 
-    /** Runs [request] without blocking a thread; cancelling the coroutine cancels the call. */
-    suspend fun <T> fetch(request: Request, read: (Response) -> T): T {
+    /**
+     * Runs [request] without blocking a thread; cancelling the coroutine cancels the call.
+     * Turn [requireSuccess] off to read the body of an error answer.
+     */
+    suspend fun <T> fetch(request: Request, requireSuccess: Boolean = true, read: (Response) -> T): T {
         val call = client.newCall(request)
         val response = suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
@@ -76,7 +79,7 @@ object OpenData {
         }
         return withContext(Dispatchers.IO) {
             response.use {
-                if (!it.isSuccessful) throw HttpStatusException(it.code)
+                if (requireSuccess && !it.isSuccessful) throw HttpStatusException(it.code)
                 read(it)
             }
         }

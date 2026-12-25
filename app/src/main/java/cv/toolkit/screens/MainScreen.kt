@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import cv.toolkit.R
 import cv.toolkit.navigation.DataCountry
+import cv.toolkit.navigation.Screen
 import cv.toolkit.navigation.Tool
 import cv.toolkit.navigation.ToolCategory
 
@@ -110,7 +111,7 @@ fun MainScreen(navController: NavController, initialTab: MainTab = MainTab.HOME)
                         onOpen = openTool,
                     )
                     MainTab.DATA -> DataTab(country = country, onCountryChange = { country = it }, onOpen = openTool)
-                    MainTab.SETTINGS -> SettingsTab()
+                    MainTab.SETTINGS -> SettingsTab(onOpenLegal = { navController.navigate(Screen.Legal.of(it)) { launchSingleTop = true } })
                 }
             }
         }

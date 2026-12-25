@@ -10,10 +10,14 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import cv.toolkit.data.LegalDocument
 import cv.toolkit.screens.*
 
 sealed class Screen(val route: String) {
     object Main : Screen("main")
+    object Legal : Screen("legal/{document}") {
+        fun of(document: LegalDocument) = "legal/${document.name.lowercase()}"
+    }
     object IpLookup : Screen("ip_lookup")
     object NetworkStressTest : Screen("network_stress_test")
     object DrmInfo : Screen("drm_info")
@@ -177,6 +181,10 @@ fun NavGraph(navController: NavHostController, modifier: Modifier = Modifier) {
     ) {
         composable(Screen.Main.route) {
             MainScreen(navController = navController)
+        }
+
+        composable(Screen.Legal.route) { entry ->
+            LegalScreen(LegalDocument.of(entry.arguments?.getString("document")), onBack = { navController.popBackStack() })
         }
 
         composable(Screen.IpLookup.route) {

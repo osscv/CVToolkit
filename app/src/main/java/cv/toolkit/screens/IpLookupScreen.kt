@@ -1,485 +1,536 @@
 package cv.toolkit.screens
 
-import android.app.Activity
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.clickable
+import android.text.format.DateUtils
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import coil3.compose.SubcomposeAsyncImage
 import cv.toolkit.R
 import cv.toolkit.ads.AdMobManager
 import cv.toolkit.data.IpHistoryEntry
 import cv.toolkit.data.IpHistoryManager
 import cv.toolkit.data.IpInfo
-import cv.toolkit.repository.DetectedIps
-import cv.toolkit.repository.IpLookupRepository
-import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
-import cv.toolkit.ui.components.AppTextField
-import cv.toolkit.ui.components.AppTopBar
+import cv.toolkit.data.OpenData
+import cv.toolkit.navigation.Screen
+import cv.toolkit.network.IpLookup
+import cv.toolkit.network.IpLookupException
+import cv.toolkit.ui.components.ActionButton
+import cv.toolkit.ui.components.ActionRow
+import cv.toolkit.ui.components.ActionTone
 import cv.toolkit.ui.components.AppCard
-import cv.toolkit.ui.components.AppButton
-import cv.toolkit.ui.components.AppSecondaryButton
+import cv.toolkit.ui.components.ChipSelector
+import cv.toolkit.ui.components.CopyButton
+import cv.toolkit.ui.components.ErrorState
+import cv.toolkit.ui.components.HostActionsSheet
+import cv.toolkit.ui.components.HostField
+import cv.toolkit.ui.components.HostHistory
+import cv.toolkit.ui.components.InfoRow
+import cv.toolkit.ui.components.ListRow
+import cv.toolkit.ui.components.LoadingState
+import cv.toolkit.ui.components.MapPreview
+import cv.toolkit.ui.components.PillTabs
+import cv.toolkit.ui.components.RowDivider
+import cv.toolkit.ui.components.SectionCard
+import cv.toolkit.ui.components.StatusBadge
+import cv.toolkit.ui.components.TintedIcon
+import cv.toolkit.ui.components.ToolScaffold
+import cv.toolkit.ui.components.rememberHostInput
+import cv.toolkit.ui.components.shareText
+import cv.toolkit.ui.theme.MonoText
+import cv.toolkit.ui.theme.extendedColors
+import cv.toolkit.ui.theme.findActivity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-fun formatTimeAgo(timestamp: Long, now: Long): String {
-    val diff = now - timestamp
-    val seconds = diff / 1000
-    val minutes = seconds / 60
-    val hours = minutes / 60
-    return when {
-        seconds < 60 -> "$seconds sec ago"
-        minutes < 60 -> "$minutes min ago"
-        hours < 24 -> "$hours hour ago"
-        else -> SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(timestamp))
-    }
+private const val HISTORY_PREVIEW = 3
+
+private enum class IpSection(val label: String) {
+    LOCATION("Location"),
+    NETWORK("Network"),
+    SECURITY("Security"),
+    TIME("Time zone"),
+    COUNTRY("Country"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** What was found, and the name it was found under when the user typed a domain. */
+private class LookupResult(val addresses: List<IpInfo>, val host: String? = null)
+
 @Composable
 fun IpLookupScreen(navController: NavController) {
     val context = LocalContext.current
-    val activity = context as? Activity
-    val repository = remember { IpLookupRepository() }
-    val historyManager = remember { IpHistoryManager(context) }
+    val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val history = remember { IpHistoryManager(context.applicationContext) }
+    DisposableEffect(history) { onDispose { history.close() } }
 
-    var ipAddress by remember { mutableStateOf("") }
-    var detectedIps by remember { mutableStateOf<DetectedIps?>(null) }
-    var ipv4Info by remember { mutableStateOf<IpInfo?>(null) }
-    var ipv6Info by remember { mutableStateOf<IpInfo?>(null) }
-    var customIpInfo by remember { mutableStateOf<IpInfo?>(null) }
-    var showMyIp by remember { mutableStateOf(true) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var lookupHistory by remember { mutableStateOf(historyManager.getHistory()) }
-    var showHistoryDialog by remember { mutableStateOf(false) }
-    var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
-    var refreshTrigger by remember { mutableStateOf(0) }
-    var lastSyncTime by remember { mutableStateOf<Long?>(null) }
-    var showInfoDialog by remember { mutableStateOf(false) }
+    val input = rememberHostInput()
+    var fieldError by remember { mutableStateOf<String?>(null) }
+    // Null means "my own addresses".
+    var target by rememberSaveable { mutableStateOf(input.text.takeIf { input.startNow }) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var result by remember { mutableStateOf<LookupResult?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var entries by remember { mutableStateOf<List<IpHistoryEntry>>(emptyList()) }
+    var selected by rememberSaveable { mutableIntStateOf(0) }
+    var section by rememberSaveable { mutableStateOf(IpSection.LOCATION) }
+    var showAllHistory by rememberSaveable { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var actionsFor by remember { mutableStateOf<String?>(null) }
+    // Set when a past lookup is opened, so it is shown as it was instead of being fetched again.
+    var fromHistory by remember { mutableStateOf<IpInfo?>(null) }
 
-    suspend fun refreshIpAddresses() {
-        isLoading = true
-        errorMessage = null
+    LaunchedEffect(target, attempt) {
+        val wanted = target
+        fromHistory?.let { saved ->
+            fromHistory = null
+            result = LookupResult(listOf(saved))
+            error = null
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        error = null
         try {
-            val ips = repository.detectUserIps()
-            detectedIps = ips
-            ips.ipv4?.let { ip ->
-                repository.getIpInfo(ip).onSuccess {
-                    ipv4Info = it
-                    historyManager.addEntry(it)
-                    lookupHistory = historyManager.getHistory()
-                }
+            val found = if (wanted == null) lookUpOwn() else lookUp(wanted)
+            result = found
+            selected = 0
+            withContext(Dispatchers.IO) { found.addresses.asReversed().forEach(history::addEntry) }
+            if (wanted != null) context.findActivity()?.let { activity ->
+                AdMobManager.trackIpLookupUsage(activity)
+                AdMobManager.trackIpLookupForReward(
+                    activity,
+                    onShowReward = { AdMobManager.showRewardedAd(activity, onRewarded = {}) },
+                    onSkip = {},
+                )
             }
-            ips.ipv6?.let { ip ->
-                repository.getIpInfo(ip).onSuccess {
-                    ipv6Info = it
-                    historyManager.addEntry(it)
-                    lookupHistory = historyManager.getHistory()
-                }
-            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            errorMessage = e.message
+            result = null
+            error = if (e is IpLookupException) e.message else OpenData.describe(e)
+        } finally {
+            loading = false
         }
-        isLoading = false
-        lastSyncTime = System.currentTimeMillis()
+        entries = withContext(Dispatchers.IO) { history.getHistory() }
     }
+    LaunchedEffect(Unit) { entries = withContext(Dispatchers.IO) { history.getHistory() } }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            kotlinx.coroutines.delay(1000)
-            currentTime = System.currentTimeMillis()
-        }
-    }
-
-    // Auto refresh every 30 seconds
-    LaunchedEffect(Unit) {
-        while (true) {
-            refreshIpAddresses()
-            kotlinx.coroutines.delay(30000)
-        }
-    }
-
-    // Refresh on trigger (manual sync or navigation back)
-    LaunchedEffect(refreshTrigger) {
-        if (refreshTrigger > 0) {
-            refreshIpAddresses()
+    val submit: () -> Unit = {
+        val text = input.text.trim()
+        if (text.isEmpty()) {
+            fieldError = "Enter an IP address or a domain name"
+        } else {
+            focus.clearFocus()
+            HostHistory.get(context).add(text)
+            result = null
+            target = text
+            attempt++
         }
     }
+    val showOwn: () -> Unit = {
+        input.text = ""
+        fieldError = null
+        result = null
+        target = null
+        attempt++
+    }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.ip_lookup_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showInfoDialog = true }) {
-                        Icon(Icons.Default.Info, contentDescription = "Info")
-                    }
-                }
-            )
+    val shown = result?.addresses?.let { it.getOrNull(selected) ?: it.firstOrNull() }
+    val listState = rememberLazyListState()
+
+    ToolScaffold(
+        title = stringResource(R.string.ip_lookup_title),
+        onBack = { navController.popBackStack() },
+        actions = {
+            IconButton(onClick = { attempt++ }, enabled = !loading) { Icon(Icons.Filled.Refresh, "Refresh") }
+            IconButton(onClick = { shown?.let { context.shareText(describeIp(it)) } }, enabled = shown != null) {
+                Icon(Icons.Filled.Share, "Share")
+            }
         },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
+    ) { padding ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-            ) {
-            // Search Card
-            AppCard(
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    AppTextField(
-                        value = ipAddress,
-                        onValueChange = { ipAddress = it },
-                        label = { Text(stringResource(R.string.enter_ip_address)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
+            item(key = "search") {
+                SectionCard {
+                    HostField(
+                        value = input.text,
+                        onValueChange = {
+                            input.text = it
+                            fieldError = null
+                        },
+                        onGo = submit,
+                        label = "IP address or domain",
+                        placeholder = "8.8.8.8",
+                        suggestions = listOf("8.8.8.8", "1.1.1.1", "2001:4860:4860::8888"),
+                        error = fieldError,
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppButton(
-                            onClick = {
-                                if (ipAddress.isNotBlank()) {
-                                    scope.launch {
-                                        isLoading = true
-                                        errorMessage = null
-                                        customIpInfo = null
-                                        showMyIp = false
-                                        val result = repository.getIpInfo(ipAddress)
-                                        isLoading = false
-                                        result.fold(
-                                            onSuccess = {
-                                                customIpInfo = it
-                                                historyManager.addEntry(it)
-                                                lookupHistory = historyManager.getHistory()
-                                                // Track usage for interstitial ad (every 3 lookups)
-                                                activity?.let { act ->
-                                                    AdMobManager.trackIpLookupUsage(act)
-                                                    // Track for rewarded ad (every 12 lookups)
-                                                    AdMobManager.trackIpLookupForReward(act,
-                                                        onShowReward = {
-                                                            AdMobManager.showRewardedAd(act, onRewarded = {})
-                                                        },
-                                                        onSkip = {}
-                                                    )
-                                                }
-                                            },
-                                            onFailure = { errorMessage = it.message }
-                                        )
-                                    }
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            enabled = ipAddress.isNotBlank() && !isLoading
-                        ) { Text(stringResource(R.string.lookup)) }
-
-                        if (!showMyIp) {
-                            AppSecondaryButton(
-                                onClick = {
-                                    showMyIp = true
-                                    customIpInfo = null
-                                    ipAddress = ""
-                                    errorMessage = null
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text(stringResource(R.string.lookup_my_ip)) }
+                    ActionRow {
+                        if (target != null) {
+                            ActionButton("My IP", showOwn, Modifier.weight(1f), ActionTone.SECONDARY, Icons.Filled.MyLocation)
                         }
+                        ActionButton(stringResource(R.string.lookup), submit, Modifier.weight(1f), loading = loading && target != null)
                     }
                 }
             }
 
-            // Loading
-            if (isLoading) {
-                Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            }
-
-            // Error
-            errorMessage?.let { error ->
-                AppCard(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Text(error, modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onErrorContainer)
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // Recent Lookups Card
-            if (lookupHistory.isNotEmpty()) {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Recent Lookups", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            if (lookupHistory.size > 3) {
-                                TextButton(onClick = { showHistoryDialog = true }) { Text("View All") }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        lookupHistory.take(3).forEach { entry ->
-                            HistoryItem(entry, currentTime) {
-                                entry.ipInfo.ip?.let {
-                                    ipAddress = it
-                                    showMyIp = false
-                                    customIpInfo = entry.ipInfo
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // Your IP Addresses Card
-            if (showMyIp) {
-                AppCard(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Your IP Addresses", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            TextButton(onClick = { refreshTrigger++ }, enabled = !isLoading) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Sync")
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        detectedIps?.ipv4?.let { CompactInfoRow("IPv4", it) }
-                        detectedIps?.ipv6?.let { CompactInfoRow("IPv6", it) }
-                        lastSyncTime?.let {
-                            val tz = TimeZone.getDefault()
-                            val offsetHours = tz.rawOffset / 3600000
-                            val sign = if (offsetHours >= 0) "+" else ""
-                            val timeStr = SimpleDateFormat("d MMM yyyy, HH:mm:ss", Locale.getDefault()).format(Date(it))
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                "Last sync: $timeStr (UTC$sign$offsetHours)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // IP Details
-            if (showMyIp) {
-                ipv4Info?.let { IpInfoCard("IPv4 Details", it) }
-                ipv6Info?.let { IpInfoCard("IPv6 Details", it) }
+            val failure = error
+            if (failure != null) {
+                item(key = "error") { AppCard(Modifier.fillMaxWidth()) { ErrorState(failure, onRetry = { attempt++ }) } }
+            } else if (shown == null) {
+                if (loading) item(key = "loading") { LoadingState(Modifier.height(220.dp), "Looking up…") }
             } else {
-                customIpInfo?.let { IpInfoCard("IP Details", it) }
-            }
-
-            // Attribution
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "IP Address Lookup API and Data is provided by dklyDataHUB",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://data.dkly.net"))) }
-                )
-            }
-            }
-        }
-
-        // Info Dialog
-        if (showInfoDialog) {
-            AlertDialog(
-                onDismissRequest = { showInfoDialog = false },
-                title = { Text("About") },
-                text = {
-                    Text(
-                        text = "IP Address Lookup API and Data is provided by dklyDataHUB",
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://data.dkly.net")))
-                            showInfoDialog = false
-                        }
+                val addresses = result?.addresses.orEmpty()
+                if (addresses.size > 1) {
+                    item(key = "family") {
+                        PillTabs(
+                            options = addresses.indices.toList(),
+                            selected = addresses.indexOf(shown),
+                            onSelect = { selected = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { addresses[it].type ?: "Address ${it + 1}" },
+                        )
+                    }
+                }
+                item(key = "summary") {
+                    SummaryCard(
+                        info = shown,
+                        caption = when {
+                            target == null -> "Your public IP address"
+                            result?.host != null -> "Address of ${result?.host}"
+                            else -> "IP address"
+                        },
+                        onMore = { shown.ip?.let { actionsFor = it } },
                     )
-                },
-                confirmButton = { TextButton(onClick = { showInfoDialog = false }) { Text("Close") } }
-            )
-        }
+                }
+                item(key = "sections") {
+                    ChipSelector(
+                        options = IpSection.entries,
+                        selected = section,
+                        onSelect = { section = it },
+                        label = { it.label },
+                    )
+                }
+                item(key = "details") { DetailsCard(shown, section) }
+            }
 
-        // History Dialog
-        if (showHistoryDialog) {
-            AlertDialog(
-                onDismissRequest = { showHistoryDialog = false },
-                title = { Text("Lookup History") },
-                text = {
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                        lookupHistory.forEach { entry ->
-                            HistoryItem(entry, currentTime) {
-                                entry.ipInfo.ip?.let {
-                                    ipAddress = it
-                                    showMyIp = false
-                                    customIpInfo = entry.ipInfo
-                                    showHistoryDialog = false
-                                }
-                            }
-                        }
-                    }
+            historySection(
+                entries = entries,
+                expanded = showAllHistory,
+                onExpand = { showAllHistory = true },
+                onClear = { confirmClear = true },
+                onOpen = { entry ->
+                    input.text = entry.ipInfo.ip.orEmpty()
+                    fieldError = null
+                    fromHistory = entry.ipInfo
+                    target = entry.ipInfo.ip
+                    attempt++
+                    scope.launch { listState.animateScrollToItem(0) }
                 },
-                confirmButton = { TextButton(onClick = { showHistoryDialog = false }) { Text("Close") } }
+            )
+            item(key = "credit") { Credit() }
+        }
+    }
+
+    actionsFor?.let { HostActionsSheet(it, onDismiss = { actionsFor = null }, current = Screen.IpLookup) }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear lookup history?") },
+            text = { Text("All ${entries.size} saved lookups will be deleted from this phone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        entries = emptyList()
+                        scope.launch(Dispatchers.IO) { history.clear() }
+                    },
+                ) { Text("Clear") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+private suspend fun lookUpOwn(): LookupResult = coroutineScope {
+    val addresses = IpLookup.myAddresses()
+    if (addresses.isEmpty()) throw IpLookupException("Can't find your public address. Check your internet connection and try again.")
+    LookupResult(addresses.map { async { IpLookup.find(it) } }.awaitAll())
+}
+
+private suspend fun lookUp(input: String): LookupResult {
+    val ip = IpLookup.resolve(input)
+    return LookupResult(listOf(IpLookup.find(ip)), host = input.takeIf { it != ip })
+}
+
+/** The answer at a glance: who and where, the address itself, and a map. */
+@Composable
+private fun SummaryCard(info: IpInfo, caption: String, onMore: () -> Unit) {
+    val context = LocalContext.current
+    val colors = extendedColors
+    val latitude = info.location?.latitude
+    val longitude = info.location?.longitude
+    AppCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SelectionContainer {
+                        // IPv6 addresses are long, so they get a smaller size instead of three lines.
+                        val long = (info.ip?.length ?: 0) > 15
+                        Text(
+                            info.ip ?: "–",
+                            style = if (long) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium,
+                        )
+                    }
+                }
+                CopyButton(info.ip.orEmpty(), description = "Copy address")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CompanyLogo(info.company?.logo)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        info.connection?.organization ?: info.company?.name ?: "Unknown network",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        listOfNotNull(info.location?.country?.flag?.emoji, placeName(info)).joinToString("  ").ifEmpty { "Unknown location" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                info.type?.let { StatusBadge(it, colors.info, showDot = false) }
+                listOfNotNull(info.connection?.type, info.company?.type).firstOrNull { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+                    ?.let { StatusBadge(networkType(it), colors.info, showDot = false) }
+                val found = securitySignals(info).filter { it.detected == true && !it.neutral }
+                when {
+                    found.isNotEmpty() -> found.take(3).forEach { StatusBadge(it.label, colors.danger) }
+                    securitySignals(info).any { it.detected == false } -> StatusBadge("No threats found", colors.success)
+                }
+            }
+        }
+        if (latitude != null && longitude != null) {
+            MapPreview(latitude, longitude, zoom = if (info.location.city != null) 9 else 4)
+        }
+        ActionRow(Modifier.padding(16.dp)) {
+            if (latitude != null && longitude != null) {
+                ActionButton("Open map", { context.openMap(latitude, longitude, info.ip) }, Modifier.weight(1f), ActionTone.SECONDARY)
+            }
+            ActionButton("Run a test", onMore, Modifier.weight(1f), ActionTone.SECONDARY)
+        }
+    }
+}
+
+@Composable
+private fun CompanyLogo(url: String?) {
+    val fallback = @Composable { TintedIcon(Icons.Filled.Business, MaterialTheme.colorScheme.primary) }
+    if (url == null) {
+        fallback()
+    } else {
+        SubcomposeAsyncImage(
+            model = url,
+            contentDescription = null,
+            modifier = Modifier.size(42.dp).clip(MaterialTheme.shapes.small).background(Color.White).padding(6.dp),
+            contentScale = ContentScale.Fit,
+            loading = { CircularProgressIndicator(Modifier.padding(6.dp), strokeWidth = 2.dp) },
+            error = { Icon(Icons.Filled.Business, null, tint = Color.DarkGray) },
+        )
+    }
+}
+
+@Composable
+private fun DetailsCard(info: IpInfo, section: IpSection) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    if (section == IpSection.TIME) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(1_000)
+            }
+        }
+    }
+    if (section == IpSection.SECURITY) {
+        SecurityCard(info)
+        return
+    }
+    val rows = when (section) {
+        IpSection.LOCATION -> locationRows(info)
+        IpSection.NETWORK -> networkRows(info)
+        IpSection.TIME -> timeRows(info, now)
+        else -> countryRows(info)
+    }
+    SectionCard {
+        if (rows.isEmpty()) {
+            Text("No ${section.label.lowercase()} details for this address.", style = MaterialTheme.typography.bodyMedium)
+        } else {
+            Column {
+                rows.forEachIndexed { index, (label, value) ->
+                    InfoRow(label, value)
+                    if (index < rows.lastIndex) RowDivider()
+                }
+            }
+        }
+        if (section == IpSection.LOCATION && rows.isNotEmpty()) {
+            Text(
+                "Approximate: an IP address never shows a street address.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 }
 
 @Composable
-fun HistoryItem(entry: IpHistoryEntry, currentTime: Long, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+private fun SecurityCard(info: IpInfo) {
+    val colors = extendedColors
+    val signals = securitySignals(info)
+    val checked = signals.count { it.detected != null }
+    val found = signals.count { it.detected == true }
+    SectionCard(
+        title = when {
+            checked == 0 -> "Not checked"
+            found == 0 -> "Nothing found"
+            else -> "$found of $checked signals found"
+        },
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(entry.ipInfo.ip ?: "Unknown", fontWeight = FontWeight.Medium)
-                Text(
-                    "${entry.ipInfo.location?.country?.name ?: ""} ${entry.ipInfo.location?.city ?: ""}".trim(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        Column {
+            signals.forEachIndexed { index, signal ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(signal.label, style = MaterialTheme.typography.titleSmall)
+                        Text(signal.meaning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    when (signal.detected) {
+                        true -> StatusBadge(if (signal.neutral) "Yes" else "Detected", if (signal.neutral) colors.info else colors.danger)
+                        false -> StatusBadge("No", colors.success)
+                        null -> StatusBadge("Not checked", MaterialTheme.colorScheme.outline)
+                    }
+                }
+                if (index < signals.lastIndex) RowDivider()
+            }
+        }
+    }
+}
+
+private fun LazyListScope.historySection(
+    entries: List<IpHistoryEntry>,
+    expanded: Boolean,
+    onExpand: () -> Unit,
+    onClear: () -> Unit,
+    onOpen: (IpHistoryEntry) -> Unit,
+) {
+    if (entries.isEmpty()) return
+    item(key = "history") {
+        AppCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Recent lookups", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onClear) { Text("Clear") }
+            }
+            val visible = if (expanded) entries else entries.take(HISTORY_PREVIEW)
+            visible.forEach { entry ->
+                ListRow(
+                    title = entry.ipInfo.ip.orEmpty(),
+                    subtitle = listOfNotNull(entry.ipInfo.location?.country?.flag?.emoji, placeName(entry.ipInfo)).joinToString("  "),
+                    onClick = { onOpen(entry) },
+                    trailing = {
+                        Text(
+                            DateUtils.getRelativeTimeSpanString(
+                                entry.timestamp, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE,
+                            ).toString(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
                 )
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(entry.ipInfo.type ?: "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Text(formatTimeAgo(entry.timestamp, currentTime), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!expanded && entries.size > HISTORY_PREVIEW) {
+                TextButton(onClick = onExpand, Modifier.padding(start = 4.dp, bottom = 4.dp)) { Text("Show all ${entries.size}") }
+            } else {
+                Spacer(Modifier.height(6.dp))
             }
         }
     }
 }
 
 @Composable
-fun CompactInfoRow(label: String, value: String) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        Text(value, fontWeight = FontWeight.Medium)
+private fun Credit() {
+    val uriHandler = LocalUriHandler.current
+    Box(Modifier.fillMaxWidth(), Alignment.Center) {
+        TextButton(onClick = { runCatching { uriHandler.openUri("https://data.dkly.net") } }) {
+            Text("IP Address Lookup API and Data is provided by dklyDataHUB", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
-@Composable
-fun IpInfoCard(title: String, ipInfo: IpInfo) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Basic Info
-            ipInfo.ip?.let { CompactInfoRow("IP Address", it) }
-            ipInfo.type?.let { CompactInfoRow("Type", it) }
-            ipInfo.hostname?.let { CompactInfoRow("Hostname", it) }
-
-            // Location
-            ipInfo.location?.let { location ->
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("Location", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.height(4.dp))
-                location.country?.let { country ->
-                    CompactInfoRow("Country", "${country.flag?.emoji ?: ""} ${country.name ?: ""}")
-                }
-                location.region?.name?.let { CompactInfoRow("Region", it) }
-                location.city?.let { CompactInfoRow("City", it) }
-                location.latitude?.let { lat ->
-                    location.longitude?.let { lng ->
-                        CompactInfoRow("Coordinates", "%.4f, %.4f".format(lat, lng))
-                    }
-                }
-            }
-
-            // Connection
-            ipInfo.connection?.let { conn ->
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("Connection", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.height(4.dp))
-                conn.organization?.let { CompactInfoRow("Organization", it) }
-                conn.asn?.let { CompactInfoRow("ASN", it.toString()) }
-                conn.type?.let { CompactInfoRow("Type", it.uppercase()) }
-            }
-
-            // Security
-            ipInfo.security?.let { security ->
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("Security", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.height(4.dp))
-                security.isVpn?.let { CompactInfoRow("VPN", if (it) "Yes" else "No") }
-                security.isProxy?.let { CompactInfoRow("Proxy", if (it) "Yes" else "No") }
-                security.isTor?.let { CompactInfoRow("Tor", if (it) "Yes" else "No") }
-                security.isThreat?.let { CompactInfoRow("Threat", if (it) "Yes" else "No") }
-            }
-
-            // Timezone
-            ipInfo.timeZone?.let { tz ->
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("Timezone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.height(4.dp))
-                tz.id?.let { CompactInfoRow("Timezone", it) }
-                tz.currentTime?.let { CompactInfoRow("Local Time", it) }
-            }
-        }
-    }
+private fun Context.openMap(latitude: Double, longitude: Double, label: String?) {
+    val point = "$latitude,$longitude"
+    val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$point?q=$point(${Uri.encode(label ?: "IP address")})"))
+    val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.openstreetmap.org/?mlat=$latitude&mlon=$longitude#map=10/$latitude/$longitude"))
+    runCatching { startActivity(geo) }.onFailure { runCatching { startActivity(web) } }
 }

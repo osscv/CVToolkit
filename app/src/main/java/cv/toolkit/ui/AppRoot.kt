@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,10 +27,12 @@ import cv.toolkit.data.ToolPrefs
 import cv.toolkit.navigation.NavGraph
 import cv.toolkit.navigation.Screen
 import cv.toolkit.navigation.ToolRegistry
+import cv.toolkit.ui.components.HostHandoff
+import cv.toolkit.ui.components.LocalHostToolLauncher
 import cv.toolkit.ui.theme.findActivity
 
-/** Home has its own in-feed ad; the scanner needs the whole screen for the camera. */
-private val routesWithoutBanner = setOf(Screen.Main.route, Screen.QrScanner.route)
+/** Home has its own in-feed ad, the scanner needs the whole screen, and legal pages stay free of ads. */
+private val routesWithoutBanner = setOf(Screen.Main.route, Screen.QrScanner.route, Screen.Legal.route)
 
 /**
  * Everything around the navigation graph: keyboard insets, the one banner shared by all tool
@@ -48,9 +51,16 @@ fun AppRoot(navController: NavHostController, modifier: Modifier = Modifier) {
         if (route == Screen.Main.route) {
             if (cameFromTool) context.findActivity()?.let(AdMobManager::showDueInterstitial)
             cameFromTool = false
-        } else {
+        } else if (route != Screen.Legal.route) {
             cameFromTool = true
             if (ToolRegistry.find(route) != null) ToolPrefs.get(context).recordOpened(route)
+        }
+    }
+
+    val launchHostTool: (Screen, String) -> Unit = remember(navController) {
+        { screen, host ->
+            HostHandoff.send(host)
+            navController.navigate(screen.route)
         }
     }
 
@@ -65,7 +75,7 @@ fun AppRoot(navController: NavHostController, modifier: Modifier = Modifier) {
                 if (showBanner) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier,
             ),
         ) {
-            NavGraph(navController)
+            CompositionLocalProvider(LocalHostToolLauncher provides launchHostTool) { NavGraph(navController) }
         }
         if (showBanner) AnchoredBanner(banner)
     }

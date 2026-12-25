@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.core.net.toUri
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import kotlinx.coroutines.Dispatchers
@@ -52,8 +53,8 @@ object UpdateChecker {
 
     fun openDownloadUrl(context: Context, url: String) {
         if (url.isBlank()) return
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        context.startActivity(intent)
+        // Without a browser there is nothing to open the link with.
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
     }
 
     fun openAppDetailsSettings(context: Context) {

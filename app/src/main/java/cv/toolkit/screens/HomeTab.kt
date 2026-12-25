@@ -83,7 +83,7 @@ fun HomeTab(
         HomeHeader(onSearch)
         CategoryShortcuts(onCategory)
         Column(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 24.dp),
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             ConnectionCard(status, onOpen)
@@ -280,7 +280,7 @@ private fun RecentCard(onOpen: (Tool) -> Unit) {
             )
         } else {
             tools.forEachIndexed { index, tool ->
-                if (index > 0) RowDivider(Modifier.padding(start = 70.dp))
+                if (index > 0) RowDivider(Modifier.padding(start = 70.dp, end = 14.dp))
                 ToolRow(tool, onOpen)
             }
             Spacer(Modifier.height(4.dp))

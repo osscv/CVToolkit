@@ -12,12 +12,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Policy
+import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -30,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -37,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import cv.toolkit.BuildConfig
 import cv.toolkit.R
+import cv.toolkit.data.LegalDocument
 import cv.toolkit.data.LocaleHelper
 import cv.toolkit.data.ThemeHelper
 import cv.toolkit.ui.components.AppCard
@@ -70,13 +76,20 @@ private val languages = listOf(
     LanguageOption("tr", "Türkçe", "Turkish"),
 )
 
+private val LegalDocument.icon: ImageVector
+    get() = when (this) {
+        LegalDocument.PRIVACY -> Icons.Filled.Policy
+        LegalDocument.TERMS -> Icons.Filled.Gavel
+        LegalDocument.DISCLAIMER -> Icons.Filled.ReportProblem
+        LegalDocument.SOURCES -> Icons.AutoMirrored.Filled.LibraryBooks
+    }
+
 @Composable
-fun SettingsTab() {
+fun SettingsTab(onOpenLegal: (LegalDocument) -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val options = listOf(LanguageOption("system", stringResource(R.string.system_default))) + languages
     var language by remember { mutableStateOf(LocaleHelper.getSavedLanguage(context)) }
-    var showPrivacy by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -148,12 +161,18 @@ fun SettingsTab() {
             )
 
             AppCard(Modifier.fillMaxWidth()) {
-                ListRow(
-                    title = stringResource(R.string.privacy_terms),
-                    onClick = { showPrivacy = true },
-                    leading = { TintedIcon(Icons.Filled.Policy, MaterialTheme.colorScheme.primary) },
-                )
-                RowDivider(Modifier.padding(start = 70.dp))
+                LegalDocument.entries.forEachIndexed { index, document ->
+                    ListRow(
+                        title = stringResource(document.title),
+                        onClick = { onOpenLegal(document) },
+                        leading = { TintedIcon(document.icon, MaterialTheme.colorScheme.primary) },
+                        trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline) },
+                    )
+                    if (index < LegalDocument.entries.lastIndex) RowDivider(Modifier.padding(start = 70.dp, end = 14.dp))
+                }
+            }
+
+            AppCard(Modifier.fillMaxWidth()) {
                 ListRow(
                     title = stringResource(R.string.about_author),
                     subtitle = "Khoo Lay Yang · www.dkly.net",
@@ -171,6 +190,5 @@ fun SettingsTab() {
         }
     }
 
-    if (showPrivacy) PrivacyDialog { showPrivacy = false }
     if (showAbout) AboutDialog { showAbout = false }
 }
