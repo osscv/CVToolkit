@@ -1,0 +1,101 @@
+# Builds the signed APK and publishes it as a GitHub release.
+#
+# Before the first run, add two secrets under Settings > Secrets and variables > Actions:
+#   KEYSTORE_BASE64    the keystore file (.jks) that signed the earlier versions, as Base64 text
+#   KEYSTORE_PASSWORD  its password
+# Add KEY_PASSWORD only if the key has a password of its own, and KEY_ALIAS only if the
+# keystore holds more than one key.
+#
+# For each version: raise versionCode and versionName in app/build.gradle.kts, push, then
+# choose Actions > Release > Run workflow.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+env:
+  # Android installs an update over the old version only if both carry this certificate.
+  CERTIFICATE: 37d9f95502b7aa81eae3d5c53934d6eafc454544e8815c043f5eaf8f71d11c08
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=$(sed -nE 's/^ *versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts)
+          name=$(sed -nE 's/^ *versionName = "([0-9.]+)".*/\1/p' app/build.gradle.kts)
+          if [ -z "$code" ] || [ -z "$name" ]; then
+            echo "::error::Could not read versionCode and versionName from app/build.gradle.kts."
+            exit 1
+          fi
+          if gh release view "v$name" > /dev/null 2>&1; then
+            echo "::error::Release v$name exists already. Raise versionCode and versionName first."
+            exit 1
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "apk=CVToolkit-V$code-release.apk" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Build
+        run: ./gradlew :app:assembleRelease
+
+      - name: Sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          APK: ${{ steps.version.outputs.apk }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::The app was built but not signed. Add the secrets KEYSTORE_BASE64 and KEYSTORE_PASSWORD, then run this again."
+            exit 1
+          fi
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keystore="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$keystore"' EXIT
+          if ! printf '%s' "$KEYSTORE_BASE64" | base64 -di > "$keystore"; then
+            echo "::error::KEYSTORE_BASE64 is not valid Base64 text."
+            exit 1
+          fi
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$keystore" ${KEY_ALIAS:+--ks-key-alias "$KEY_ALIAS"} \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$APK" aligned.apk
+          if ! "$tools/apksigner" verify --print-certs "$APK" | grep -q "certificate SHA-256 digest: $CERTIFICATE"; then
+            echo "::error::This is not the key that signed the earlier versions, so phones would refuse the update. Nothing was published."
+            exit 1
+          fi
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.version.outputs.code }}
+          NAME: ${{ steps.version.outputs.name }}
+          APK: ${{ steps.version.outputs.apk }}
+        run: |
+          notes="app/release/update-v$CODE.json"
+          if [ -f "$notes" ]; then
+            jq -r '.description, "", (.changelog[] | "- " + .)' "$notes" > notes.md
+          else
+            echo "Version $NAME" > notes.md
+          fi
+          gh release create "v$NAME" "$APK" --target "$GITHUB_SHA" --title "CVToolkit v$NAME" --notes-file notes.md --latest
+          echo "Published [CVToolkit v$NAME]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$NAME)" >> "$GITHUB_STEP_SUMMARY"
